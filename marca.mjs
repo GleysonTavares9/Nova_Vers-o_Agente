@@ -328,6 +328,16 @@ class Program {
       const destNpm = path.join(motorDir, "casa", ".openclaw", "npm");
       fs.mkdirSync(path.dirname(destNpm), { recursive: true });
       fs.cpSync(srcNpm, destNpm, { recursive: true });
+      const clientWaPkg = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "package.json");
+      if (fs.existsSync(clientWaPkg)) {
+        try {
+          const pkg = JSON.parse(fs.readFileSync(clientWaPkg, "utf8"));
+          if (pkg.peerDependencies?.openclaw) {
+            delete pkg.peerDependencies.openclaw;
+            fs.writeFileSync(clientWaPkg, JSON.stringify(pkg, null, 2), "utf8");
+          }
+        } catch {}
+      }
     }
     const name = M.appName;
     const exeDest = path.join(app, `${name}.exe`);

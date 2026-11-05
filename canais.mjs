@@ -61,6 +61,36 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
       } catch {}
     }
 
+    // Garantir integridade do plugin WhatsApp sem erro de missing-openclaw-peer-link
+    const baseDirs = [
+      dir,
+      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes")
+    ];
+    for (const bDir of baseDirs) {
+      try {
+        const ocDir = path.join(bDir, "motor", "node_modules", "openclaw");
+        const waPkgDir = path.join(bDir, "motor", "casa", ".openclaw", "npm", "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp");
+        if (fs.existsSync(waPkgDir) && fs.existsSync(ocDir)) {
+          const pkgJsonPath = path.join(waPkgDir, "package.json");
+          const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+          if (pkg.peerDependencies?.openclaw) {
+            delete pkg.peerDependencies.openclaw;
+            fs.writeFileSync(pkgJsonPath, JSON.stringify(pkg, null, 2), "utf8");
+          }
+          const nmDir = path.join(waPkgDir, "node_modules");
+          fs.mkdirSync(nmDir, { recursive: true });
+          const link = path.join(nmDir, "openclaw");
+          let cur = null;
+          try { cur = fs.realpathSync(link); } catch {}
+          const exp = fs.realpathSync(ocDir);
+          if (cur?.toLowerCase() !== exp.toLowerCase()) {
+            try { fs.rmSync(link, { recursive: true, force: true }); } catch {}
+            try { fs.symlinkSync(ocDir, link, "junction"); } catch {}
+          }
+        }
+      } catch {}
+    }
+
     // Configurar openclaw.json para dmPolicy="allowlist" (nunca responder contatos aleatórios nem mandar códigos para clientes)
     const openclawConfigs = [
       path.join(dir, "motor", "casa", ".openclaw", "openclaw.json"),
