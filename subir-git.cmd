@@ -7,7 +7,7 @@ echo ==============================================
 echo   Subindo alteracoes para o GitHub
 echo ==============================================
 echo.
-git push origin main
+git push -u origin main
 echo.
 if %errorlevel% equ 0 (
   echo [OK] Tudo enviado com sucesso para o GitHub!
