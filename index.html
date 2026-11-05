@@ -1,32 +1,32 @@
 <title>Central de Agentes</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: barra lateral (tarefas + navegação da conta) | conteúdo (conversa ou páginas) | computador do agente ao lado. */
 :root{
-  --bg:#f8f8f7; --panel:#ffffff; --side:#f2f2f0; --sunken:#efefec; --line:#e4e4e0; --line-2:#d5d5d0;
-  --fg:#1a1a19; --muted:#6b6b66; --faint:#9a9a94;
-  --ink:#1a1a19; --ink-fg:#ffffff;
-  --blue:#2e6ae6; --blue-soft:#e8effd; --ok:#1f8a4c; --warn:#b26b00; --bad:#c2372b;
-  --term-bg:#1b1b1a; --term-fg:#e6e6e2; --term-dim:#8d8d86; --term-acc:#7fd1a0;
-  --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.05);
-  --f-display:"Libre Baskerville",Georgia,"Times New Roman",serif;
+  --bg:#f5f8f6; --panel:#ffffff; --side:#ecf2ef; --sunken:#e2ebe6; --line:#d7e2dc; --line-2:#c7d6ce;
+  --fg:#12211b; --muted:#4e665c; --faint:#7c968c;
+  --ink:#164e3b; --ink-fg:#ffffff;
+  --blue:#1f8f5f; --blue-soft:#e6f5ee; --ok:#1f8f5f; --warn:#b26b00; --bad:#c2372b;
+  --term-bg:#0c1813; --term-fg:#e6f2ec; --term-dim:#708c80; --term-acc:#3ddc97;
+  --shadow:0 1px 2px rgba(15,42,33,.04),0 4px 16px rgba(15,42,33,.06);
+  --f-display:"Plus Jakarta Sans","Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#191918; --panel:#212120; --side:#1d1d1c; --sunken:#2a2a28; --line:#30302e; --line-2:#3c3c39;
-  --fg:#ececea; --muted:#a3a39d; --faint:#74746f; --ink:#ececea; --ink-fg:#191918;
-  --blue:#6b9bff; --blue-soft:#1f2a40; --ok:#4cc27e; --warn:#e3a33b; --bad:#ef6a5c;
-  --term-bg:#111110; --term-fg:#e6e6e2; --term-dim:#7c7c76; --term-acc:#7fd1a0;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25); color-scheme:dark}}
+  --bg:#0f1915; --panel:#15241e; --side:#121e19; --sunken:#1a2c25; --line:#223930; --line-2:#2c493e;
+  --fg:#eaf3ef; --muted:#8ba79c; --faint:#5c786d; --ink:#3ddc97; --ink-fg:#0a1711;
+  --blue:#3ddc97; --blue-soft:#18382c; --ok:#3ddc97; --warn:#e3a33b; --bad:#ef6a5c;
+  --term-bg:#0a120e; --term-fg:#e6f2ec; --term-dim:#6d887d; --term-acc:#3ddc97;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 4px 16px rgba(0,0,0,.3); color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#191918; --panel:#212120; --side:#1d1d1c; --sunken:#2a2a28; --line:#30302e; --line-2:#3c3c39;
-  --fg:#ececea; --muted:#a3a39d; --faint:#74746f; --ink:#ececea; --ink-fg:#191918;
-  --blue:#6b9bff; --blue-soft:#1f2a40; --ok:#4cc27e; --warn:#e3a33b; --bad:#ef6a5c;
-  --term-bg:#111110; --term-fg:#e6e6e2; --term-dim:#7c7c76; --term-acc:#7fd1a0;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25); color-scheme:dark}
+  --bg:#0f1915; --panel:#15241e; --side:#121e19; --sunken:#1a2c25; --line:#223930; --line-2:#2c493e;
+  --fg:#eaf3ef; --muted:#8ba79c; --faint:#5c786d; --ink:#3ddc97; --ink-fg:#0a1711;
+  --blue:#3ddc97; --blue-soft:#18382c; --ok:#3ddc97; --warn:#e3a33b; --bad:#ef6a5c;
+  --term-bg:#0a120e; --term-fg:#e6f2ec; --term-dim:#6d887d; --term-acc:#3ddc97;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 4px 16px rgba(0,0,0,.3); color-scheme:dark}
 html,body{height:100%}
 [hidden]{display:none!important}
 body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55;overflow:hidden}
@@ -83,8 +83,8 @@ button{cursor:pointer}
 .thread{max-width:760px;margin:0 auto;padding:8px 20px 24px;display:flex;flex-direction:column;gap:22px}
 /* Home */
 .home{max-width:760px;margin:0 auto;padding:10vh 20px 24px;display:flex;flex-direction:column;gap:24px}
-.home h2{font-family:var(--f-display);font-weight:400;font-size:clamp(26px,4vw,34px);line-height:1.25;margin:0;text-wrap:balance}
-.home h2 span{color:var(--muted)}
+.home h2{font-family:var(--f-display);font-weight:700;font-size:clamp(26px,4vw,34px);line-height:1.2;margin:0;letter-spacing:-.02em;text-wrap:balance}
+.home h2 span{color:var(--blue)}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .card{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:6px;min-width:0}
 .card:hover{border-color:var(--line-2);box-shadow:var(--shadow)}
@@ -287,7 +287,7 @@ button{cursor:pointer}
 .drop{position:absolute;inset:8px;border:2px dashed var(--blue);border-radius:18px;background:color-mix(in srgb,var(--blue-soft) 85%,transparent);display:grid;place-items:center;font-weight:600;color:var(--blue);z-index:5;pointer-events:none}
 /* ---------- Pages ---------- */
 .page{max-width:900px;margin:0 auto;padding:12px 20px 40px;display:flex;flex-direction:column;gap:22px}
-.page-h h2{font-family:var(--f-display);font-weight:400;font-size:28px;margin:0 0 4px}
+.page-h h2{font-family:var(--f-display);font-weight:700;font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
 .page-h p{margin:0;color:var(--muted);max-width:62ch}
 .sect{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
 .sect h3{margin:0;font-size:15px;font-weight:600}
@@ -420,7 +420,7 @@ button{cursor:pointer}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 .set{display:grid;grid-template-columns:220px minmax(0,1fr);gap:8px;max-width:1100px;margin:0 auto;padding:8px 12px 40px}
 .set-nav{display:flex;flex-direction:column;gap:1px;position:sticky;top:0;align-self:start;padding:12px 4px}
-.set-h{font-family:var(--f-display);font-weight:400;font-size:24px;margin:0 8px 10px}
+.set-h{font-family:var(--f-display);font-weight:700;letter-spacing:-.02em;font-size:24px;margin:0 8px 10px}
 .set-nav button{border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:8px;font-size:14px;color:var(--fg)}
 .set-nav button:hover{background:var(--sunken)}
 .set-nav button[aria-current="true"]{background:var(--sunken);font-weight:600}

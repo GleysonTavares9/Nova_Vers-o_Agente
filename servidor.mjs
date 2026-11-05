@@ -531,11 +531,12 @@ const server = http.createServer(async (req, res) => {
   if (PORTAL_SECRET && !portalOk(req)) { res.writeHead(403); return res.end("acesso negado"); }
   try {
     // ---- Webhook Meta (WhatsApp Oficial / Instagram) ----
-    // Webhooks da Meta sao publicos, assinados com o App Secret e encaminhados para a porta 4174
+    // Webhooks da Meta sao publicos, assinados com o App Secret e encaminhados para a porta do webhook
     if (u.pathname.startsWith("/webhook/meta")) {
+      const webhookPort = Number(process.env.CDA_WEBHOOK_PORT || 4174);
       const fwd = http.request({
         hostname: "127.0.0.1",
-        port: 4174,
+        port: webhookPort,
         path: req.url,
         method: req.method,
         headers: req.headers
