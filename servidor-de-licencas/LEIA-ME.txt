@@ -1,0 +1,54 @@
+SERVIDOR DE LICENÇAS (só para você, o dono — não vai para os clientes)
+=====================================================================
+
+O que ele faz
+- O Stripe avisa que um cliente pagou -> o servidor cria a chave de licença (ex.: CDA-7KQ2-M9XA-4RTD).
+- Depois de pagar, o cliente vê a chave na página /obrigado.
+- O aplicativo do cliente confirma a licença neste servidor a cada 12 horas. A resposta vai assinada
+  com a sua chave privada; o aplicativo confere com a chave pública que vai dentro do instalador.
+- Assinatura cancelada ou pagamento recusado -> a licença fica inativa e o agente para de trabalhar
+  (a Central continua abrindo; o cliente vê como reativar).
+- Quem pagou pelo próprio aplicativo nem precisa copiar a chave: o pagamento já sai ligado ao computador
+  dele e a licença ativa sozinha em alguns segundos.
+- ORQUESTRAÇÃO DE IA: o cliente só escolhe "<sua marca> Rápido / Padrão / Avançado". Este servidor escolhe
+  a IA, usa as SUAS chaves (elas nunca vão para o PC do cliente), troca de IA se uma falhar e responde
+  sem dizer qual IA foi usada. O custo das IAs é seu: ponha o preço dos planos pensando nisso.
+  Cada licença tem um limite de pedidos por dia (veja LIMITS abaixo).
+
+Passo a passo (uma vez só)
+1. Crie uma conta grátis em https://dash.cloudflare.com
+2. Nesta pasta, abra o Prompt de Comando e rode:  npx wrangler login
+3. Crie o banco:  npx wrangler kv namespace create LICENSES
+   Copie o "id" que aparecer e cole no wrangler.toml, no lugar de COLE_O_ID_DO_KV_AQUI.
+   No wrangler.toml, troque APP_NAME pelo nome do seu aplicativo.
+4. Na Central: Configurações -> Administração -> Pagamentos e licenças -> "Criar chaves".
+   Copie a chave privada e rode:  npx wrangler secret put PRIVATE_KEY   (cole quando pedir)
+5. Publique:  npx wrangler deploy
+   Vai aparecer o endereço, ex.: https://licencas-central.SEU-USUARIO.workers.dev
+   Cole esse endereço na Central, em "Endereço do servidor de licenças", e salve.
+6. No Stripe (https://dashboard.stripe.com):
+   a) Desenvolvedores -> Webhooks -> Adicionar endpoint:  https://SEU-ENDERECO/webhook
+      Eventos: checkout.session.completed, customer.subscription.updated,
+               customer.subscription.deleted, invoice.paid, invoice.payment_failed
+      Copie o "Segredo de assinatura" (whsec_...) e rode:  npx wrangler secret put STRIPE_WEBHOOK_SECRET
+   b) Produtos -> crie um produto por plano (assinatura mensal).
+   c) Links de pagamento -> um link por plano. Em "Depois do pagamento" escolha
+      "Redirecionar" para:  https://SEU-ENDERECO/obrigado?session_id={CHECKOUT_SESSION_ID}
+   d) Cole cada link na Central (Pagamentos e licenças) e salve.
+7. Chaves das IAs (as suas; coloque as que tiver, uma por comando):
+     npx wrangler secret put ANTHROPIC_KEY     (Claude: o melhor para o modelo Avançado)
+     npx wrangler secret put GEMINI_KEY        (Google: tem plano grátis)
+     npx wrangler secret put GROQ_KEY          (muito rápida, tem plano grátis)
+     npx wrangler secret put OPENAI_KEY
+     npx wrangler secret put CEREBRAS_KEY / SAMBANOVA_KEY / OPENROUTER_KEY
+   Ordem padrão de cada modelo (o primeiro que tiver chave e responder é usado):
+     Rápido:   Groq -> Cerebras -> Gemini Flash -> OpenAI mini
+     Padrão:   Gemini Flash -> Claude Haiku -> OpenAI mini -> SambaNova -> Groq -> OpenRouter
+     Avançado: Claude Sonnet -> Gemini Pro -> OpenAI -> SambaNova -> Gemini Flash
+   Para mudar, crie a variável ROUTES no wrangler.toml (mesmo formato de DEFAULT_ROUTES no worker.js).
+   Limite de pedidos por dia: variável LIMITS, ex.: {"teste":60,"pro":1500,"empresa":5000,"*":1500}
+   Os nomes dos planos são os mesmos que você deu na Central (em minúsculas, como "pro").
+8. Teste no modo de teste do Stripe (cartão 4242 4242 4242 4242) antes de vender de verdade.
+
+Depois disso, gere o instalador em Administração -> Clientes e instalador.
+Se criar chaves novas, gere um instalador novo: os antigos não aceitam a chave nova.

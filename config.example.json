@@ -1,0 +1,109 @@
+{
+  "providers": [
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "free": true,
+      "vision": true,
+      "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-2.5-flash",
+      "keyUrl": "https://aistudio.google.com/apikey",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "free": true,
+      "vision": false,
+      "base": "https://api.groq.com/openai/v1",
+      "model": "llama-3.3-70b-versatile",
+      "keyUrl": "https://console.groq.com/keys",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter (modelos grátis)",
+      "free": true,
+      "vision": false,
+      "base": "https://openrouter.ai/api/v1",
+      "model": "openai/gpt-oss-120b:free",
+      "keyUrl": "https://openrouter.ai/keys",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "cerebras",
+      "name": "Cerebras",
+      "free": true,
+      "vision": false,
+      "base": "https://api.cerebras.ai/v1",
+      "model": "gpt-oss-120b",
+      "keyUrl": "https://cloud.cerebras.ai",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "sambanova",
+      "name": "SambaNova",
+      "free": true,
+      "vision": false,
+      "base": "https://api.sambanova.ai/v1",
+      "model": "DeepSeek-V3.1",
+      "keyUrl": "https://cloud.sambanova.ai/apis",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "aimlapi",
+      "name": "AIML API (300+ modelos)",
+      "free": false,
+      "vision": true,
+      "base": "https://api.aimlapi.com/v1",
+      "model": "gpt-4o-mini",
+      "keyUrl": "https://aimlapi.com/app/keys",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama (no seu PC)",
+      "free": true,
+      "vision": false,
+      "local": true,
+      "base": "http://127.0.0.1:11434/v1",
+      "model": "llama3.2:latest",
+      "keyUrl": "https://ollama.com/download",
+      "enabled": true,
+      "key": ""
+    },
+    {
+      "id": "anthropic",
+      "name": "Claude (API, pago)",
+      "free": false,
+      "vision": true,
+      "base": "https://api.anthropic.com/v1",
+      "model": "claude-sonnet-5-5",
+      "keyUrl": "https://console.anthropic.com/settings/keys",
+      "enabled": true,
+      "key": ""
+    }
+  ],
+  "order": [
+    "gemini",
+    "groq",
+    "openrouter",
+    "cerebras",
+    "sambanova",
+    "aimlapi",
+    "ollama",
+    "anthropic"
+  ],
+  "openclaw": {
+    "enabled": true,
+    "url": "",
+    "token": ""
+  }
+}
+

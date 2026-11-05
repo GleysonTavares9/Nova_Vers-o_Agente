@@ -1,0 +1,68 @@
+CENTRAL DE AGENTES — versão para o seu PC (3.4)
+================================================
+
+COMO ABRIR (nenhum comando)
+1. Descompacte esta pasta em um lugar fixo (ex.: Documentos\central-de-agentes).
+2. Windows: dê dois cliques em "iniciar".
+   Mac/Linux: execute "iniciar.command".
+3. O bootstrap verifica e prepara o Node.js LTS compatível, instala as dependências
+   fixadas no lockfile e abre a Central sem exigir comandos manuais.
+4. A Central abre no navegador em http://127.0.0.1:4173 com a tela "Vamos ligar seu agente":
+   - cole a chave grátis do Google Gemini (a tela mostra onde pegar);
+   - a Central instala, configura e liga o OpenClaw sozinha (motor do agente);
+   - escolha o nível de segurança e se o agente pode usar tela, mouse e teclado.
+Deixe a janela preta aberta enquanto usa. Fechar a janela desliga a Central e o motor.
+
+O QUE FICA NESTA PASTA
+- motor\          o OpenClaw instalado e os dados dele (separado de qualquer outro OpenClaw do PC)
+- meus-arquivos\  tudo que o agente cria
+- config.json     suas chaves de IA. Não envie esse arquivo para ninguém.
+
+INTELIGÊNCIAS (menu Conta > Inteligências)
+- Grátis: Google Gemini, Groq, OpenRouter, Cerebras, SambaNova e Ollama (no seu PC).
+- Com créditos: AIML API (300+ modelos com uma chave só) e Claude.
+- Cole a chave, clique em Salvar e em Testar. "Ver modelos" lista os modelos da sua conta.
+- Se uma IA falhar ou atingir o limite, a Central passa sozinha para a próxima.
+
+CANAIS (menu "Canais")
+- WhatsApp pessoal: clique em "Conectar WhatsApp" e leia o código com o celular
+  (WhatsApp > Aparelhos conectados). Use seu próprio número; não é a API oficial.
+- Telegram: crie um bot no @BotFather e cole o token.
+- Empresa (WhatsApp oficial e Instagram): preencha as informações da empresa,
+  os dados do app da Meta e clique em "Ligar" no Endereço público. As conversas
+  aparecem em "Caixa de entrada", onde você assume ou devolve ao robô.
+  Precisa de conta Meta Business verificada (CNPJ).
+
+APRENDE SOZINHO (menu Habilidades)
+- Ao terminar cada tarefa, o agente revisa o que fez: cria ou melhora habilidades e guarda o que
+  descobriu sobre você e seu trabalho. Aparece um aviso com "Desfazer".
+- Habilidades aprendidas ficam marcadas como "aprendida"; dá para editar, desligar ou voltar à versão anterior.
+- Tudo também é passado ao OpenClaw. Senhas, chaves, documentos e dados de saúde nunca são guardados.
+- Para desligar: Habilidades > Aprender sozinho.
+
+SEUS DADOS
+- Tarefas, habilidades e memória ficam na pasta "dados" deste computador: o celular e outros aparelhos
+  veem a mesma Central.
+
+ACESSO DE OUTRO LUGAR (menu Conta)
+- Crie uma senha de acesso (8 caracteres ou mais) e clique em Ligar.
+- Aparece um endereço https e um código QR: abra no celular ou em outro computador e digite a senha.
+- O computador precisa ficar ligado com a Central aberta. O endereço muda quando a Central reinicia.
+- Em "Aparelhos conectados" você desconecta qualquer aparelho. Senha nova desconecta todos.
+- 5 senhas erradas bloqueiam aquele aparelho por 15 minutos.
+
+ATUALIZAÇÕES
+- "Reiniciar a Central" (em Motor e segurança) aplica atualizações sem fechar a janela.
+
+SEGURANÇA
+- Perguntar sempre: todo comando novo pede sua aprovação.
+- Equilibrado (recomendado): comandos seguros rodam; os arriscados pedem aprovação.
+- Liberado: roda tudo. Use só em um computador dedicado ao agente.
+- Bloqueado: o agente não executa comandos.
+Pedidos de aprovação aparecem na conversa com os botões Permitir e Negar.
+O pareamento da extensão do navegador só pode ser feito no próprio computador.
+O acesso remoto exige senha e sessão autenticada; ações sensíveis respeitam as políticas locais.
+
+PROBLEMAS
+- "A porta 4173 já está em uso": a Central já está aberta. Acesse http://127.0.0.1:4173
+- O motor não liga: abra "Motor e segurança" e clique em "Ver registros" ou "Tentar de novo".

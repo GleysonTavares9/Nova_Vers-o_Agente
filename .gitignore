@@ -1,0 +1,27 @@
+# Configurações locais com chaves de IA, PIN e credenciais privadas
+config.json
+motor/central.json
+
+# Dados pessoais, histórico de tarefas, conversas e arquivos
+dados/
+meus-arquivos/
+canais/
+
+# Runtime, perfil do navegador e dados de sessão do OpenClaw
+motor/casa/
+motor/bin/
+motor/node_modules/
+motor/navegador-espelho/
+motor/extensao-pareamento.txt
+marca/extensao-chave.pem
+*.pem
+instaladores/
+*.exe
+*.log
+dados/logs/
+motor/.bootstrap.lock
+motor/.staging/
+
+# Wrangler / Cloudflare temporários
+servidor-de-licencas/.wrangler/
+.wrangler/

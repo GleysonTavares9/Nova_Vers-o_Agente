@@ -1,0 +1,10 @@
+{
+  "name": "central-motor",
+  "private": true,
+  "dependencies": {
+    "openclaw": "2026.10.9"
+  },
+  "engines": {
+    "node": ">=24.22.1 <25 || >=26.12.1"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "edition": "dono",
+  "appName": "Central de Agentes",
+  "plans": [
+    {
+      "id": "pro-anual",
+      "name": "Pro Anual",
+      "price": "R$ 490/ano",
+      "features": "Tudo do Pro · 2 meses grátis · Um único pagamento por ano",
+      "link": "https://buy.stripe.com/bJeeVc0ST8Br4Hn06S7EQ03"
+    },
+    {
+      "id": "empresa",
+      "name": "Empresa",
+      "price": "R$ 199/mês",
+      "features": "Tudo do Pro · Canais oficiais (WhatsApp e Instagram) · Até 5 computadores · Suporte prioritário",
+      "link": "https://buy.stripe.com/6oU8wO0ST9Fv6Pv4n87EQ02"
+    },
+    {
+      "id": "pro",
+      "name": "Pro",
+      "price": "R$ 49/mês",
+      "features": "Agente com IA para qualquer tarefa · Navegador ao vivo · Planilhas e documentos · Rotinas automáticas",
+      "link": "https://buy.stripe.com/7sY4gyfNNaJz2zfcTE7EQ01"
+    }
+  ],
+  "license": {
+    "required": true,
+    "server": "https://licencas-central.centraldeagentes.workers.dev",
+    "publicKey": "MCowBQYDK2VwAyEAIejZGkJlJOkVgkMvmYDIHWm0iXiocomoH2YEUAzuhfk=",
+    "trialDays": 7
+  },
+  "hiddenSections": [
+    "dev",
+    "plugins"
+  ],
+  "contact": "",
+  "tiers": [
+    {
+      "id": "rapido",
+      "name": "Rápido",
+      "desc": "Respostas instantâneas para o dia a dia",
+      "plans": []
+    },
+    {
+      "id": "padrao",
+      "name": "Padrão",
+      "desc": "Equilíbrio entre velocidade e qualidade",
+      "plans": []
+    },
+    {
+      "id": "avancado",
+      "name": "Avançado",
+      "desc": "Agente completo: pesquisa, navega, cria arquivos e pensa mais",
+      "plans": []
+    }
+  ]
+}
