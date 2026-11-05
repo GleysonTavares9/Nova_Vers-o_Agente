@@ -26,7 +26,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.2";
+const VERSION = "4.1.4";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [

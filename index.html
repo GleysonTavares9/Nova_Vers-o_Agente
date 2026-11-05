@@ -489,6 +489,7 @@ button{cursor:pointer}
       <button type="button" data-page="skills"><span class="ni">✦</span>Habilidades<span class="badge" id="skillsBadge"></span></button>
       <button type="button" data-page="memory"><span class="ni">◆</span>Memória<span class="badge" id="memBadge"></span></button>
       <button type="button" data-page="channels"><span class="ni">☏</span>Canais</button>
+      <button type="button" data-page="routines" id="navRoutines"><span class="ni">⏱</span>Rotinas automáticas</button>
       <button type="button" data-page="inbox" id="navInbox" hidden><span class="ni">✉</span>Caixa de entrada<span class="badge" id="inboxBadge"></span></button>
       <button type="button" data-page="setup" id="navSetup" hidden><span class="ni">⚙</span>Motor e segurança<span class="badge" id="setupBadge"></span></button>
       <button type="button" data-page="plans"><span class="ni">★</span>Planos</button>
@@ -1285,7 +1286,7 @@ function render() {
   const isTask = S.page === "task" && t;
   const isChat = S.page === "home" || isTask;
   $("dock").hidden = !isChat;
-  $("title").textContent = isTask ? t.title : S.page === "home" ? "" : { skills: "Habilidades", memory: "Memória", plans: "Planos", account: "Conta", settings: "Configurações", setup: "Configuração", channels: "Canais", inbox: "Caixa de entrada" }[S.page] || "";
+  $("title").textContent = isTask ? t.title : S.page === "home" ? "" : { skills: "Habilidades", memory: "Memória", routines: "Rotinas automáticas", plans: "Planos", account: "Conta", settings: "Configurações", setup: "Configuração", channels: "Canais", inbox: "Caixa de entrada" }[S.page] || "";
   $("pcBtn").hidden = !isTask || S.pcOpen;
   $("delTask").hidden = !isTask || !!t?.example;
   $("main").classList.toggle("with-pc", !!isTask && S.pcOpen);
@@ -1295,13 +1296,14 @@ function render() {
   if (isClient()) {
     // Cliente: só tarefas, conversas, seletor de modelo e o necessário para pagar.
     const f = S.status?.features || [];
-    const allowed = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), inbox: f.includes("canais") };
+    const allowed = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), routines: f.includes("rotinas"), inbox: f.includes("canais") };
     if (S.page === "plans") { S.page = "settings"; S.setSec = "cobranca"; }
     if (S.page === "setup" || (S.page in allowed && !allowed[S.page])) S.page = "home";
   }
   if (S.page === "home" || (S.page === "task" && !t)) return renderHome(v);
   if (S.page === "skills") return renderSkills(v);
   if (S.page === "memory") return renderMemory(v);
+  if (S.page === "routines") { S.page = "settings"; S.setSec = "tempo"; return renderSettings(v); }
   if (S.page === "plans") return renderPlans(v);
   if (S.page === "account") { S.page = "settings"; S.setSec = S.setSec || "conta"; }
   if (S.page === "settings") return renderSettings(v);
@@ -2170,7 +2172,7 @@ function whiteLabelOn() {
 
 /* ================= Configurações ================= */
 const SET_GROUPS = [
-  ["", [["geral", "Geral"], ["conta", "Conta"], ["privacidade", "Privacidade"], ["cobranca", "Cobrança"], ["uso", "Uso"], ["recursos", "Recursos"], ["memoria", "Memória"], ["design", "Design systems"], ["reflexao", "Reflexão"], ["tempo", "Tempo e foco"], ["code", "Central de agentes Code"], ["chrome", "Central de agentes in Chrome"]]],
+  ["", [["geral", "Geral"], ["conta", "Conta"], ["privacidade", "Privacidade"], ["cobranca", "Cobrança"], ["uso", "Uso"], ["recursos", "Recursos"], ["memoria", "Memória"], ["design", "Design systems"], ["reflexao", "Reflexão"], ["tempo", "Rotinas automáticas"], ["code", "Central de agentes Code"], ["chrome", "Central de agentes in Chrome"]]],
   ["Este computador", [["sistema", "Sistema"], ["extensoes", "Extensões"], ["dev", "Desenvolvedor"]]],
   ["Personalização", [["skills", "Skills"], ["conectores", "Conectores"], ["plugins", "Plugins"]]],
   ["", [["plataforma", "Plataforma"]]],
@@ -2395,7 +2397,7 @@ const SET_RENDER = {
     }
     sectionShell(b, "Acesso de outro lugar, versão e informações.", `
       ${S.mode === "local" ? `<div class="sect"><h3>Acesso de outro lugar</h3><div id="remoteBox"></div></div>` : `<div class="sect"><h3>Versão para o seu PC</h3><p class="hint">Inclui o agente autônomo completo, todas as IAs, navegador ao vivo, rotinas, canais e acesso de outro lugar.</p><div class="row"><button class="btn primary" type="button" id="dlPC">Baixar versão para PC (.zip)</button></div></div>`}
-      <div class="sect"><h3>Versão</h3><p class="hint">Central de Agentes ${esc(S.status?.version || "4.1.2")}${S.status?.motor?.version ? ` · Motor ${esc(S.status.motor.version)}` : ""}</p>${S.mode === "local" ? `<div class="row"><button class="btn sm" type="button" id="plRestart">Reiniciar a Central</button></div>` : ""}</div>
+      <div class="sect"><h3>Versão</h3><p class="hint">Central de Agentes ${esc(S.status?.version || "4.1.4")}${S.status?.motor?.version ? ` · Motor ${esc(S.status.motor.version)}` : ""}</p>${S.mode === "local" ? `<div class="row"><button class="btn sm" type="button" id="plRestart">Reiniciar a Central</button></div>` : ""}</div>
       <div class="sect"><h3>Nota de infraestrutura</h3><p class="hint">A Central de Agentes orquestra agentes com tecnologia própria e arquitetura autônoma integrada de código aberto. Modelos locais rodam pelo Ollama e podem incluir as famílias Llama (licença comunitária da Meta) e Qwen (Alibaba). Conexões opcionais na nuvem vão direto, por HTTPS, para os provedores que você configurar (Anthropic, Google, Groq, OpenRouter, SambaNova, AIML API, Cerebras), sob os termos de cada um.</p></div>`);
     if (S.mode === "local") { renderRemote(); $("plRestart").onclick = () => restartCentral(); }
     else $("dlPC")?.addEventListener("click", (e) => downloadPC(e.currentTarget));
@@ -2409,7 +2411,7 @@ function isClient() { return S.status?.owner === false; }
 function clientNav() {
   if (!isClient()) return;
   const f = S.status?.features || [];
-  const show = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), setup: false };
+  const show = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), routines: f.includes("rotinas"), setup: false };
   document.querySelectorAll(".nav [data-page]").forEach(b => { if (b.dataset.page in show) b.hidden = !show[b.dataset.page]; });
 }
 // Seções de Configurações do cliente: tudo do dia a dia dele. Fica de fora só o que é do vendedor

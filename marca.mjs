@@ -314,6 +314,14 @@ class Program {
       const src = path.join(dir, "motor", mf);
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(motorDir, mf));
     }
+    // Pré-instala o OpenClaw no pacote do instalador (evita que o cliente precise de npm após instalar).
+    const srcNodeModules = path.join(dir, "motor", "node_modules");
+    if (fs.existsSync(srcNodeModules)) {
+      fs.cpSync(srcNodeModules, path.join(motorDir, "node_modules"), { recursive: true });
+      // Remove o marcador de lifecycle pendente (já foi executado na máquina do dono).
+      const pending = path.join(motorDir, "node_modules", "openclaw", ".openclaw-lifecycle-pending");
+      if (fs.existsSync(pending)) fs.rmSync(pending, { force: true });
+    }
     const name = M.appName;
     const exeDest = path.join(app, `${name}.exe`);
     if (fs.existsSync(path.join(dir, "Central de Agentes.exe"))) {
@@ -362,16 +370,16 @@ url = "http://127.0.0.1:4178/"
 Function Ligado()
   On Error Resume Next
   Set h = CreateObject("MSXML2.ServerXMLHTTP.6.0")
-  h.setTimeouts 800, 800, 800, 800
-  h.open "GET", url & "marca/logo.png", False
+  h.setTimeouts 250, 250, 250, 250
+  h.open "GET", url, False
   h.send
   Ligado = (Err.Number = 0)
   Err.Clear
 End Function
 If Not Ligado() Then
   sh.Run "cmd /c """ & pasta & "\\servico.cmd""", 0, False
-  For i = 1 To 80
-    WScript.Sleep 500
+  For i = 1 To 40
+    WScript.Sleep 200
     If Ligado() Then Exit For
   Next
 End If
@@ -472,7 +480,7 @@ InfoBeforeFile=${path.join(stage, "REQUISITOS.txt")}
 LicenseFile=${path.join(stage, "TERMOS.txt")}
 OutputDir=${BUILDS}
 OutputBaseFilename=${slug}-instalador-${ver}
-Compression=lzma2/ultra64
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 WizardSizePercent=110

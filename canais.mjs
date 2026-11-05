@@ -70,6 +70,10 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
       if (fs.existsSync(opc)) {
         try {
           const cfgData = JSON.parse(fs.readFileSync(opc, "utf8"));
+          cfgData.plugins ||= {};
+          cfgData.plugins.entries ||= {};
+          cfgData.plugins.entries.whatsapp ||= { enabled: true };
+          cfgData.plugins.entries.whatsapp.enabled = true;
           cfgData.channels ||= {};
           cfgData.channels.whatsapp ||= {};
           cfgData.channels.whatsapp.enabled = true;
@@ -197,10 +201,9 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     try { return await start(); }
     catch (e) {
       if (!/not available|provider/i.test(e.message)) throw e;
-      // Plugin not installed yet: install the official WhatsApp plugin, restart the motor and retry.
-      const r = await motor.cli(["plugins", "install", "@openclaw/whatsapp"], { timeout: 300000 });
-      if (!r.ok) throw new Error("Não consegui instalar o WhatsApp no motor: " + r.out.slice(-300));
+      // Plugin não ativado ainda: ativa o plugin nativo do WhatsApp no openclaw.json e tenta de novo.
       patchWhatsAppBrand();
+      try { await motor.cli(["plugins", "enable", "whatsapp"], { timeout: 60000 }); } catch {}
       await restartMotor();
       return await start();
     }

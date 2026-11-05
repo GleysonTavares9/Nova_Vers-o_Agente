@@ -47,7 +47,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   }
   const installed = () => !!entry();
   const configured = () => fs.existsSync(CONFIG);
-  const env = (extra = {}) => ({ ...process.env, OPENCLAW_HOME: HOME, OPENCLAW_GATEWAY_TOKEN: meta.token, OPENCLAW_NO_ONBOARD: "1", NO_COLOR: "1", FORCE_COLOR: "0", ...extra });
+  const env = (extra = {}) => ({ ...process.env, OPENCLAW_HOME: HOME, OPENCLAW_GATEWAY_TOKEN: meta.token, OPENCLAW_GATEWAY_PORT: String(PORT), OPENCLAW_NO_ONBOARD: "1", NO_COLOR: "1", FORCE_COLOR: "0", ...extra });
 
   // Runs the motor's own CLI; retries while OpenClaw's state database is busy with its own maintenance (common right after start).
   // Um comando do OpenClaw por vez: vários ao mesmo tempo disputam o banco de dados dele e todos falham.
@@ -230,7 +230,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   function onboardArgs() {
     const ps = getProviders();
     const has = (id) => ps.find(p => p.id === id && p.enabled && p.key);
-    const base = ["onboard", "--non-interactive", "--accept-risk", "--mode", "local", "--gateway-bind", "loopback", "--gateway-port", String(PORT), "--skip-daemon", "--skip-health", "--secret-input-mode", "ref"];
+    const base = ["onboard", "--non-interactive", "--accept-risk", "--mode", "local", "--gateway-bind", "loopback", "--gateway-port", String(PORT), "--gateway-auth", "token", "--gateway-token-ref-env", "OPENCLAW_GATEWAY_TOKEN", "--skip-daemon", "--skip-health", "--skip-ui", "--secret-input-mode", "ref"];
     const pick = [["anthropic", "apiKey"], ["gemini", "gemini-api-key"], ["openrouter", "openrouter-api-key"], ["cerebras", "cerebras-api-key"]].find(([id]) => has(id));
     if (pick) {
       const p = has(pick[0]);
@@ -256,10 +256,58 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
     return r.ok;
   }
 
+  function syncGatewayConfig() {
+    if (!fs.existsSync(CONFIG)) return;
+    try {
+      const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+      let changed = false;
+      cfg.gateway ||= {};
+      if (cfg.gateway.port !== PORT) {
+        cfg.gateway.port = PORT;
+        changed = true;
+      }
+      if (cfg.gateway.bind !== "loopback") {
+        cfg.gateway.bind = "loopback";
+        changed = true;
+      }
+      if (!cfg.gateway.auth || cfg.gateway.auth.mode !== "token" || cfg.gateway.auth.token?.source !== "env" || cfg.gateway.auth.token?.id !== "OPENCLAW_GATEWAY_TOKEN") {
+        cfg.gateway.auth = {
+          mode: "token",
+          token: {
+            source: "env",
+            provider: "default",
+            id: "OPENCLAW_GATEWAY_TOKEN"
+          }
+        };
+        changed = true;
+      }
+      cfg.plugins ||= {};
+      cfg.plugins.entries ||= {};
+      if (!cfg.plugins.entries.whatsapp?.enabled) {
+        cfg.plugins.entries.whatsapp = { enabled: true };
+        changed = true;
+      }
+      cfg.channels ||= {};
+      cfg.channels.whatsapp ||= {};
+      if (!cfg.channels.whatsapp.enabled) {
+        cfg.channels.whatsapp.enabled = true;
+        cfg.channels.whatsapp.dmPolicy ||= "allowlist";
+        cfg.channels.whatsapp.selfChatMode = true;
+        changed = true;
+      }
+      if (changed) {
+        fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2), "utf8");
+      }
+    } catch (e) {
+      push("Ajuste config gateway: " + e.message);
+    }
+  }
+
   function startGateway() {
     if (M.child) return;
     const e = entry(); if (!e) return;
     M.stopping = false;
+    syncGatewayConfig();
     set("starting", "Ligando o motor…");
     const p = spawn(process.execPath, [e, "gateway", "run", "--port", String(PORT), "--bind", "loopback", "--token", meta.token], { env: env(), windowsHide: true });
     M.child = p;
@@ -300,6 +348,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
         const r = await oc(ob.args, { extraEnv: ob.extraEnv, timeout: 300000 });
         if (!r.ok || !configured()) { push(r.out.slice(-1500)); set("error", "A configuração do OpenClaw falhou. Veja os registros."); return; }
       }
+      syncGatewayConfig();
       M.progress = 100;
       if (!meta.modelSig) await syncModels(); // primeira vez: escolhe a IA antes de ligar
       startGateway();
