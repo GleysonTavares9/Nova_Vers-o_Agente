@@ -47,7 +47,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   }
   const installed = () => !!entry();
   const configured = () => fs.existsSync(CONFIG);
-  const env = (extra = {}) => ({ ...process.env, OPENCLAW_HOME: HOME, OPENCLAW_GATEWAY_TOKEN: meta.token, OPENCLAW_GATEWAY_PORT: String(PORT), OPENCLAW_NO_ONBOARD: "1", NO_COLOR: "1", FORCE_COLOR: "0", ...extra });
+  const env = (extra = {}) => ({ ...process.env, OPENCLAW_HOME: HOME, OPENCLAW_STATE_DIR: STATE, OPENCLAW_CONFIG_PATH: CONFIG, OPENCLAW_GATEWAY_TOKEN: meta.token, OPENCLAW_GATEWAY_PORT: String(PORT), OPENCLAW_NO_ONBOARD: "1", NO_COLOR: "1", FORCE_COLOR: "0", ...extra });
 
   // Runs the motor's own CLI; retries while OpenClaw's state database is busy with its own maintenance (common right after start).
   // Um comando do OpenClaw por vez: vários ao mesmo tempo disputam o banco de dados dele e todos falham.

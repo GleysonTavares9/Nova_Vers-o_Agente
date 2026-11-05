@@ -573,7 +573,18 @@ const LS = {
   del(k) { try { localStorage.removeItem("cda:" + k); } catch {} },
 };
 let toastTimer;
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 3200); }
+function cleanToast(msg) {
+  if (!msg) return "";
+  let s = String(msg);
+  s = s.replace(/\[openclaw\]\s*/gi, "");
+  s = s.replace(/For help, run `?openclaw doctor`?\./gi, "");
+  s = s.replace(/The CLI command failed\./gi, "O comando falhou.");
+  s = s.replace(/openclaw plugins install[^\s,.]+/gi, "instalação do conector");
+  s = s.replace(/openclaw doctor\s*(--\w+)?/gi, "diagnóstico");
+  s = s.replace(/openclaw/gi, S.status?.appName || "Central de Agentes");
+  return s.trim();
+}
+function toast(msg) { const t = $("toast"); t.textContent = cleanToast(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 3500); }
 
 /* ================= Markdown ================= */
 function inline(s) {
@@ -1460,7 +1471,7 @@ function aiNotice() {
     const m = currentModel(); const oc = S.status?.openclaw?.state;
     if (S.status?.owner === false) return m && m.ok ? "" : `<div class="notice"><b>Ative a sua licença para começar.</b> <button class="btn sm" type="button" onclick="go('settings:cobranca')">Ver planos</button></div>`;
     if (m && m.ok && (oc === "connected" || m.kind === "brand")) return "";
-    return `<div class="notice">${m && m.ok ? "<b>O motor OpenClaw ainda não está ligado.</b> Por enquanto as tarefas usam " + esc(m.name) + "." : "<b>Falta escolher a inteligência do agente.</b>"} <button class="btn sm" type="button" onclick="document.getElementById('navSetup').click()">Abrir configuração</button></div>`;
+    return `<div class="notice">${m && m.ok ? "<b>O motor do agente ainda não está ligado.</b> Por enquanto as tarefas usam " + esc(m.name) + "." : "<b>Falta escolher a inteligência do agente.</b>"} <button class="btn sm" type="button" onclick="document.getElementById('navSetup').click()">Abrir configuração</button></div>`;
   }
   if (S.sample === undefined || S.sample) return "";
   return `<div class="notice"><b>A IA não está disponível aqui.</b> Abra esta página pelo link do claude.ai (no navegador ou no app) para o agente funcionar. Você ainda pode ver a tarefa de exemplo na lateral.</div>`;
@@ -1555,11 +1566,11 @@ function renderAccount(v) {
       </div>
       <div class="row"><button class="btn primary" type="button" id="pfSave">Salvar preferências</button></div></div>
     ${S.mode === "local" ? `
-    <div class="sect" id="ocSect"><h3>Motor do agente (OpenClaw)</h3><div id="motorBox"></div>
+    <div class="sect" id="ocSect"><h3>Motor do agente</h3><div id="motorBox"></div>
       <h3 style="margin-top:6px">Segurança</h3><div id="secBox"></div>
       <h3 style="margin-top:6px">Controle do computador</h3><div id="pcCtlBox"></div>
-      <details><summary class="hint" style="cursor:pointer">Avançado: usar um OpenClaw que já está instalado no PC</summary>
-        <div class="row" style="margin-top:10px"><button class="switch" type="button" role="switch" id="useExisting" aria-checked="${!!S.status?.motor?.useExisting}" aria-label="Usar OpenClaw já instalado"></button><span class="grow hint">Em vez do motor embutido, conectar ao OpenClaw instalado separadamente (pode pedir aprovação manual).</span></div>
+      <details><summary class="hint" style="cursor:pointer">Avançado: conectar a um motor externo já instalado no PC</summary>
+        <div class="row" style="margin-top:10px"><button class="switch" type="button" role="switch" id="useExisting" aria-checked="${!!S.status?.motor?.useExisting}" aria-label="Usar motor externo já instalado"></button><span class="grow hint">Em vez do motor embutido, conectar a um serviço instalado separadamente.</span></div>
         <div id="ocBox" style="margin-top:10px"></div>
         <div class="row" style="margin-top:10px"><div class="field grow"><label for="ocUrl">Endereço do Gateway</label><input id="ocUrl" placeholder="ws://127.0.0.1:18789" value="${esc(S.status?.openclaw?.url || "")}"></div>
         <div class="field grow"><label for="ocToken">Token</label><input id="ocToken" type="password" placeholder="${S.status?.openclaw?.hasToken ? "salvo · cole para trocar" : "detectado automaticamente"}"></div>
@@ -1597,7 +1608,7 @@ function renderAccount(v) {
     el.querySelector("#useExisting").onclick = (e) => motorAction("useExisting", e.currentTarget.getAttribute("aria-checked") !== "true");
     el.querySelector("#ocSave").onclick = async () => {
       const body = { openclaw: { enabled: true, url: $("ocUrl").value.trim() } }; const tk = $("ocToken").value.trim(); if (tk) body.openclaw.token = tk;
-      await api("/api/config", body).catch(e => toast(e.message)); $("ocToken").value = ""; toast("Salvo. Conectando ao OpenClaw…"); refreshStatus();
+      await api("/api/config", body).catch(e => toast(e.message)); $("ocToken").value = ""; toast("Salvo. Conectando ao motor…"); refreshStatus();
     };
     el.querySelector("#openFolder").onclick = () => api("/api/open-folder", {}).catch(() => toast("Não consegui abrir a pasta."));
   }
@@ -1629,10 +1640,10 @@ setInterval(() => {
 }, 1000);
 function motorView() {
   const m = S.status?.motor || {}; const oc = S.status?.openclaw || {};
-  if (m.useExisting) return { cls: oc.state === "connected" ? "ok" : "warn", title: oc.state === "connected" ? "Conectado ao seu OpenClaw" : "Usando OpenClaw já instalado", text: oc.detail || "" };
+  if (m.useExisting) return { cls: oc.state === "connected" ? "ok" : "warn", title: oc.state === "connected" ? "Conectado ao motor externo" : "Usando motor externo já instalado", text: oc.detail || "" };
   if (oc.state === "connected") {
     if (m.modelLocal) return { cls: "warn", title: "Ligado, mas usando IA lenta", text: `O motor está usando o ${m.modelName || "Ollama"} no seu PC (${m.model}). Funciona sem internet, mas cada resposta pode levar minutos. Cole uma chave grátis do Gemini ou do Groq em Inteligências: o motor troca sozinho.` };
-    return { cls: "ok", title: "Pronto: o agente está ligado", text: `OpenClaw ${m.version || ""} rodando dentro da Central${m.modelName ? ` com ${m.modelName} (${m.model})` : ""}. Se ela falhar, usa as outras IAs com chave.` };
+    return { cls: "ok", title: "Pronto: o agente está ligado", text: `Motor do agente ativo${m.modelName ? ` com ${m.modelName} (${m.model})` : ""}. Se falhar, usa as outras IAs com chave.` };
   }
   const map = {
     checking: ["warn", "Verificando…", ""], installing: ["warn", "Instalando o motor", m.detail], configuring: ["warn", "Configurando", m.detail],
@@ -1790,7 +1801,7 @@ function renderSetup(v) {
 function renderSetupStatus() {
   if (S.page === "setup") renderMotorBox("setupMotor");
   const ready = S.status?.openclaw?.state === "connected";
-  const h = $("setupHint"); if (h) h.textContent = ready ? "Tudo pronto. Escolha OpenClaw no seletor da caixa de texto." : "Você pode começar já: enquanto o motor liga, a Central usa a IA escolhida.";
+  const h = $("setupHint"); if (h) h.textContent = ready ? "Tudo pronto. O agente está pronto para uso." : "Você pode começar já: enquanto o motor liga, a Central usa a IA escolhida.";
   const nav = $("navSetup"); if (nav) { nav.hidden = S.mode !== "local" || S.status?.owner === false; $("setupBadge").textContent = S.mode === "local" && !ready ? "!" : ""; }
 }
 function maybeDefaultOpenClaw() { if (S.mode === "local" && !S.prefs[modelKey()]) { renderModelBtn(); updateAIState(); } }

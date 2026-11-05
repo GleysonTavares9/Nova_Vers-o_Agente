@@ -198,14 +198,28 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     stAt = 0; stCache = null;
     patchWhatsAppBrand();
     const start = () => ocReq("web.login.start", { channel: "whatsapp", force: true, timeoutMs: 30000 }, 45000);
-    try { return await start(); }
-    catch (e) {
-      if (!/not available|provider/i.test(e.message)) throw e;
-      // Plugin não ativado ainda: ativa o plugin nativo do WhatsApp no openclaw.json e tenta de novo.
-      patchWhatsAppBrand();
-      try { await motor.cli(["plugins", "enable", "whatsapp"], { timeout: 60000 }); } catch {}
-      await restartMotor();
+    try {
       return await start();
+    } catch (e) {
+      if (/not available|provider/i.test(e.message)) {
+        patchWhatsAppBrand();
+        try { await motor.cli(["plugins", "enable", "whatsapp"], { timeout: 60000 }); } catch {}
+        try {
+          await restartMotor();
+          return await start();
+        } catch {
+          throw new Error("O conector do WhatsApp está iniciando. Por favor, aguarde alguns segundos e clique em Conectar WhatsApp novamente.");
+        }
+      }
+      const msg = String(e?.message || "");
+      if (/token mismatch|unauthorized/i.test(msg)) {
+        await restartMotor().catch(() => {});
+        throw new Error("O conector do WhatsApp foi sincronizado. Clique em Conectar WhatsApp novamente.");
+      }
+      if (/openclaw/i.test(msg)) {
+        throw new Error("Não foi possível iniciar o WhatsApp no momento. Verifique se o agente está ativo e tente novamente.");
+      }
+      throw e;
     }
   }
   const waWait = (qr) => ocReq("web.login.wait", { channel: "whatsapp", timeoutMs: 25000, ...(qr ? { currentQrDataUrl: qr } : {}) }, 40000).then(r => {
@@ -224,12 +238,13 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     restartMotor().catch(() => {});
     return { owner: e164 };
   }
+  const cleanErr = (s) => String(s || "").replace(/\[openclaw\]\s*/gi, "").replace(/For help, run `?openclaw doctor`?\./gi, "").replace(/openclaw doctor\s*(--\w+)?/gi, "diagnóstico").replace(/openclaw/gi, "motor").trim();
   async function telegram(token) { stAt = 0; stCache = null;
     needMotor();
     const t = String(token || "").trim();
     if (!/^\d{5,}:[\w-]{20,}$/.test(t)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC…).");
     const r = await motor.cli(["channels", "add", "--channel", "telegram", "--token", t], { timeout: 120000 });
-    if (!r.ok) throw new Error("O Telegram não aceitou: " + r.out.slice(-300));
+    if (!r.ok) throw new Error("O Telegram não aceitou: " + cleanErr(r.out).slice(-200));
     await restartMotor();
     return { ok: true };
   }
@@ -247,7 +262,7 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
       }
     }
     const r = await motor.cli(["channels", "remove", "--channel", ch, "--delete"], { timeout: 60000 });
-    if (!r.ok) throw new Error(r.out.slice(-300));
+    if (!r.ok) throw new Error(cleanErr(r.out).slice(-200) || "Não foi possível remover o canal.");
     if (ch === "whatsapp") { B.waOwner = ""; saveConfig(); }
     await restartMotor();
     return { ok: true };
@@ -256,7 +271,7 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     needMotor();
     if (!["whatsapp", "telegram"].includes(ch) || !/^[\w-]{3,40}$/.test(String(code))) throw new Error("pedido inválido");
     const r = await motor.cli(["pairing", "approve", ch, String(code), "--notify"], { timeout: 30000 });
-    if (!r.ok) throw new Error(r.out.slice(-300));
+    if (!r.ok) throw new Error(cleanErr(r.out).slice(-200) || "Não foi possível aprovar.");
     return { ok: true };
   }
 

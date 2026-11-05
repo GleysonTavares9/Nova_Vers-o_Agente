@@ -322,6 +322,13 @@ class Program {
       const pending = path.join(motorDir, "node_modules", "openclaw", ".openclaw-lifecycle-pending");
       if (fs.existsSync(pending)) fs.rmSync(pending, { force: true });
     }
+    // Inclui os plugins oficiais pré-instalados (ex.: @openclaw/whatsapp para WhatsApp Web)
+    const srcNpm = path.join(dir, "motor", "casa", ".openclaw", "npm");
+    if (fs.existsSync(srcNpm)) {
+      const destNpm = path.join(motorDir, "casa", ".openclaw", "npm");
+      fs.mkdirSync(path.dirname(destNpm), { recursive: true });
+      fs.cpSync(srcNpm, destNpm, { recursive: true });
+    }
     const name = M.appName;
     const exeDest = path.join(app, `${name}.exe`);
     if (fs.existsSync(path.join(dir, "Central de Agentes.exe"))) {
