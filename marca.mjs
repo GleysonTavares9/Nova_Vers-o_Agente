@@ -285,9 +285,17 @@ class Program {
     return false;
   }
 
+  function findRuntimeDir() {
+    const pfNode = path.join(process.env.ProgramFiles || "C:\\Program Files", "nodejs");
+    if (fs.existsSync(path.join(pfNode, "node.exe"))) return pfNode;
+    const localNode = path.join(process.env.LOCALAPPDATA || "", "Programs", "nodejs");
+    if (fs.existsSync(path.join(localNode, "node.exe"))) return localNode;
+    return path.dirname(process.execPath);
+  }
+
   const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe"];
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
-  function stageClient({ runtimeDir = path.dirname(process.execPath) } = {}) {
+  function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
     const stage = path.join(BUILDS, "_montagem"); const app = path.join(stage, "app");
     fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(path.join(app, "marca"), { recursive: true });
     // Versão final do cliente: a área do dono é apagada do código (não fica só escondida).

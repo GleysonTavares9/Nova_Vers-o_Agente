@@ -1801,7 +1801,13 @@ async function loadChannels() {
   if (S.mode !== "local" || (isClient() && !(S.status?.features || []).includes("canais"))) return;
   const [p, b] = await Promise.all([api("/api/channels?fresh=1").catch(e => ({ available: false, reason: "error", error: e.message })), api("/api/business").catch(() => null)]);
   CH.personal = p; if (b) { CH.business = b; CH.inbox = b.inbox || []; updateInboxBadge(); }
-  if (S.page === "channels") renderChannels($("view"), true);
+  if (S.page === "channels") {
+    renderChannels($("view"), true);
+    clearTimeout(CH.pollTimer);
+    if (!p?.available) {
+      CH.pollTimer = setTimeout(loadChannels, 3000);
+    }
+  }
 }
 function updateInboxBadge() {
   const n = CH.inbox.reduce((a, c) => a + (c.unread || 0), 0);
@@ -1814,7 +1820,7 @@ function renderChannels(v, fromLoad) {
       `<div class="sect"><h3>Disponível na versão para PC</h3><p class="hint">WhatsApp, Telegram e Instagram precisam de um programa ligado no seu computador para receber as mensagens. Abra a Central pela versão para PC (pacote central-de-agentes) e esta página mostra tudo para conectar com poucos cliques.</p></div>`);
     return;
   }
-  if (!fromLoad) { loadChannels(); }
+  if (!fromLoad) { clearTimeout(CH.pollTimer); loadChannels(); }
   const p = CH.personal, b = CH.business || {};
   const loading = !p;
   const motorOk = p && p.available;
@@ -2389,7 +2395,7 @@ const SET_RENDER = {
     }
     sectionShell(b, "Acesso de outro lugar, versão e informações.", `
       ${S.mode === "local" ? `<div class="sect"><h3>Acesso de outro lugar</h3><div id="remoteBox"></div></div>` : `<div class="sect"><h3>Versão para o seu PC</h3><p class="hint">Inclui o agente autônomo completo, todas as IAs, navegador ao vivo, rotinas, canais e acesso de outro lugar.</p><div class="row"><button class="btn primary" type="button" id="dlPC">Baixar versão para PC (.zip)</button></div></div>`}
-      <div class="sect"><h3>Versão</h3><p class="hint">Central de Agentes ${esc(S.status?.version || "4.1.1")}${S.status?.motor?.version ? ` · Motor ${esc(S.status.motor.version)}` : ""}</p>${S.mode === "local" ? `<div class="row"><button class="btn sm" type="button" id="plRestart">Reiniciar a Central</button></div>` : ""}</div>
+      <div class="sect"><h3>Versão</h3><p class="hint">Central de Agentes ${esc(S.status?.version || "4.1.2")}${S.status?.motor?.version ? ` · Motor ${esc(S.status.motor.version)}` : ""}</p>${S.mode === "local" ? `<div class="row"><button class="btn sm" type="button" id="plRestart">Reiniciar a Central</button></div>` : ""}</div>
       <div class="sect"><h3>Nota de infraestrutura</h3><p class="hint">A Central de Agentes orquestra agentes com tecnologia própria e arquitetura autônoma integrada de código aberto. Modelos locais rodam pelo Ollama e podem incluir as famílias Llama (licença comunitária da Meta) e Qwen (Alibaba). Conexões opcionais na nuvem vão direto, por HTTPS, para os provedores que você configurar (Anthropic, Google, Groq, OpenRouter, SambaNova, AIML API, Cerebras), sob os termos de cada um.</p></div>`);
     if (S.mode === "local") { renderRemote(); $("plRestart").onclick = () => restartCentral(); }
     else $("dlPC")?.addEventListener("click", (e) => downloadPC(e.currentTarget));

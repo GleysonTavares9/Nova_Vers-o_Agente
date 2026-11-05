@@ -127,7 +127,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   // Inside OpenClaw: Claude uses its built-in plugin, Ollama its own; every other AI is registered by the Central
   // as an OpenAI-compatible provider ("central-<id>"), so it works without installing any OpenClaw plugin.
   const ocProvider = (p) => p.id === "anthropic" ? "anthropic" : p.id === "ollama" ? "ollama" : "central-" + p.id;
-  const CUSTOM_IDS = ["groq", "sambanova", "aimlapi"];
+  const CUSTOM_IDS = ["nuvem", "groq", "sambanova", "aimlapi"];
   // Desired model chain: the Central's own order, cloud AIs first, the local Ollama last (it is much slower on a normal PC).
   // O OpenClaw manda pedidos grandes (~15 mil tokens com as ferramentas). Planos grátis com limite por minuto pequeno
   // (Groq: 7 mil) não aguentam, então para o motor a ordem é: IAs que aceitam pedidos grandes primeiro, Ollama por último.
