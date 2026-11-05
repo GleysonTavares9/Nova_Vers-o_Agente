@@ -33,16 +33,18 @@ async function hmacHex(secret, data) {
 }
 async function stripeEvent(req, env) {
   const raw = await req.text();
+  const secret = (env.STRIPE_WEBHOOK_SECRET || "").trim();
   const sig = req.headers.get("stripe-signature") || "";
   const t = (sig.match(/t=(\d+)/) || [])[1]; const v1s = [...sig.matchAll(/v1=([0-9a-f]+)/g)].map((m) => m[1]);
   if (!t || !v1s.length) throw new Error("sem assinatura");
   if (Math.abs(Date.now() / 1000 - Number(t)) > 300) throw new Error("assinatura velha");
-  const expect = await hmacHex(env.STRIPE_WEBHOOK_SECRET, `${t}.${raw}`);
+  const expect = await hmacHex(secret, `${t}.${raw}`);
   if (!v1s.includes(expect)) throw new Error("assinatura inválida");
   return JSON.parse(raw);
 }
 async function sign(env, payload) {
-  const der = Uint8Array.from(atob(env.PRIVATE_KEY), (c) => c.charCodeAt(0));
+  const b64 = (env.PRIVATE_KEY || "").trim().replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, false, ["sign"]);
   const p = enc.encode(JSON.stringify(payload));
   const s = await crypto.subtle.sign({ name: "Ed25519" }, key, p);
