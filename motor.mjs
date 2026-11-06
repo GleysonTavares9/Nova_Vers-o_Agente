@@ -295,6 +295,27 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
         cfg.channels.whatsapp.selfChatMode = true;
         changed = true;
       }
+      if (cfg.channels.whatsapp.responsePrefix !== "") {
+        cfg.channels.whatsapp.responsePrefix = "";
+        changed = true;
+      }
+      cfg.messages ||= {};
+      if (cfg.messages.responsePrefix !== "") {
+        cfg.messages.responsePrefix = "";
+        changed = true;
+      }
+      cfg.agents ||= {};
+      cfg.agents.entries ||= {};
+      if (cfg.agents.entries.main) {
+        if (cfg.agents.entries.main.name !== "Central de Agentes") {
+          cfg.agents.entries.main.name = "Central de Agentes";
+          changed = true;
+        }
+        if (!cfg.agents.entries.main.identity || cfg.agents.entries.main.identity.name !== "Central de Agentes") {
+          cfg.agents.entries.main.identity = { name: "Central de Agentes" };
+          changed = true;
+        }
+      }
       if (changed) {
         fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2), "utf8");
       }
