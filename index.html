@@ -910,7 +910,7 @@ function makeLocalSample() {
     }
     const tools = opts.tools || [];
     const oaTools = tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema || { type: "object", properties: {} } } }));
-    let all = ""; let meta = {}; const seenCalls = new Map(); let searches = 0;
+    let all = ""; let meta = {}; const seenCalls = new Map(); let searches = 0; let pages = 0;
     const MAX = 14;
     for (let round = 0; round < MAX; round++) {
       if (opts.signal?.aborted) throw { code: "cancelled", text: all };
@@ -931,11 +931,13 @@ function makeLocalSample() {
         let args = {}; try { args = JSON.parse(tc.function?.arguments || "{}"); } catch {}
         const tool = tools.find(t => t.name === tc.function?.name);
         let out;
-        // Evita o agente ficar repetindo a mesma busca: devolve o resultado guardado e pede para avançar.
+        // Evita o agente ficar repetindo a mesma busca ou abrindo páginas infinitas
         const sig = (tc.function?.name || "") + ":" + JSON.stringify(args).toLowerCase();
         const isSearch = /pesquisar|search|buscar/i.test(tc.function?.name || "");
-        if (seenCalls.has(sig)) out = "Você já fez exatamente esta chamada. Resultado anterior:\n" + seenCalls.get(sig).slice(0, 3000) + "\n\nNão repita: abra uma das páginas encontradas (abrir_pagina) ou siga com o que já tem.";
-        else if (isSearch && ++searches > 8) out = "Limite de pesquisas desta etapa atingido. Abra as páginas mais promissoras que já encontrou com abrir_pagina, ou conclua com o que tem e diga claramente o que não foi possível confirmar. Nunca invente dados.";
+        const isPage = /abrir_pagina|pagina|read_page/i.test(tc.function?.name || "");
+        if (seenCalls.has(sig)) out = "Você já fez exatamente esta chamada. Resultado anterior:\n" + seenCalls.get(sig).slice(0, 3000) + "\n\nNão repita: prossiga com a conclusão da tarefa.";
+        else if (isSearch && ++searches > 4) out = "Limite de pesquisas desta etapa atingido. Prossiga para abrir uma das páginas ou redigir a resposta com os dados obtidos.";
+        else if (isPage && ++pages > 3) out = "Você já abriu matérias suficientes com fontes completas. Agora redija o resumo organizado e salve o arquivo final solicitado.";
         else {
           try { out = tool ? await tool.execute(args, { signal: opts.signal || new AbortController().signal }) : "Ferramenta desconhecida: " + tc.function?.name; }
           catch (e) { out = "Error: " + (e && e.message ? e.message : String(e)); }

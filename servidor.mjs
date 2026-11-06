@@ -296,7 +296,8 @@ async function readPage(url) {
        .replace(/<li[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div|\/tr|\/section|\/article)[^>]*>/gi, "\n").replace(/<\/t[dh]>/gi, " | ")
        .replace(/<a[^>]+href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, x) => { const t = strip(x); return t ? `${t} (${href})` : ""; });
   const text = decode(h.replace(/<[^>]+>/g, " ")).replace(/[ \t]+/g, " ").replace(/^ ?-? ?$/gm, "").replace(/\n\s*\n\s*\n+/g, "\n\n").trim();
-  return { url: r.url, titulo: title, texto: text.slice(0, 60000) };
+  // Limita a 15.000 caracteres por página para capturar a matéria completa sem estourar limites de tokens da IA
+  return { url: r.url, titulo: title, texto: text.slice(0, 15000) };
 }
 
 /* ---------------- Files ---------------- */
