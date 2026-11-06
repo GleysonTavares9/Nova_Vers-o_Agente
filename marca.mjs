@@ -296,7 +296,7 @@ class Program {
   const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe"];
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
-    const stage = path.join(BUILDS, "_montagem"); const app = path.join(stage, "app");
+    const stage = path.join(os.tmpdir(), "cda_montagem"); const app = path.join(stage, "app");
     fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(path.join(app, "marca"), { recursive: true });
     // Versão final do cliente: a área do dono é apagada do código (não fica só escondida).
     const stripAdmin = (t) => t.replace(/\/\*<ADMIN>[\s\S]*?\/\*<\/ADMIN>\*\//g, "");
@@ -327,7 +327,40 @@ class Program {
     if (fs.existsSync(srcNpm)) {
       const destNpm = path.join(motorDir, "casa", ".openclaw", "npm");
       fs.mkdirSync(path.dirname(destNpm), { recursive: true });
-      fs.cpSync(srcNpm, destNpm, { recursive: true });
+      fs.cpSync(srcNpm, destNpm, { recursive: true, dereference: false });
+      // Remove links ou junctions profundos para não estourar o limite de 260 caracteres do Windows no Inno Setup
+      const stagedLink = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "node_modules", "openclaw");
+      if (fs.existsSync(stagedLink)) {
+        try { fs.rmSync(stagedLink, { recursive: true, force: true }); } catch {}
+      }
+      // Remove áudio-decode e .source-module-urls que são desnecessários e estouram o limite de caracteres
+      const audioDecodeDir = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "node_modules", "audio-decode");
+      if (fs.existsSync(audioDecodeDir)) {
+        try { fs.rmSync(audioDecodeDir, { recursive: true, force: true }); } catch {}
+      }
+      const urlsDir = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "dist", ".source-module-urls");
+      if (fs.existsSync(urlsDir)) {
+        try { fs.rmSync(urlsDir, { recursive: true, force: true }); } catch {}
+      }
+      // Limpeza recursiva de mapas, tipos, testes e lixo de desenvolvimento que causam estouro de caminho no Windows
+      const pruneJunk = (p) => {
+        try {
+          for (const ent of fs.readdirSync(p, { withFileTypes: true })) {
+            const f = path.join(p, ent.name);
+            if (ent.isDirectory()) {
+              const nl = ent.name.toLowerCase();
+              if ([".github", ".git", "test", "tests", "docs", "doc", "example", "examples", "benchmark", "benchmarks", ".cache", "react-native", "browser"].includes(nl)) {
+                try { fs.rmSync(f, { recursive: true, force: true }); } catch {}
+              } else {
+                pruneJunk(f);
+              }
+            } else if (ent.name.endsWith(".map") || ent.name.endsWith(".d.ts") || ent.name.endsWith(".tsbuildinfo")) {
+              try { fs.rmSync(f, { force: true }); } catch {}
+            }
+          }
+        } catch {}
+      };
+      pruneJunk(destNpm);
       const clientWaPkg = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "package.json");
       if (fs.existsSync(clientWaPkg)) {
         try {
