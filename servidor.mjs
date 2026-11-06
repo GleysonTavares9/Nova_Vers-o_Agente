@@ -172,8 +172,8 @@ async function chat(body) {
     const t = brand.tiers().find(x => x.id === (tier || "padrao"));
     if (t && !t.allowed) { const e = new Error("Este modelo não está no seu plano. Veja Configurações → Cobrança."); e.code = "plan"; throw e; }
     try {
-      // Falha rápido (8s) se estiver offline para não travar a tela
-      const r = await callProvider({ ...cp, model: tier || "padrao" }, body, 8000);
+      // Timeout adequado (60s) para tarefas com pesquisa na web e síntese de documentos
+      const r = await callProvider({ ...cp, model: tier || "padrao" }, body, 60000);
       return { ...r, provider: "nuvem", providerName: brand.appName(), model: t?.name || "" };
     }
     catch (e) {
