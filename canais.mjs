@@ -396,7 +396,10 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     const cleanContact = String(contact || "").replace(/\D/g, "");
     const cleanOwner = String(B.waOwner || "").replace(/\D/g, "");
     const isOwner = Boolean(cleanOwner && cleanContact === cleanOwner);
-    const isPcCommand = /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|cta|frota/i.test(text);
+    const isPcCommand = isOwner && (
+      /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|cta|frota|faturamento|resumo|safe|omie|comparativo|aba|\.xlsx|\.csv|\.xls/i.test(text)
+      || c.messages.some(m => m.from === "cliente" && /planilha|download|arquivo|excel/i.test(m.text))
+    );
 
     let reply;
     try {
@@ -412,6 +415,7 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
 
   async function ownerAgentReply(c) {
     const text = c.messages.filter(m => m.from === "cliente").slice(-1)[0]?.text || "";
+    const recentQueries = c.messages.filter(m => m.from === "cliente").slice(-3).map(m => m.text).join(" ");
     let downloadsContext = "";
     try {
       const dPath = path.join(os.homedir(), "Downloads");
@@ -426,37 +430,97 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
           .filter(Boolean)
           .sort((a, b) => b.mtime - a.mtime);
 
-        const spreadsheets = files.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name)).slice(0, 8);
+        const spreadsheets = files.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name)).slice(0, 15);
         if (spreadsheets.length) {
           downloadsContext += `Planilhas recentes encontradas na pasta Downloads do PC:\n`;
           for (const s of spreadsheets) {
             downloadsContext += `- ${s.name} (${Math.round(s.size / 1024)} KB)\n`;
           }
 
-          const target = spreadsheets.find(s => {
+          const words = recentQueries.toLowerCase().replace(/[^a-z0-9_]/g, " ").split(/\s+/).filter(w => w.length >= 3);
+          let target = spreadsheets.find(s => {
             const clean = s.name.toLowerCase();
-            return (text.toLowerCase().includes("cta") && clean.includes("cta")) ||
-                   (text.toLowerCase().includes("frota") && clean.includes("frota"));
-          }) || spreadsheets[0];
+            return words.filter(w => clean.includes(w)).length >= 2;
+          });
+          if (!target) {
+            target = spreadsheets.find(s => {
+              const clean = s.name.toLowerCase();
+              return words.some(w => clean.includes(w));
+            });
+          }
+          target ||= spreadsheets[0];
+
+          const sheetMatch = recentQueries.match(/aba\s+([a-zA-Z0-9_\u00C0-\u00FF\s]+?)(?:\s+da|\s+de|\?|$)/i);
+          const requestedSheet = sheetMatch ? sheetMatch[1].trim() : "";
 
           if (target) {
             const targetPath = path.join(dPath, target.name);
             downloadsContext += `\nDados extraídos da planilha "${target.name}":\n`;
             try {
-              const pyCode = `import pandas as pd
-excel = pd.ExcelFile(r'''${targetPath}''')
-for s in excel.sheet_names[:4]:
-    df = pd.read_excel(r'''${targetPath}''', sheet_name=s)
-    print(f'=== Aba: {s} ===')
-    clean_df = df.dropna(how='all')
-    print(clean_df.head(15).to_string())
+              const pyCode = `import sys, os, tempfile, shutil
+if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+if hasattr(sys.stderr, 'reconfigure'): sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+
+src = r'''${targetPath}'''
+tmp_fd, tmp_path = tempfile.mkstemp(suffix=os.path.splitext(src)[1] or '.xlsx')
+os.close(tmp_fd)
+
+try:
+    try:
+        shutil.copyfile(src, tmp_path)
+        read_path = tmp_path
+    except Exception:
+        read_path = src
+
+    import pandas as pd
+    excel = None
+    for eng in ['openpyxl', 'calamine', None]:
+        try:
+            excel = pd.ExcelFile(read_path, engine=eng)
+            break
+        except Exception:
+            continue
+
+    if excel:
+        sheets = list(excel.sheet_names)
+        req = """${requestedSheet}""".strip().lower()
+        if req:
+            matched = [s for s in sheets if req in s.lower()]
+            if matched:
+                sheets = matched + [s for s in sheets if s not in matched]
+
+        for s in sheets[:4]:
+            try:
+                df = pd.read_excel(excel, sheet_name=s)
+                clean_df = df.dropna(how='all').dropna(axis=1, how='all')
+                print(f'=== Aba: {s} ===')
+                print(clean_df.head(40).to_string())
+            except Exception as se:
+                print(f'=== Aba: {s} (erro: {se}) ===')
+    else:
+        for enc in ['utf-8-sig', 'latin-1', 'cp1252']:
+            try:
+                df = pd.read_csv(read_path, sep=None, engine='python', encoding=enc, on_bad_lines='skip')
+                print(df.dropna(how='all').head(40).to_string())
+                break
+            except Exception:
+                continue
+finally:
+    try:
+        if os.path.exists(tmp_path): os.remove(tmp_path)
+    except Exception:
+        pass
 `;
               const res = await new Promise((resolve) => {
-                const child = spawn("python", ["-c", pyCode], { timeout: 15000, windowsHide: true });
+                const child = spawn("python", ["-c", pyCode], {
+                  timeout: 25000,
+                  windowsHide: true,
+                  env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }
+                });
                 let out = "";
                 child.stdout.on("data", d => out += d);
                 child.stderr.on("data", d => out += d);
-                child.on("close", () => resolve(out.slice(0, 3800)));
+                child.on("close", () => resolve(out.slice(0, 6000)));
                 child.on("error", () => resolve(""));
               });
               if (res) downloadsContext += res + "\n";
@@ -479,8 +543,8 @@ ${downloadsContext}
 
 Regras:
 1. Responda em português do Brasil de forma executiva, clara, organizada e direta.
-2. Apresente os dados da planilha que ele pediu (por exemplo tanques, estoques iniciais e finais, abastecimentos, etc.) usando marcadores limpos.
-3. Se houver alertas ou valores zerados, destaque-os.`;
+2. Apresente os dados da planilha que ele pediu (por exemplo tanques, estoques iniciais e finais, faturamento, comparativos, valores, etc.) usando marcadores limpos.
+3. Se houver alertas ou valores divergentes, destaque-os.`;
 
     const hist = c.messages.filter(m => m.from !== "sistema").slice(-6).map(m => ({ role: m.from === "cliente" ? "user" : "assistant", content: m.text }));
     while (hist.length && hist[0].role !== "user") hist.shift();
