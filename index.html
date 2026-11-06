@@ -2308,8 +2308,8 @@ const SET_RENDER = {
     if (S.mode !== "local") return pcOnly(b);
     const el = sectionShell(b, "Rotinas: tarefas que o agente faz sozinho, nos dias e horários que você escolher. O computador precisa estar ligado com a Central aberta.", `
       <div class="sect"><h3>Nova rotina</h3>
-        <div class="field"><label for="rtName">Nome</label><input id="rtName" placeholder="Ex.: Resumo das notícias de frete"></div>
-        <div class="field"><label for="rtText">O que o agente deve fazer</label><textarea id="rtText" placeholder="Ex.: Pesquise as notícias de hoje sobre frete e diesel e me mande um resumo em 5 tópicos."></textarea></div>
+        <div class="field"><label for="rtName">Nome</label><input id="rtName" placeholder="Ex.: Resumo diário de notícias e mercado"></div>
+        <div class="field"><label for="rtText">O que o agente deve fazer</label><textarea id="rtText" placeholder="Ex.: Pesquise as principais notícias do meu setor hoje e me envie um resumo com 5 tópicos e links."></textarea></div>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end"><div class="field"><label for="rtTime">Horário</label><input type="time" id="rtTime" value="08:00"></div>
           <div class="field grow"><label>Dias</label><div class="days" id="rtDays">${["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i >= 1 && i <= 5}">${d}</button>`).join("")}</div></div>
           <button class="btn primary" type="button" id="rtAdd">Criar rotina</button></div></div>
@@ -2751,7 +2751,7 @@ function drawLive() {
     empty.hidden = false;
     if (pill) pill.hidden = true;
     if (view) { view.classList.remove("agent-acting"); view.classList.toggle("ctl", LIVEV.control); }
-    empty.innerHTML = LIVEV.state === "waiting" || LIVEV.state === "off" ? "Quando o agente abrir uma página, ela aparece aqui ao vivo.<br>Peça uma tarefa que use a internet, por exemplo:<br><i>\"Abra o site da ANTT e veja o valor do frete mínimo\"</i>." : "Conectando ao navegador do agente…";
+    empty.innerHTML = LIVEV.state === "waiting" || LIVEV.state === "off" ? "Quando o agente abrir uma página, ela aparece aqui ao vivo.<br>Peça uma tarefa que use a internet, por exemplo:<br><i>\"Pesquise os preços de fornecedores e monte uma planilha comparativa\"</i>." : "Conectando ao navegador do agente…";
   }
 }
 

@@ -397,7 +397,7 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     const cleanOwner = String(B.waOwner || "").replace(/\D/g, "");
     const isOwner = Boolean(cleanOwner && cleanContact === cleanOwner);
     const isPcCommand = isOwner && (
-      /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|cta|frota|faturamento|resumo|safe|omie|comparativo|aba|\.xlsx|\.csv|\.xls/i.test(text)
+      /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|faturamento|resumo|vendas|financeiro|aba|\.xlsx|\.csv|\.xls/i.test(text)
       || c.messages.some(m => m.from === "cliente" && /planilha|download|arquivo|excel/i.test(m.text))
     );
 
@@ -543,7 +543,7 @@ ${downloadsContext}
 
 Regras:
 1. Responda em português do Brasil de forma executiva, clara, organizada e direta.
-2. Apresente os dados da planilha que ele pediu (por exemplo tanques, estoques iniciais e finais, faturamento, comparativos, valores, etc.) usando marcadores limpos.
+2. Apresente os dados da planilha, relatório ou documento que ele pediu de forma clara e organizada (totais, comparações, indicadores, valores, resumos e análises) usando marcadores limpos.
 3. Se houver alertas ou valores divergentes, destaque-os.`;
 
     const hist = c.messages.filter(m => m.from !== "sistema").slice(-6).map(m => ({ role: m.from === "cliente" ? "user" : "assistant", content: m.text }));
