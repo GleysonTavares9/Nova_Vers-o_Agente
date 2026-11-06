@@ -393,12 +393,100 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     const words = String(B.handoffWords || "").split(",").map(w => w.trim().toLowerCase()).filter(Boolean);
     if (words.some(w => text.toLowerCase().includes(w))) { await handoff(c, "O cliente pediu um atendente."); return; }
 
+    const cleanContact = String(contact || "").replace(/\D/g, "");
+    const cleanOwner = String(B.waOwner || "").replace(/\D/g, "");
+    const isOwner = Boolean(cleanOwner && cleanContact === cleanOwner);
+    const isPcCommand = /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|cta|frota/i.test(text);
+
     let reply;
     try {
-      reply = await businessReply(c);
+      if (isOwner && isPcCommand) {
+        reply = await ownerAgentReply(c);
+      } else {
+        reply = await businessReply(c);
+      }
     } catch (e) { c.messages.push({ from: "sistema", text: "A IA não respondeu: " + e.message, at: Date.now() }); saveConv(); broadcast({ type: "inbox", conv: convSummary(c) }); return; }
     if (/\[\[HUMANO\]\]/.test(reply)) { await handoff(c, "A IA passou para um humano."); return; }
     await sendOut(c, reply, "agente");
+  }
+
+  async function ownerAgentReply(c) {
+    const text = c.messages.filter(m => m.from === "cliente").slice(-1)[0]?.text || "";
+    let downloadsContext = "";
+    try {
+      const dPath = path.join(os.homedir(), "Downloads");
+      if (fs.existsSync(dPath)) {
+        const files = fs.readdirSync(dPath)
+          .map(f => {
+            try {
+              const st = fs.statSync(path.join(dPath, f));
+              return { name: f, size: st.size, mtime: st.mtimeMs };
+            } catch { return null; }
+          })
+          .filter(Boolean)
+          .sort((a, b) => b.mtime - a.mtime);
+
+        const spreadsheets = files.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name)).slice(0, 8);
+        if (spreadsheets.length) {
+          downloadsContext += `Planilhas recentes encontradas na pasta Downloads do PC:\n`;
+          for (const s of spreadsheets) {
+            downloadsContext += `- ${s.name} (${Math.round(s.size / 1024)} KB)\n`;
+          }
+
+          const target = spreadsheets.find(s => {
+            const clean = s.name.toLowerCase();
+            return (text.toLowerCase().includes("cta") && clean.includes("cta")) ||
+                   (text.toLowerCase().includes("frota") && clean.includes("frota"));
+          }) || spreadsheets[0];
+
+          if (target) {
+            const targetPath = path.join(dPath, target.name);
+            downloadsContext += `\nDados extraídos da planilha "${target.name}":\n`;
+            try {
+              const pyCode = `import pandas as pd
+excel = pd.ExcelFile(r'''${targetPath}''')
+for s in excel.sheet_names[:4]:
+    df = pd.read_excel(r'''${targetPath}''', sheet_name=s)
+    print(f'=== Aba: {s} ===')
+    clean_df = df.dropna(how='all')
+    print(clean_df.head(15).to_string())
+`;
+              const res = await new Promise((resolve) => {
+                const child = spawn("python", ["-c", pyCode], { timeout: 15000, windowsHide: true });
+                let out = "";
+                child.stdout.on("data", d => out += d);
+                child.stderr.on("data", d => out += d);
+                child.on("close", () => resolve(out.slice(0, 3800)));
+                child.on("error", () => resolve(""));
+              });
+              if (res) downloadsContext += res + "\n";
+            } catch (pe) {
+              downloadsContext += `(Erro ao analisar com python: ${pe.message})\n`;
+            }
+          }
+        } else {
+          downloadsContext += "Nenhuma planilha encontrada em Downloads no momento.\n";
+        }
+      }
+    } catch (e) {
+      downloadsContext = `Erro ao ler pasta Downloads: ${e.message}`;
+    }
+
+    const sys = `Você é o Agente Autônomo da Central de Agentes atendendo o PROPRIETÁRIO/ADMINISTRADOR do computador diretamente pelo WhatsApp.
+O dono pediu uma ação ou consulta nos arquivos do PC dele.
+
+${downloadsContext}
+
+Regras:
+1. Responda em português do Brasil de forma executiva, clara, organizada e direta.
+2. Apresente os dados da planilha que ele pediu (por exemplo tanques, estoques iniciais e finais, abastecimentos, etc.) usando marcadores limpos.
+3. Se houver alertas ou valores zerados, destaque-os.`;
+
+    const hist = c.messages.filter(m => m.from !== "sistema").slice(-6).map(m => ({ role: m.from === "cliente" ? "user" : "assistant", content: m.text }));
+    while (hist.length && hist[0].role !== "user") hist.shift();
+    const msgs = [{ role: "system", content: sys }, ...hist];
+    const r = await chat({ messages: msgs, provider: "auto" });
+    return String(r.message.content || "").trim();
   }
 
   async function businessReply(c) {
@@ -411,7 +499,7 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
     const sys = `Você é o atendente virtual da empresa "${B.name || "empresa"}", respondendo clientes pelo ${c.channel === "whatsapp" ? "WhatsApp" : "Instagram"}.
 ${knowledgeBlock}
 Horário de atendimento humano: ${B.hours || "não informado"}.
-Regras: responda em português do Brasil, curto e cordial, como numa conversa de chat. Fale apenas sobre assuntos da empresa e do atendimento; para outros assuntos, diga com educação que só pode ajudar com a empresa. Você NÃO tem acesso a arquivos, planilhas ou pastas do computador. Se o cliente pedir algo que você não sabe, uma negociação, reclamação séria, ou falar com uma pessoa, responda exatamente [[HUMANO]].`;
+Regras: responda em português do Brasil, curto e cordial, como numa conversa de chat. Fale apenas sobre assuntos da empresa e do atendimento; para outros assuntos, diga com educação que só pode ajudar com a empresa. Você NÃO tem acesso a arquivos, planilhas ou pastas do computador do dono. Se o cliente perguntar sobre arquivos da máquina, diga educadamente que você é o assistente virtual da empresa e só pode ajudar com o atendimento comercial. Se o cliente pedir algo que você não sabe, uma negociação, reclamação séria, ou falar com uma pessoa, responda exatamente [[HUMANO]].`;
     const hist = c.messages.filter(m => m.from !== "sistema").slice(-14).map(m => ({ role: m.from === "cliente" ? "user" : "assistant", content: m.text }));
     while (hist.length && hist[0].role !== "user") hist.shift();
     const msgs = [{ role: "system", content: sys }, ...hist];
