@@ -326,7 +326,7 @@ const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHR
   return c ? [c] : brand.isOwner() ? CFG.providers : (ollama ? [ollama] : []);
 }, onChange: () => ocBroadcast({ type: "motor", ...motor.status() }) });
 process.env.CDA_APP_NAME = brand.appName();
-const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand });
+const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage });
 // Tarefas, habilidades, memória e preferências ficam no PC (pasta "dados"), para todos os aparelhos verem a mesma Central.
 const DATA_DIR = path.join(DATA, "dados");
 const STATE_KEYS = ["tasks", "skills", "memory", "prefs", "stats", "setupDone"];

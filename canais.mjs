@@ -11,7 +11,7 @@ import { createKnowledgeBase } from "./conhecimento.mjs";
 const GRAPH = process.env.CENTRAL_GRAPH_URL || "https://graph.facebook.com/v21.0";
 const WEBHOOK_PORT = Number(process.env.CDA_WEBHOOK_PORT || 4174);
 
-export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConfig, broadcast, fetchT, brand }) {
+export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConfig, broadcast, fetchT, brand, search, readPage }) {
   const DATA = path.join(dir, "canais");
   fs.mkdirSync(DATA, { recursive: true });
   const knowledge = createKnowledgeBase({ dir, broadcast });
@@ -403,7 +403,7 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
 
     let reply;
     try {
-      if (isOwner && isPcCommand) {
+      if (isOwner) {
         reply = await ownerAgentReply(c);
       } else {
         reply = await businessReply(c);
@@ -416,48 +416,84 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
   async function ownerAgentReply(c) {
     const text = c.messages.filter(m => m.from === "cliente").slice(-1)[0]?.text || "";
     const recentQueries = c.messages.filter(m => m.from === "cliente").slice(-3).map(m => m.text).join(" ");
+    
+    // 1. Pesquisa na Web em Tempo Real quando solicitado
+    const isWebSearch = /not[ií]cia|pol[ií]tica|presidente|governo|web|pesquis|busca|pesquise|procure|cota[çc]|d[oó]lar|tempo|clima|not[ií]cias|quem [eé]|quem foi|o que [eé]|o que aconteceu|hoje|atual|google|internet|naveg/i.test(text);
+    let webContext = "";
+    if (isWebSearch && typeof search === "function") {
+      try {
+        const cleanQuery = text.replace(/me traga|por favor|o resumo da|o resumo de|resumo de|resumo da|pesquise sobre|pesquise|procure|notícias sobre|noticia sobre|sobre/gi, "").trim();
+        const results = await search(cleanQuery || text);
+        if (results && results.length) {
+          webContext += "Resultados da pesquisa na web em tempo real:\n";
+          for (const item of results.slice(0, 4)) {
+            webContext += `- ${item.titulo}: ${item.url}\n`;
+          }
+          if (typeof readPage === "function" && results[0]?.url) {
+            try {
+              const pData = await readPage(results[0].url);
+              if (pData?.texto) {
+                webContext += `\nConteúdo da notícia mais relevante (${pData.titulo}):\n${pData.texto.slice(0, 4000)}\n`;
+              }
+            } catch {}
+          }
+        }
+      } catch (we) {
+        webContext += `(Erro na busca: ${we.message})\n`;
+      }
+    }
+
+    // 2. Consulta de Planilhas e Arquivos do PC
     let downloadsContext = "";
     try {
-      const dPath = path.join(os.homedir(), "Downloads");
-      if (fs.existsSync(dPath)) {
-        const files = fs.readdirSync(dPath)
-          .map(f => {
+      const searchDirs = [
+        path.join(os.homedir(), "Downloads"),
+        path.join(os.homedir(), "Downloads", "Rotina_Pendencias_Faturamento", "rotina", "SAIDA")
+      ];
+      const files = [];
+      for (const dPath of searchDirs) {
+        if (!fs.existsSync(dPath)) continue;
+        for (const f of fs.readdirSync(dPath)) {
+          if (/\.(xlsx|xls|csv)$/i.test(f)) {
             try {
               const st = fs.statSync(path.join(dPath, f));
-              return { name: f, size: st.size, mtime: st.mtimeMs };
-            } catch { return null; }
-          })
-          .filter(Boolean)
-          .sort((a, b) => b.mtime - a.mtime);
-
-        const spreadsheets = files.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name)).slice(0, 15);
-        if (spreadsheets.length) {
-          downloadsContext += `Planilhas recentes encontradas na pasta Downloads do PC:\n`;
-          for (const s of spreadsheets) {
-            downloadsContext += `- ${s.name} (${Math.round(s.size / 1024)} KB)\n`;
+              files.push({ name: f, fullPath: path.join(dPath, f), size: st.size, mtime: st.mtimeMs });
+            } catch {}
           }
+        }
+      }
+      files.sort((a, b) => b.mtime - a.mtime);
+      const spreadsheets = files.slice(0, 15);
 
-          const words = recentQueries.toLowerCase().replace(/[^a-z0-9_]/g, " ").split(/\s+/).filter(w => w.length >= 3);
-          let target = spreadsheets.find(s => {
+      if (spreadsheets.length && !isWebSearch) {
+        downloadsContext += `Planilhas recentes encontradas no PC:\n`;
+        for (const s of spreadsheets) {
+          downloadsContext += `- ${s.name} (${Math.round(s.size / 1024)} KB)\n`;
+        }
+
+        const isFranquia = /franquia|cobran[çc]a|motivo|coleta/i.test(recentQueries);
+        const words = recentQueries.toLowerCase().replace(/[^a-z0-9_]/g, " ").split(/\s+/).filter(w => w.length >= 3);
+        let target = spreadsheets.find(s => {
+          const clean = s.name.toLowerCase();
+          return words.filter(w => clean.includes(w)).length >= 2;
+        });
+        if (!target) {
+          target = spreadsheets.find(s => {
             const clean = s.name.toLowerCase();
-            return words.filter(w => clean.includes(w)).length >= 2;
+            return words.some(w => clean.includes(w));
           });
-          if (!target) {
-            target = spreadsheets.find(s => {
-              const clean = s.name.toLowerCase();
-              return words.some(w => clean.includes(w));
-            });
-          }
-          target ||= spreadsheets[0];
+        }
+        target ||= spreadsheets[0];
 
-          const sheetMatch = recentQueries.match(/aba\s+([a-zA-Z0-9_\u00C0-\u00FF\s]+?)(?:\s+da|\s+de|\?|$)/i);
-          const requestedSheet = sheetMatch ? sheetMatch[1].trim() : "";
+        const sheetMatch = recentQueries.match(/aba\s+([a-zA-Z0-9_\u00C0-\u00FF\s]+?)(?:\s+da|\s+de|\?|$)/i);
+        let requestedSheet = sheetMatch ? sheetMatch[1].trim() : "";
+        if (isFranquia && !requestedSheet) requestedSheet = "Cobrar_Franquia_Sem_Peso";
 
-          if (target) {
-            const targetPath = path.join(dPath, target.name);
-            downloadsContext += `\nDados extraídos da planilha "${target.name}":\n`;
-            try {
-              const pyCode = `import sys, os, tempfile, shutil
+        if (target) {
+          const targetPath = target.fullPath;
+          downloadsContext += `\nDados extraídos da planilha "${target.name}":\n`;
+          try {
+            const pyCode = `import sys, os, tempfile, shutil
 if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 if hasattr(sys.stderr, 'reconfigure'): sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
@@ -511,40 +547,40 @@ finally:
     except Exception:
         pass
 `;
-              const res = await new Promise((resolve) => {
-                const child = spawn("python", ["-c", pyCode], {
-                  timeout: 25000,
-                  windowsHide: true,
-                  env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }
-                });
-                let out = "";
-                child.stdout.on("data", d => out += d);
-                child.stderr.on("data", d => out += d);
-                child.on("close", () => resolve(out.slice(0, 6000)));
-                child.on("error", () => resolve(""));
+            const res = await new Promise((resolve) => {
+              const child = spawn("python", ["-c", pyCode], {
+                timeout: 25000,
+                windowsHide: true,
+                env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }
               });
-              if (res) downloadsContext += res + "\n";
-            } catch (pe) {
-              downloadsContext += `(Erro ao analisar com python: ${pe.message})\n`;
-            }
+              let out = "";
+              child.stdout.on("data", d => out += d);
+              child.stderr.on("data", d => out += d);
+              child.on("close", () => resolve(out.slice(0, 6000)));
+              child.on("error", () => resolve(""));
+            });
+            if (res) downloadsContext += res + "\n";
+          } catch (pe) {
+            downloadsContext += `(Erro ao analisar com python: ${pe.message})\n`;
           }
-        } else {
-          downloadsContext += "Nenhuma planilha encontrada em Downloads no momento.\n";
         }
       }
     } catch (e) {
-      downloadsContext = `Erro ao ler pasta Downloads: ${e.message}`;
+      downloadsContext = `Erro ao ler arquivos: ${e.message}`;
     }
 
     const sys = `Você é o Agente Autônomo da Central de Agentes atendendo o PROPRIETÁRIO/ADMINISTRADOR do computador diretamente pelo WhatsApp.
-O dono pediu uma ação ou consulta nos arquivos do PC dele.
+Você TEM ACESSO TOTAL À INTERNET e aos arquivos do computador.
+NUNCA diga que não tem acesso à internet ou a portais de notícias em tempo real.
 
-${downloadsContext}
+${webContext ? `## DADOS PESQUISADOS NA INTERNET EM TEMPO REAL:\n${webContext}\n` : ""}
+${downloadsContext ? `## ARQUIVOS E PLANILHAS DO COMPUTADOR:\n${downloadsContext}\n` : ""}
 
-Regras:
+Regras Obrigatórias:
 1. Responda em português do Brasil de forma executiva, clara, organizada e direta.
-2. Apresente os dados da planilha, relatório ou documento que ele pediu de forma clara e organizada (totais, comparações, indicadores, valores, resumos e análises) usando marcadores limpos.
-3. Se houver alertas ou valores divergentes, destaque-os.`;
+2. Se o usuário perguntou sobre notícias, política ou fatos do dia, use os dados da pesquisa em tempo real acima para entregar um resumo claro, factual, com fontes e datas.
+3. Se o usuário perguntou sobre planilhas, faturamento, coletas, pendências ou franquias, explique a regra de negócio com precisão e apresente os números, valores e clientes de forma clara.
+4. NUNCA mencione frotas, caminhões, pneus ou ANTT a menos que o usuário pergunte especificamente sobre isso.`;
 
     const hist = c.messages.filter(m => m.from !== "sistema").slice(-6).map(m => ({ role: m.from === "cliente" ? "user" : "assistant", content: m.text }));
     while (hist.length && hist[0].role !== "user") hist.shift();
