@@ -26,7 +26,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.7";
+const VERSION = "4.1.12";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -274,6 +274,35 @@ async function search(q) {
       while ((m = re.exec(h)) && out.length < 8) { let url = decode(m[1]); const u = url.match(/[?&]uddg=([^&]+)/); if (u) url = decodeURIComponent(u[1]); out.push({ titulo: strip(m[2]), url, trecho: "" }); }
     } catch {}
   }
+  // DuckDuckGo às vezes bloqueia: tenta o Bing e depois o Google.
+  if (!out.length) {
+    try {
+      const r = await fetchT("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=pt-br&cc=BR", { headers: { "user-agent": UA, "accept-language": "pt-BR,pt;q=0.9" } }, 20000);
+      const h = await r.text();
+      const blocks = h.split('<li class="b_algo"').slice(1);
+      for (const b of blocks) {
+        if (out.length >= 8) break;
+        const a = b.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/); if (!a) continue;
+        let url = decode(a[1]);
+        const enc = url.match(/[?&]u=a1([^&]+)/);
+        if (enc) { try { url = Buffer.from(enc[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"); } catch {} }
+        const sn = b.match(/<p[^>]*>([\s\S]*?)<\/p>/) || b.match(/class="b_lineclamp\d*"[^>]*>([\s\S]*?)<\/(?:p|div)>/);
+        if (/^https?:/.test(url)) out.push({ titulo: strip(a[2]), url, trecho: strip(sn ? sn[1] : "") });
+      }
+    } catch {}
+  }
+  if (!out.length) {
+    try {
+      const r = await fetchT("https://www.google.com/search?q=" + encodeURIComponent(q) + "&hl=pt-BR&gbv=1", { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "accept-language": "pt-BR,pt;q=0.9" } }, 20000);
+      const h = await r.text();
+      const re = /<a href="\/url\?q=([^&"]+)[^"]*"[^>]*>([\s\S]*?)<\/a>/g; let m;
+      while ((m = re.exec(h)) && out.length < 8) {
+        const url = decodeURIComponent(m[1]); const t = strip(m[2]);
+        if (!/^https?:/.test(url) || /google\.com/.test(url) || !t) continue;
+        out.push({ titulo: t, url, trecho: "" });
+      }
+    } catch {}
+  }
   return out;
 }
 function isPrivateHost(h) {
@@ -326,7 +355,60 @@ const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHR
   return c ? [c] : brand.isOwner() ? CFG.providers : (ollama ? [ollama] : []);
 }, onChange: () => ocBroadcast({ type: "motor", ...motor.status() }) });
 process.env.CDA_APP_NAME = brand.appName();
-const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage });
+const OC_HOOKS = new Set();
+// Aviso na tela do computador (borda verde + faixa no topo) enquanto o agente usa as ferramentas
+// (controle da tela, comandos, arquivos, navegador). Some sozinho quando a tarefa termina.
+const DESK = { on: false, active: new Map(), timer: null };
+function deskOverlay(show) {
+  if (process.platform !== "win32" || DESK.on === show) return;
+  DESK.on = show;
+  try {
+    const ps = path.join(DIR, "overlay-desktop.ps1");
+    const name = String((brand.appName && brand.appName()) || "Central de Agentes").replace(/["`$]/g, "");
+    const cmd = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${ps}" -Action ${show ? "show" : "hide"}` + (show ? ` -Name "${name}"` : "");
+    const LOGF = path.join(DATA, "aviso-tela.log");
+    exec(cmd, { windowsHide: true, timeout: 6 * 3600e3 }, (err, out, er) => {
+      try { const t = (String(out || "") + String(er || "") + (err && !err.killed ? " erro: " + err.message : "")).trim(); if (t) fs.appendFileSync(LOGF, t.slice(-2000) + "\n"); } catch {}
+    });
+  } catch (e) { try { fs.appendFileSync(path.join(DATA, "aviso-tela.log"), "falha ao abrir o aviso: " + e.message + "\n"); } catch {} }
+}
+function deskCheck() {
+  clearTimeout(DESK.timer);
+  const now = Date.now();
+  for (const [k, t] of DESK.active) if (now - t > 180000) DESK.active.delete(k);   // tarefa sem sinal há 3 min: considera encerrada
+  if (!DESK.active.size) { DESK.timer = setTimeout(() => { if (!DESK.active.size) deskOverlay(false); }, 3000); return; }
+  DESK.timer = setTimeout(deskCheck, 30000);
+}
+// Ao abrir, tira um aviso que tenha ficado na tela (Central fechada no meio de uma tarefa).
+if (process.platform === "win32") { DESK.on = true; deskOverlay(false); }
+// Confirmação independente dos eventos: a cada 3 s pergunta ao motor se há alguma tarefa rodando (pedido pelo
+// WhatsApp, Telegram, celular ou pela tela). Enquanto houver, o aviso verde fica na tela.
+setInterval(async () => {
+  if (process.platform !== "win32" || OC.state !== "connected") return;
+  try {
+    const r = await ocReq("sessions.list", { limit: 30 }, 8000);
+    const list = Array.isArray(r) ? r : (r?.sessions || []);
+    const ativo = list.some(x => x && (x.hasActiveRun === true || x.status === "running"));
+    if (ativo) { DESK.active.set("poll", Date.now()); deskOverlay(true); }
+    else if (DESK.active.has("poll")) { DESK.active.delete("poll"); deskCheck(); }
+  } catch {}
+}, 3000);
+const EV_SEEN = new Set();
+OC_HOOKS.add((ev, p) => {
+  // Diagnóstico leve: registra cada tipo de evento do motor uma única vez (ajuda no suporte).
+  try { const sig = ev + "|" + Object.keys(p || {}).sort().join(",") + "|" + (p?.stream || p?.kind || p?.type || p?.state || ""); if (EV_SEEN.size < 200 && !EV_SEEN.has(sig)) { EV_SEEN.add(sig); fs.appendFileSync(path.join(DATA, "eventos-motor.log"), new Date().toISOString() + " " + sig + " " + JSON.stringify(p || {}).slice(0, 300).replace(/"(token|key|secret)[^"]*":"[^"]*"/gi, '"$1":"***"') + "\n"); } } catch {}
+  const key = p?.sessionKey || p?.request?.sessionKey || p?.runId || "agente";
+  if (ev === "chat") {
+    if (["final", "aborted", "error"].includes(p?.state)) { DESK.active.delete(key); if (p?.runId) DESK.active.delete(p.runId); const now = Date.now(); for (const [k, t] of DESK.active) if (now - t > 5000) DESK.active.delete(k); deskCheck(); }
+    return;
+  }
+  // Eventos de ferramenta do agente (qualquer formato): liga o aviso.
+  let s = ""; try { s = JSON.stringify(p || {}).slice(0, 4000); } catch {}
+  if (/tool/i.test(ev) || /"(stream|kind|type)":"tool|"toolCall|"tool_call|"name":"(computer|exec|process|browser|write|edit|read)"/i.test(s)) {
+    DESK.active.set(key, Date.now()); deskOverlay(true); deskCheck();
+  }
+});
+const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, ocOn: (fn) => { OC_HOOKS.add(fn); return () => OC_HOOKS.delete(fn); }, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage });
 // Tarefas, habilidades, memória e preferências ficam no PC (pasta "dados"), para todos os aparelhos verem a mesma Central.
 const DATA_DIR = path.join(DATA, "dados");
 const STATE_KEYS = ["tasks", "skills", "memory", "prefs", "stats", "setupDone"];
@@ -436,7 +518,20 @@ async function discoverOpenClaw() {
 }
 // Para o cliente, os avisos ao vivo também saem sem nomes de IA, motor ou detalhes técnicos.
 // O que o cliente pode saber do agente dele: estado e as escolhas dele, sem nomes de IA nem detalhes técnicos.
-function clientMotor(m) { return { state: m.state, running: m.running, configured: m.configured, progress: m.progress, installed: m.installed, security: m.security, computer: m.computer, thinking: m.thinking, browserVisible: m.browserVisible }; }
+function clientMotor(m) {
+  const isRunning = m.running && (m.state === "running" || OC.state === "connected");
+  return {
+    state: isRunning ? "running" : m.state,
+    running: m.running,
+    configured: m.configured,
+    progress: m.progress,
+    installed: m.installed,
+    security: m.security,
+    computer: m.computer,
+    thinking: m.thinking,
+    browserVisible: m.browserVisible
+  };
+}
 function forClient(ev) {
   let owner = true; try { owner = brand.isOwner(); } catch {}
   if (owner) return ev;
@@ -455,28 +550,76 @@ function ocReq(method, params, ms = 30000) {
     setTimeout(() => { if (OC.pending.has(id)) { OC.pending.delete(id); reject(new Error("tempo esgotado em " + method)); } }, ms);
   });
 }
+// Código de pareamento da extensão do Chrome (lido pelo native-host quando a extensão pede): sempre com a porta
+// do motor DESTA instalação e a rota /browser/extension do motor, para a extensão conectar sozinha.
+// Registra no Chrome o programa de pareamento DESTA pasta (o arquivo que vem no instalador pode apontar para outra pasta).
+function registerNativeHost() {
+  if (process.platform !== "win32") return;
+  try {
+    const jsonFile = path.join(DIR, "ai.openclaw.browser_bootstrap.json");
+    const manifest = { name: "ai.openclaw.browser_bootstrap", description: "Central de Agentes - Navegador", path: path.join(DIR, "native-host.cmd"), type: "stdio",
+      allowed_origins: ["chrome-extension://adkfapjngbpkfmmijfmjghgfcjkmjnpa/", "chrome-extension://palddcgpbpjopemkndobcakimdgngnli/"] };
+    const txt = JSON.stringify(manifest, null, 2);
+    let cur = ""; try { cur = fs.readFileSync(jsonFile, "utf8"); } catch {}
+    if (cur !== txt) fs.writeFileSync(jsonFile, txt);
+    exec(`reg add "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\ai.openclaw.browser_bootstrap" /ve /t REG_SZ /d "${jsonFile}" /f`, { windowsHide: true }, () => {});
+  } catch {}
+}
+registerNativeHost();
+function writeExtensionPairing() {
+  try {
+    const secretPath = path.join(DATA, "motor", "casa", ".openclaw", "credentials", "browser-extension-relay.secret");
+    const secret = fs.readFileSync(secretPath, "utf8").trim(); if (!secret) return;
+    const port = Number(process.env.CDA_MOTOR_PORT || 18790);
+    const f = path.join(DATA, "motor", "extensao-pareamento.txt");
+    const val = `ws://127.0.0.1:${port}/browser/extension#${secret}`;
+    let cur = ""; try { cur = fs.readFileSync(f, "utf8").trim(); } catch {}
+    if (cur !== val) fs.writeFileSync(f, val);
+  } catch {}
+}
+// Reparo automático da base do agente: 1º o reparo oficial; se voltar a falhar em seguida, começa uma base nova.
+let DBFIX = { stage: 0, at: 0 };
+function agentDbBroken() {
+  if (motor.useExisting || !motor.repairDb) return;
+  const now = Date.now();
+  if (now - DBFIX.at < 90000) return;                       // reparo em andamento
+  const stage = now - DBFIX.at < 20 * 60000 ? DBFIX.stage + 1 : 1;
+  if (stage > 2) return;
+  DBFIX = { stage, at: now };
+  console.log(stage === 1 ? "  Reparando os dados do agente…" : "  Os dados do agente não tinham conserto: começando uma base nova (a anterior foi guardada).");
+  motor.repairDb(stage === 1 ? "doctor" : "reset").catch(e => console.log("  Reparo:", e.message));
+}
 async function ocConnect() {
   clearTimeout(OC.retry);
+  // Uma conexão por vez: uma tentativa nova encerra a anterior sem deixar ela agendar outra (evita tentativas cruzadas).
+  const gen = OC.gen = (OC.gen || 0) + 1;
+  if (OC.ws) { const old = OC.ws; OC.ws = null; old.onopen = old.onmessage = old.onerror = old.onclose = null; try { old.close(); } catch {} for (const p of OC.pending.values()) p.reject(new Error("conexão substituída")); OC.pending.clear(); }
   if (!CFG.openclaw.enabled) { ocSetState("off", "desativado"); return; }
   if (!motor.useExisting && !motor.status().running) { ocSetState("connecting", "esperando o motor ligar"); OC.retry = setTimeout(ocConnect, 3000); return; }
   if (typeof WebSocket === "undefined") { ocSetState("error", "Atualize o Node.js para a versão 22 ou mais nova para conectar ao OpenClaw."); return; }
   const { url, token } = await discoverOpenClaw();
+  if (gen !== OC.gen) return;
   OC.url = url; OC.token = token;
   ocSetState("connecting", url);
   let ws; try { ws = new WebSocket(url); } catch (e) { ocSetState("error", "Endereço inválido: " + url); return; }
   OC.ws = ws; let gotHello = false;
-  const challenge = setTimeout(() => ocHandshake(null, null), 3000);
+  // Só tenta o aperto de mão depois que a conexão abriu (o motor pode demorar para aceitar logo depois de ligar).
+  let challenge = null;
+  const openWait = setTimeout(() => { if (ws.readyState !== 1) { try { ws.close(); } catch {} } }, 30000);
+  ws.onopen = () => { clearTimeout(openWait); challenge = setTimeout(() => ocHandshake(null, null), 5000); };
   ws.onmessage = (ev) => {
     let f; try { f = JSON.parse(typeof ev.data === "string" ? ev.data : ev.data.toString()); } catch { return; }
     if (f.type === "event" && f.event === "connect.challenge") { clearTimeout(challenge); ocHandshake(f.payload?.nonce ?? "", f.payload?.ts); return; }
-    if (f.type === "res") { const p = OC.pending.get(f.id); if (p) { OC.pending.delete(f.id); f.ok ? p.resolve(f.payload) : p.reject(Object.assign(new Error(f.error?.message || "erro"), { error: f.error })); } return; }
+    if (f.type === "res") { if (!f.ok && /agent-database-inspection-failed|agent database .{0,300}quarantined|SqliteIntegrityError/i.test(JSON.stringify(f.error || {}))) agentDbBroken(); const p = OC.pending.get(f.id); if (p) { OC.pending.delete(f.id); f.ok ? p.resolve(f.payload) : p.reject(Object.assign(new Error(f.error?.message || "erro"), { error: f.error })); } return; }
     if (f.type === "event") {
       if (f.event === "device.pair.resolved" && f.payload?.decision === "approved") { OC.requestId = null; try { ws.close(); } catch {} return; }
+      for (const fn of OC_HOOKS) { try { fn(f.event, f.payload || {}); } catch {} }
       ocBroadcast({ type: "event", event: f.event, payload: f.payload });
     }
   };
   ws.onclose = () => {
-    clearTimeout(challenge);
+    clearTimeout(challenge); clearTimeout(openWait);
+    if (OC.ws !== ws) return;
     for (const p of OC.pending.values()) p.reject(new Error("conexão fechada"));
     OC.pending.clear(); OC.hello = null;
     if (OC.state === "connected" || OC.state === "pairing" || OC.state === "connecting") ocSetState(OC.state === "pairing" ? "pairing" : "connecting", OC.state === "pairing" ? OC.detail : "reconectando…");
@@ -484,6 +627,7 @@ async function ocConnect() {
   };
   ws.onerror = () => { if (OC.state === "connecting") ocSetState(motor.useExisting ? "error" : "connecting", motor.useExisting ? `O OpenClaw não respondeu em ${url}. Ele está ligado?` : "o motor está ligando…"); };
   async function ocHandshake(nonce, ts) {
+    clearTimeout(challenge); if (OC.ws !== ws || ws.readyState !== 1) return;
     const client = { id: "cli", version: "central-" + VERSION, platform: process.platform, mode: "cli" };
     // The embedded motor belongs to this app, so it gets admin scope (needed for channel login and pairing); an existing OpenClaw keeps the narrower set.
     const role = "operator", scopes = motor.useExisting ? ["operator.read", "operator.write", "operator.approvals"] : ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"];
@@ -497,7 +641,14 @@ async function ocConnect() {
     if (token) params.auth = { token };
     try {
       OC.hello = await ocReq("connect", params, 20000); gotHello = true; OC.requestId = null;
+      motor.markRunning?.();
       ocSetState("connected", OC.hello?.server?.version ? "OpenClaw " + OC.hello.server.version : "conectado");
+      writeExtensionPairing();
+      // Acompanha as conversas que chegam pelo WhatsApp/Telegram e pelo WhatsApp Business (para o aviso verde na tela
+      // aparecer também quando o pedido vem do celular).
+      for (const key of ["agent:main:main", "agent:main:dashboard:whatsapp-dono"]) ocReq("sessions.messages.subscribe", { key }, 20000).catch(() => {});
+      // Confere se o agente consegue abrir as conversas (base de dados íntegra); se não, o reparo começa sozinho.
+      setTimeout(() => ocReq("chat.history", { sessionKey: "agent:main:dashboard:verificacao", limit: 1 }, 30000).catch(() => {}), 3000);
     } catch (e) {
       const d = e.error?.details || {};
       const code = d.code || e.error?.code;
@@ -519,7 +670,8 @@ let PAGE = null;
 function page() {
   if (!PAGE || process.env.DEV) {
     const body = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
-    PAGE = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/marca/logo.png"><style>[hidden]{display:none!important}body{margin:0}</style></head><body>${body}</body></html>`;
+    const name = brand.appName() || "Central de Agentes";
+    PAGE = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#121e19"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="${name}"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/marca/logo.png"><link rel="apple-touch-icon" href="/marca/logo.png"><style>[hidden]{display:none!important}body{margin:0;height:100dvh;overscroll-behavior-y:none}</style><script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}</script></head><body>${body}</body></html>`;
   }
   return PAGE;
 }
@@ -553,6 +705,31 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (u.pathname === "/marca/logo.png" && req.method === "GET") { const f = brand.logoFile(); if (!f) return send(res, 404, "sem logo", "text/plain"); res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=300" }); return res.end(fs.readFileSync(f)); }
+    if (u.pathname === "/manifest.webmanifest" && req.method === "GET") {
+      const name = brand.appName() || "Central de Agentes";
+      const mf = {
+        name,
+        short_name: name.split(" ")[0] || "Central",
+        description: "Seu assistente autônomo na nuvem e no computador.",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        orientation: "any",
+        background_color: "#0f1915",
+        theme_color: "#121e19",
+        icons: [
+          { src: "/marca/logo.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
+          { src: "/marca/logo.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }
+        ]
+      };
+      res.writeHead(200, { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=86400" });
+      return res.end(JSON.stringify(mf, null, 2));
+    }
+    if (u.pathname === "/sw.js" && req.method === "GET") {
+      const sw = `const CACHE_NAME='cda-v1';self.addEventListener('install',e=>{self.skipWaiting()});self.addEventListener('activate',e=>{e.waitUntil(clients.claim())});self.addEventListener('fetch',e=>{if(e.request.url.includes('/api/')||e.request.url.includes('/webhook/'))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});`;
+      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=86400" });
+      return res.end(sw);
+    }
     if (!PORTAL_SECRET && await remote.guard(req, res, u)) return; // na nuvem quem autentica é o portal
     if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, page(), "text/html; charset=utf-8");
     if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "não encontrado" });
@@ -579,7 +756,7 @@ const server = http.createServer(async (req, res) => {
       const owner = brand.isOwner(); const ms = motor.status();
       // Cliente não vê nomes de IA nem de modelo: só os modelos da marca.
       const motorPub = owner ? ms : { ...ms, model: "", modelName: "", claudeCli: null, claudeLimit: null, logs: undefined };
-      if (!owner) return send(res, 200, { ok: true, version: VERSION, update: updater.status(), web: true, nuvem: NUVEM, filesDir: NUVEM ? "" : FILES_DIR, owner, features: brand.clientFeatures(), tiers: brand.tiers(), cloud: !!cloudProvider(), providers: [], openclaw: { state: ocPublic().state, enabled: true }, motor: clientMotor(ms), remote: brand.clientFeatures().includes("remoto") ? { ...remote.status(), here: remote.isRemote(req) } : undefined });
+      if (!owner) return send(res, 200, { ok: true, version: VERSION, update: updater.status(), web: true, nuvem: NUVEM, filesDir: NUVEM ? "" : FILES_DIR, owner, features: brand.clientFeatures(), tiers: brand.tiers(), cloud: !!cloudProvider(), providers: [], openclaw: { state: ocPublic().state, enabled: true, detail: OC.state === "error" ? String(OC.detail || "").replace(/OpenClaw/gi, "o agente").replace(/Conta → [^.]*\.?/g, "").slice(0, 200) : "" }, motor: clientMotor(ms), remote: brand.clientFeatures().includes("remoto") ? { ...remote.status(), here: remote.isRemote(req) } : undefined });
       return send(res, 200, { ok: true, version: VERSION, web: true, filesDir: FILES_DIR, owner, tiers: brand.tiers(), cloud: !!cloudProvider(), providers: CFG.order.map(id => publicProvider(CFG.providers.find(x => x.id === id))).filter(Boolean), openclaw: { ...ocPublic(), enabled: CFG.openclaw.enabled, hasToken: !!(CFG.openclaw.token) }, motor: motorPub, remote: { ...remote.status(), here: remote.isRemote(req) } });
     }
     if (p === "/api/update") {
@@ -604,7 +781,6 @@ const server = http.createServer(async (req, res) => {
           case "off": return send(res, 200, remote.stop());
           case "fixed":
             if (away) throw new Error("Configure no próprio computador.");
-            if (!brand.isOwner()) throw new Error("O endereço fixo é gerenciado pela Central e não pode ser alterado.");
             return send(res, 200, await remote.setFixed(b));
           case "forget": return send(res, 200, remote.forgetDevices());
           case "forgetOne": return send(res, 200, remote.forgetDevice(String(b.id || "")));
@@ -712,14 +888,16 @@ const server = http.createServer(async (req, res) => {
       const secretPath = path.join(DATA, "motor", "casa", ".openclaw", "credentials", "browser-extension-relay.secret");
       let secret = "";
       try { secret = fs.readFileSync(secretPath, "utf8").trim(); } catch {}
-      const pairingString = secret ? `ws://127.0.0.1:18790/extension#${secret}` : "";
+      const relayPort = Number(process.env.CDA_MOTOR_PORT || 18790);
+      const pairingString = secret ? `ws://127.0.0.1:${relayPort}/browser/extension#${secret}` : "";
+      writeExtensionPairing();
       return send(res, 200, {
         ok: true,
         extDir,
         hasExtension: fs.existsSync(extDir),
         hasSecret: !!secret,
         pairingString,
-        relayPort: 18790
+        relayPort
       });
     }
     if (p === "/api/browser/open-extension" && req.method === "POST") {
@@ -836,7 +1014,7 @@ const server = http.createServer(async (req, res) => {
       // Cliente só muda o comportamento do agente dele (segurança, controle do PC, reflexão, navegador visível).
       if (!brand.isOwner() && !["security", "computer", "thinking", "browserVisible", "start"].includes(String(b.action))) return send(res, 404, { error: "não encontrado" });
       try { await motor.action(String(b.action || ""), b.arg); } catch (e) { return send(res, 400, { error: e.message }); }
-      if (b.action === "useExisting" || b.action === "restart" || b.action === "start") { try { OC.ws?.close(); } catch {} setTimeout(ocConnect, 1500); }
+      if (b.action === "useExisting" || b.action === "restart" || b.action === "start") { setTimeout(ocConnect, 1500); }
       return send(res, 200, brand.isOwner() ? { ok: true, ...motor.status() } : { ok: true, ...clientMotor(motor.status()) });
     }
     if (p === "/api/config" && req.method === "POST") {
@@ -856,7 +1034,7 @@ const server = http.createServer(async (req, res) => {
         if (typeof b.openclaw.enabled === "boolean") CFG.openclaw.enabled = b.openclaw.enabled;
         if (typeof b.openclaw.url === "string") CFG.openclaw.url = b.openclaw.url.trim();
         if (typeof b.openclaw.token === "string" && b.openclaw.token !== "") CFG.openclaw.token = b.openclaw.token.trim();
-        if (JSON.stringify(CFG.openclaw) !== before) { try { OC.ws?.close(); } catch {} setTimeout(ocConnect, 300); }
+        if (JSON.stringify(CFG.openclaw) !== before) { setTimeout(ocConnect, 300); }
       }
       saveConfig();
       return send(res, 200, { ok: true });
@@ -987,7 +1165,7 @@ const server = http.createServer(async (req, res) => {
       req.on("close", () => { clearInterval(ping); OC.listeners.delete(res); });
       return;
     }
-    if (p === "/api/openclaw/reconnect" && req.method === "POST") { try { OC.ws?.close(); } catch {} setTimeout(ocConnect, 200); return send(res, 200, { ok: true }); }
+    if (p === "/api/openclaw/reconnect" && req.method === "POST") { setTimeout(ocConnect, 200); return send(res, 200, { ok: true }); }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);
       const allowed = ["chat.send", "chat.abort", "chat.history", "exec.approval.resolve", "sessions.messages.subscribe", "sessions.list"];

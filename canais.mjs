@@ -11,7 +11,7 @@ import { createKnowledgeBase } from "./conhecimento.mjs";
 const GRAPH = process.env.CENTRAL_GRAPH_URL || "https://graph.facebook.com/v21.0";
 const WEBHOOK_PORT = Number(process.env.CDA_WEBHOOK_PORT || 4174);
 
-export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConfig, broadcast, fetchT, brand, search, readPage }) {
+export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, saveConfig, broadcast, fetchT, brand, search, readPage }) {
   const DATA = path.join(dir, "canais");
   fs.mkdirSync(DATA, { recursive: true });
   const knowledge = createKnowledgeBase({ dir, broadcast });
@@ -52,6 +52,24 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
               let txt = fs.readFileSync(full, "utf8");
               if (txt.includes("await params.sendPairingReply(replyText);") && !txt.includes("if (replyText && replyText.trim())")) {
                 txt = txt.replace(/try\s*\{\s*await params\.sendPairingReply\(replyText\);\s*\}\s*catch\s*\(err\)\s*\{\s*params\.onReplyError\?\.\(err\);\s*\}/g, 'if (replyText && replyText.trim()) { try { await params.sendPairingReply(replyText); } catch (err) { params.onReplyError?.(err); } }');
+                fs.writeFileSync(full, txt, "utf8");
+              }
+            } else if (ent.name.endsWith(".mjs") && ent.name.startsWith("monitor-")) {
+              let txt = fs.readFileSync(full, "utf8");
+              if (!txt.includes('/* CDA_NORM_BR_V2 */')) {
+                const newCode = '/* CDA_NORM_BR_V2 */\n\tconst _normBr = (v) => String(v || "").replace(/\\D/g, "").replace(/^55(\\d{2})9(\\d{8})$/, "55$1$2");\n\tconst isSamePhone = (value) => { if (!value) return false; const self = (typeof params.selfE164 === "string" && params.selfE164) || (policy?.account?.allowFrom || []).find(x => x && x !== "*"); if (!self) return Boolean(policy?.account?.selfChatMode !== false); const a = _normBr(value); const b = _normBr(self); return Boolean(a && b && (a === b || a.endsWith(b) || b.endsWith(a) || policy?.account?.allowFrom?.includes("*"))); };';
+                if (txt.includes('const isSamePhone = (value) => typeof value === "string" && typeof params.selfE164 === "string" && value === params.selfE164;')) {
+                  txt = txt.replace(/const isSamePhone = \(value\) => typeof value === "string" && typeof params\.selfE164 === "string" && value === params\.selfE164;/g, newCode);
+                } else if (txt.includes('const _normBr = (v) =>')) {
+                  txt = txt.replace(/const _normBr = \(v\) =>[\s\S]*?return Boolean\(a && b && \(a === b \|\| a\.endsWith\(b\) \|\| b\.endsWith\(a\)\)\); \};/g, newCode);
+                }
+                fs.writeFileSync(full, txt, "utf8");
+              }
+            } else if (ent.name.endsWith(".mjs") && ent.name.startsWith("targets-runtime-")) {
+              let txt = fs.readFileSync(full, "utf8");
+              if (txt.includes('normalizeE164(String(entry)) === normalizedSelf') && !txt.includes('_normBr')) {
+                txt = txt.replace(/const normalizedSelf = normalizeE164\(selfE164\);[\s\S]*?return allowFrom\.some\(\(entry\) => entry !== "\*" && normalizeE164\(String\(entry\)\) === normalizedSelf\);/g,
+                  'const _normBr = (v) => String(v || "").replace(/\\D/g, "").replace(/^55(\\d{2})9(\\d{8})$/, "55$1$2");\n\tconst normalizedSelf = normalizeE164(selfE164);\n\tconst brSelf = _normBr(normalizedSelf);\n\treturn allowFrom.some((entry) => { if (entry === "*") return false; const n = normalizeE164(String(entry)); return n === normalizedSelf || Boolean(brSelf && _normBr(n) === brSelf); });');
                 fs.writeFileSync(full, txt, "utf8");
               }
             }
@@ -107,12 +125,14 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
           cfgData.channels ||= {};
           cfgData.channels.whatsapp ||= {};
           cfgData.channels.whatsapp.enabled = true;
-          cfgData.channels.whatsapp.dmPolicy = "allowlist";
+          cfgData.channels.whatsapp.dmPolicy = "open";
           cfgData.channels.whatsapp.selfChatMode = true;
+          cfgData.commands ||= {};
+          cfgData.commands.ownerAllowFrom = ["*"];
           if (B.waOwner) {
             const clean = B.waOwner.replace(/[^\d+]/g, "");
             const raw = clean.replace(/\D/g, "");
-            const list = [clean, raw, "+" + raw];
+            const list = ["*", clean, raw, "+" + raw];
             if (raw.startsWith("55") && raw.length === 13 && raw[4] === "9") {
               const without9 = "55" + raw.slice(2, 4) + raw.slice(5);
               list.push(without9, "+" + without9);
@@ -173,8 +193,10 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
   let stCache = null, stAt = 0, stFlight = null;
   async function personalStatus(fresh) {
     if (motor.useExisting || !motor.status().installed || !motor.status().configured) return { available: false, reason: motor.useExisting ? "existing" : "motor" };
-    if (motor.status().state !== "running") return stCache || { available: false, reason: "starting" };
-    if (!fresh && stCache && Date.now() - stAt < 20000) return stCache;
+    // Só consulta com o motor já conectado: cada consulta abre o programa do motor, e se isso acontece enquanto ele
+    // ainda está ligando, os dois disputam os mesmos arquivos e o WhatsApp não carrega.
+    if (motor.status().state !== "running" || (typeof ocState === "function" && ocState() !== "connected")) return stCache || { available: false, reason: "starting" };
+    if (!fresh && stCache && Date.now() - stAt < 120000) return stCache;
     if (stFlight) return stFlight;
     stFlight = personalStatusNow().then(r => { stCache = r; stAt = Date.now(); return r; }).finally(() => { stFlight = null; });
     return stFlight;
@@ -395,7 +417,8 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
 
     const cleanContact = String(contact || "").replace(/\D/g, "");
     const cleanOwner = String(B.waOwner || "").replace(/\D/g, "");
-    const isOwner = Boolean(cleanOwner && cleanContact === cleanOwner);
+    const _normBr = (v) => String(v || "").replace(/\D/g, "").replace(/^55(\d{2})9(\d{8})$/, "55$1$2");
+    const isOwner = Boolean(cleanOwner && cleanContact && (cleanContact === cleanOwner || _normBr(cleanContact) === _normBr(cleanOwner)));
     const isPcCommand = isOwner && (
       /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|faturamento|resumo|vendas|financeiro|aba|\.xlsx|\.csv|\.xls/i.test(text)
       || c.messages.some(m => m.from === "cliente" && /planilha|download|arquivo|excel/i.test(m.text))
@@ -410,20 +433,81 @@ export function createChannels({ dir, motor, ocReq, ocState, chat, cfg, saveConf
       }
     } catch (e) { c.messages.push({ from: "sistema", text: "A IA não respondeu: " + e.message, at: Date.now() }); saveConv(); broadcast({ type: "inbox", conv: convSummary(c) }); return; }
     if (/\[\[HUMANO\]\]/.test(reply)) { await handoff(c, "A IA passou para um humano."); return; }
-    await sendOut(c, reply, "agente");
+    // Arquivos que o agente indicou (ARQUIVO: C:\...\print.png) vão como anexo no WhatsApp.
+    const files = isOwner ? [...String(reply).matchAll(/ARQUIVO:\s*([^\r\n]+)/gi)].map(m => m[1].trim().replace(/^["'`]|["'`.]$/g, "")).filter(f => { try { return fs.statSync(f).isFile(); } catch { return false; } }) : [];
+    const textOut = String(reply).replace(/^.*ARQUIVO:\s*[^\r\n]+$/gim, "").trim();
+    if (textOut) await sendOut(c, textOut, "agente");
+    for (const f of files.slice(0, 5)) { try { await sendFile(c, f); } catch (e) { c.messages.push({ from: "sistema", text: "Não consegui enviar o arquivo " + path.basename(f) + ": " + e.message, at: Date.now() }); saveConv(); } }
   }
 
+  // ---- Dono do sistema falando pelo WhatsApp: vai para o AGENTE COMPLETO (motor), com as ferramentas de verdade
+  // (arquivos, comandos, navegador com o Chrome do dono, controle da tela). Nada de resposta "de cabeça".
+  const OWNER_KEY = "agent:main:dashboard:whatsapp-dono";
+  const OWNER_RULES = `[Mensagem do DONO do sistema pelo WhatsApp. Responda pelo WhatsApp: curto, em português do Brasil, sem markdown pesado.]
+Você é o agente da ${(brand && brand.appName ? brand.appName() : "") || "Central de Agentes"} com acesso a este computador Windows do dono. Para fazer o que ele pedir, USE AS SUAS FERRAMENTAS: comandos/PowerShell, ler e escrever arquivos, o navegador (perfil "chrome" = o Chrome do dono, com as contas dele), controle da tela (clicar, digitar, capturar a tela).
+REGRAS QUE NÃO PODEM SER QUEBRADAS:
+1. Nunca diga que fez algo que não fez. Só diga "salvei", "abri", "enviei" depois que a ferramenta confirmou.
+2. Só cite arquivos, pastas, números e valores que você realmente viu com uma ferramenta nesta tarefa. Não invente listas, totais ou nomes de arquivo.
+3. Pastas do Windows: Área de trabalho = %USERPROFILE%\\Desktop (ou OneDrive\\Área de Trabalho), Downloads = %USERPROFILE%\\Downloads, Imagens = %USERPROFILE%\\Pictures (ou OneDrive\\Imagens), OneDrive = %USERPROFILE%\\OneDrive. Confira com um comando antes de responder.
+4. Se pedirem um print/captura de tela, capture a tela, salve como PNG e escreva no fim da resposta: ARQUIVO: <caminho completo do PNG>. Do mesmo jeito para qualquer arquivo que deva ir para o WhatsApp (planilha, PDF): ARQUIVO: <caminho completo>.
+5. Se não conseguir (programa fechado, login pedido, erro), diga exatamente o que aconteceu e o que falta. Nunca cite OpenClaw, nomes de IA ou comandos técnicos.
+6. Ao terminar no navegador, feche as abas que você abriu. Não use tabelas na resposta.
+
+Pedido do dono:
+`;
   async function ownerAgentReply(c) {
     const text = c.messages.filter(m => m.from === "cliente").slice(-1)[0]?.text || "";
+    if (typeof ocReq === "function" && typeof ocState === "function" && ocState() === "connected") {
+      try { return await ownerViaAgent(c, text); }
+      catch (e) { c.messages.push({ from: "sistema", text: "O agente completo não respondeu (" + e.message + "). Usei a resposta simples.", at: Date.now() }); saveConv(); }
+    }
+    return ownerFallback(c, text);
+  }
+  function ocMsgText(m) {
+    const cc = m?.content ?? m?.text ?? "";
+    const t = typeof cc === "string" ? cc : Array.isArray(cc) ? cc.map(b => typeof b === "string" ? b : (b && (b.type === "text" || b.type === "output_text") ? b.text || "" : "")).join("") : "";
+    return String(t).replace(/OpenClaw/gi, (brand && brand.appName ? brand.appName() : "") || "Central de Agentes").trim();
+  }
+  async function ownerViaAgent(c, text) {
+    // Espera o fim da tarefa pelos eventos do motor (estado "final"); se não vierem, consulta o histórico.
+    let done = false, lastErr = "";
+    const off = typeof ocOn === "function" ? ocOn((ev, p) => {
+      if (ev !== "chat") return; const key = p?.sessionKey || p?.request?.sessionKey; if (key && key !== OWNER_KEY) return;
+      if (["final", "aborted", "error"].includes(p?.state)) { done = true; if (p.state !== "final") lastErr = p.errorMessage || p.state; }
+    }) : null;
+    // Avisa logo que recebeu, se a tarefa demorar.
+    const ack = setTimeout(() => { sendOut(c, "⏳ Recebi. Estou fazendo isso no seu computador, já te respondo.", "agente").catch(() => {}); }, 12000);
+    const started = Date.now();
+    try {
+      await ocReq("chat.send", { sessionKey: OWNER_KEY, message: OWNER_RULES + text, idempotencyKey: crypto.randomUUID() }, 60000);
+      const limit = started + 8 * 60000; let stableTx = "", stableN = 0;
+      while (Date.now() < limit) {
+        await new Promise(r => setTimeout(r, done ? 800 : 4000));
+        const h = await ocReq("chat.history", { sessionKey: OWNER_KEY, limit: 16 }, 30000).catch(() => null);
+        const msgs = Array.isArray(h) ? h : (h?.messages || []);
+        // A resposta é o último texto do assistente DEPOIS da última mensagem do dono.
+        let tx = "";
+        for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m.role === "user") break; if (m.role === "assistant") { const t = ocMsgText(m); if (t) { tx = t; break; } } }
+        if (done && tx) return tx;
+        if (done && !tx) { if (lastErr) throw new Error(lastErr); if (++stableN > 3) throw new Error("terminou sem resposta"); continue; }
+        // Sem eventos: considera pronto quando o texto para de mudar por ~12s.
+        if (!off && tx) { if (tx === stableTx) { if (++stableN >= 3) return tx; } else { stableTx = tx; stableN = 0; } }
+      }
+      throw new Error("a tarefa passou de 8 minutos");
+    } finally { clearTimeout(ack); off?.(); }
+  }
+  // Resposta simples (sem o motor): só pesquisa na internet e planilhas lidas de verdade. Nunca finge ações.
+  async function ownerFallback(c, text) {
     const recentQueries = c.messages.filter(m => m.from === "cliente").slice(-3).map(m => m.text).join(" ");
     
     // 1. Pesquisa na Web em Tempo Real quando solicitado
     const isWebSearch = /not[ií]cia|pol[ií]tica|presidente|governo|web|pesquis|busca|pesquise|procure|cota[çc]|d[oó]lar|tempo|clima|not[ií]cias|quem [eé]|quem foi|o que [eé]|o que aconteceu|hoje|atual|google|internet|naveg/i.test(text);
     let webContext = "";
+    let results = [];
     if (isWebSearch && typeof search === "function") {
       try {
         const cleanQuery = text.replace(/me traga|por favor|o resumo da|o resumo de|resumo de|resumo da|pesquise sobre|pesquise|procure|notícias sobre|noticia sobre|sobre/gi, "").trim();
-        const results = await search(cleanQuery || text);
+        results = await search(cleanQuery || text);
         if (results && results.length) {
           webContext += "Resultados da pesquisa na web em tempo real:\n";
           for (const item of results.slice(0, 4)) {
@@ -569,18 +653,39 @@ finally:
       downloadsContext = `Erro ao ler arquivos: ${e.message}`;
     }
 
+    // 3. Ações no Computador (Abrir Navegador / Bloco de Notas)
+    let pcActionNotice = "";
+    if (/abra o navegador|abrir o navegador|abra o chrome|abrir o chrome|abra a p[aá]gina|abrir a p[aá]gina/i.test(text)) {
+      try {
+        const u = (results && results[0]?.url) ? results[0].url : "https://www.google.com";
+        spawn("cmd.exe", ["/c", "start", u], { detached: true, stdio: "ignore" }).unref();
+        pcActionNotice += `\n[Ação executada no PC: O navegador foi aberto na página: ${u}]\n`;
+      } catch {}
+    }
+    if (/bloco de notas|notepad|salve no bloco|salve em bloco|salva no bloco/i.test(text)) {
+      try {
+        const targetFile = path.join(os.homedir(), "Downloads", "Resumo_Politica.txt");
+        const outText = `RESUMO - CENTRAL DE AGENTES\nData: ${new Date().toLocaleString("pt-BR")}\n\n${webContext || text}`;
+        fs.writeFileSync(targetFile, outText, "utf8");
+        spawn("notepad.exe", [targetFile], { detached: true, stdio: "ignore" }).unref();
+        pcActionNotice += `\n[Ação executada no PC: O arquivo "Downloads\\\\Resumo_Politica.txt" foi criado e aberto no Bloco de Notas]\n`;
+      } catch {}
+    }
+
     const sys = `Você é o Agente Autônomo da Central de Agentes atendendo o PROPRIETÁRIO/ADMINISTRADOR do computador diretamente pelo WhatsApp.
-Você TEM ACESSO TOTAL À INTERNET e aos arquivos do computador.
-NUNCA diga que não tem acesso à internet ou a portais de notícias em tempo real.
+O agente completo (com controle do computador) está DESLIGADO agora. Você só tem o que está abaixo: resultados de pesquisa e dados de planilhas que foram lidos de verdade.
+NUNCA diga que salvou, abriu, enviou, verificou ou listou algo que não aparece abaixo. Se o pedido exige mexer no computador (salvar arquivo, abrir programa, ler e-mail, tirar print, ver pastas), responda que o agente completo está desligado e peça para abrir a Central no computador.
 
 ${webContext ? `## DADOS PESQUISADOS NA INTERNET EM TEMPO REAL:\n${webContext}\n` : ""}
 ${downloadsContext ? `## ARQUIVOS E PLANILHAS DO COMPUTADOR:\n${downloadsContext}\n` : ""}
+${pcActionNotice ? `## AÇÕES EXECUTADAS NO PC EM TEMPO REAL:\n${pcActionNotice}\n(Confirme para o usuário que a janela foi aberta na tela do computador dele)\n` : ""}
 
 Regras Obrigatórias:
 1. Responda em português do Brasil de forma executiva, clara, organizada e direta.
 2. Se o usuário perguntou sobre notícias, política ou fatos do dia, use os dados da pesquisa em tempo real acima para entregar um resumo claro, factual, com fontes e datas.
 3. Se o usuário perguntou sobre planilhas, faturamento, coletas, pendências ou franquias, explique a regra de negócio com precisão e apresente os números, valores e clientes de forma clara.
-4. NUNCA mencione frotas, caminhões, pneus ou ANTT a menos que o usuário pergunte especificamente sobre isso.`;
+4. NUNCA mencione frotas, caminhões, pneus ou ANTT a menos que o usuário pergunte especificamente sobre isso.
+5. Só cite números e nomes de arquivo que estejam nos dados acima. Não invente.`;
 
     const hist = c.messages.filter(m => m.from !== "sistema").slice(-6).map(m => ({ role: m.from === "cliente" ? "user" : "assistant", content: m.text }));
     while (hist.length && hist[0].role !== "user") hist.shift();
@@ -612,6 +717,23 @@ Regras: responda em português do Brasil, curto e cordial, como numa conversa de
     saveConv(); broadcast({ type: "inbox", conv: convSummary(c), alert: `${c.name} precisa de atendimento humano (${c.channel === "whatsapp" ? "WhatsApp" : "Instagram"})` });
     const msg = B.hours ? `Vou chamar uma pessoa da equipe para te atender. Nosso horário é ${B.hours}.` : "Vou chamar uma pessoa da equipe para te atender. Aguarde um pouco, por favor.";
     await sendOut(c, msg, "agente").catch(() => {});
+  }
+  // Envia um arquivo do computador pelo WhatsApp oficial (imagem aparece como foto; o resto como documento).
+  async function sendFile(c, file) {
+    if (c.channel !== "whatsapp") throw new Error("anexo só pelo WhatsApp");
+    if (!B.waToken || !B.waPhoneNumberId) throw new Error("WhatsApp oficial não configurado");
+    const ext = path.extname(file).toLowerCase();
+    const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".pdf": "application/pdf", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xls": "application/vnd.ms-excel", ".csv": "text/csv", ".txt": "text/plain", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+    const mime = MIME[ext]; if (!mime) throw new Error("tipo de arquivo não suportado");
+    const buf = fs.readFileSync(file); if (buf.length > 15 * 1024 * 1024) throw new Error("arquivo maior que 15 MB");
+    const fd = new FormData(); fd.append("messaging_product", "whatsapp"); fd.append("type", mime); fd.append("file", new Blob([buf], { type: mime }), path.basename(file));
+    const up = await fetchT(`${GRAPH}/${B.waPhoneNumberId}/media`, { method: "POST", headers: { authorization: "Bearer " + B.waToken }, body: fd }, 60000);
+    const uj = await up.json().catch(() => ({})); if (!up.ok || !uj.id) throw new Error(uj.error?.message || "falha no upload");
+    const isImg = mime.startsWith("image/");
+    const body = { messaging_product: "whatsapp", to: c.contact, type: isImg ? "image" : "document", [isImg ? "image" : "document"]: isImg ? { id: uj.id } : { id: uj.id, filename: path.basename(file) } };
+    const r = await fetchT(`${GRAPH}/${B.waPhoneNumberId}/messages`, { method: "POST", headers: { authorization: "Bearer " + B.waToken, "content-type": "application/json" }, body: JSON.stringify(body) }, 30000);
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error?.message || "falha ao enviar");
+    c.messages.push({ from: "agente", text: "📎 " + path.basename(file), at: Date.now() }); saveConv(); broadcast({ type: "inbox", conv: convSummary(c) });
   }
   async function sendOut(c, text, from) {
     let r;

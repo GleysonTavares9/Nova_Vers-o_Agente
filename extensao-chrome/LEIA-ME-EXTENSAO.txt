@@ -1,10 +1,10 @@
 ========================================================================
-🔌 CENTRAL DE AGENTES — EXTENSÃO PARA GOOGLE CHROME (ESTILO MANUS / CLAUDE)
+🔌 CENTRAL DE AGENTES — EXTENSÃO PARA GOOGLE CHROME
 ========================================================================
 
 Esta extensão permite que o seu agente acesse e controle abas do seu
 Google Chrome pessoal com login já feito (ex: Gmail, WhatsApp Web,
-bancos, ERPs, sites com login), exatamente como no Manus e Claude Computer Use.
+bancos, ERPs, sites com login) com automação e navegação segura.
 
 COMO INSTALAR NO SEU GOOGLE CHROME (1 MINUTO):
 ------------------------------------------------------------------------

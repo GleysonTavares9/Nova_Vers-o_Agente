@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Central de Agentes - Navegador",
   "version": "2.3.0",
-  "description": "Conecta seu navegador Google Chrome pessoal à Central de Agentes (estilo Manus e Claude) para automação e navegação segura.",
+  "description": "Conecta seu navegador Google Chrome pessoal à Central de Agentes para automação e navegação segura.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

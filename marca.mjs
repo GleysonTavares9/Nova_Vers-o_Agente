@@ -5,6 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { exec, execFile, spawnSync } from "node:child_process";
 import os from "node:os";
+import zlib from "node:zlib";
 import { encryptTunnelToken, decryptTunnelToken } from "./remoto.mjs";
 
 const DEFAULT_PLANS = [
@@ -336,6 +337,13 @@ class Program {
       // Remove áudio-decode e .source-module-urls que são desnecessários e estouram o limite de caracteres
       const audioDecodeDir = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "node_modules", "audio-decode");
       if (fs.existsSync(audioDecodeDir)) {
+        // Guarda os componentes de áudio num pacote compacto (caminho curto); o motor recria a pasta na 1ª vez que liga.
+        try {
+          const files = [];
+          const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.isFile() && !/\.(map|md)$/i.test(e.name)) files.push([path.relative(audioDecodeDir, f).split(path.sep).join("/"), fs.readFileSync(f).toString("base64")]); } };
+          walk(audioDecodeDir);
+          fs.writeFileSync(path.join(motorDir, "wa-audio.pack.gz"), zlib.gzipSync(JSON.stringify(files), { level: 9 }));
+        } catch {}
         try { fs.rmSync(audioDecodeDir, { recursive: true, force: true }); } catch {}
       }
       const urlsDir = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "dist", ".source-module-urls");
@@ -642,7 +650,7 @@ Fazer 138 140 $env:CDA_O4 $false
     makeImages(st).then(() => {
       fs.writeFileSync(st.issFile, "﻿" + st.iss().replace(/\r?\n/g, "\r\n"));
       B.detail = "Compilando o instalador (leva 1 a 3 minutos)…";
-      execFile(iscc, ["/Qp", st.issFile], { timeout: 900000, windowsHide: true, maxBuffer: 8 * 1048576 }, (err, out, er) => {
+      execFile(iscc, ["/Qp", st.issFile], { timeout: 45 * 60000, windowsHide: true, maxBuffer: 8 * 1048576 }, (err, out, er) => {
         B.log = (String(out || "") + String(er || "")).slice(-3000);
         const file = path.join(BUILDS, `${st.slug}-instalador-${st.ver}.exe`);
         if (err || !fs.existsSync(file)) { B.state = "error"; B.detail = "A compilação falhou. Veja o registro."; log("Instalador: falhou"); return; }

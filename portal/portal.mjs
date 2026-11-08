@@ -1,4 +1,4 @@
-// Portal da versão na nuvem: login dos clientes e um "computador na nuvem" isolado para cada um (estilo Manus).
+// Portal da versão na nuvem: login dos clientes e um "computador na nuvem" isolado para cada um.
 // O cliente entra pelo navegador ou celular; o portal liga o computador dele, encaminha tudo e desliga quando fica parado.
 // Escala: vários servidores (HOSTS) com Docker; o portal escolhe o que tiver vaga. Sem dependências: só Node 22+.
 //
@@ -216,13 +216,13 @@ function proxy(req, res, s) {
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const LOGO = [path.join(HERE, "logo.png"), path.join(APP_DIR, "marca", "logo.png")].find(f => fs.existsSync(f));
 function page(title, body) {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${esc(APP)}</title>${LOGO ? `<link rel="icon" href="/portal/logo.png">` : ""}
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#121e19"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>${esc(title)} · ${esc(APP)}</title><link rel="manifest" href="/manifest.webmanifest">${LOGO ? `<link rel="icon" href="/portal/logo.png"><link rel="apple-touch-icon" href="/portal/logo.png">` : ""}
 <style>:root{--bg:#f6f5f2;--card:#fff;--tx:#1a1a19;--mute:#6b6b66;--line:#e4e2dc;--pri:#1f4e3d;--bad:#c2372b}@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--tx:#ecebe6;--mute:#a3a29c;--line:#34332f}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:max(16px,env(safe-area-inset-top,16px)) 16px max(16px,env(safe-area-inset-bottom,16px))}
 .card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px}.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}.brand img{width:36px;height:36px;border-radius:9px}.brand b{font-size:18px}
 h1{font-size:20px;margin:0 0 6px}p{color:var(--mute);margin:0 0 16px;font-size:14px}label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}input{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
 button{width:100%;margin-top:18px;font:inherit;font-weight:600;padding:12px;border:0;border-radius:10px;background:var(--pri);color:#fff;cursor:pointer}.err{color:var(--bad);font-size:14px;margin-top:10px}.alt{text-align:center;margin-top:16px;font-size:14px}a{color:var(--pri)}
-.spin{width:36px;height:36px;border:3px solid var(--line);border-top-color:var(--pri);border-radius:50%;animation:s 1s linear infinite;margin:8px auto 16px}@keyframes s{to{transform:rotate(360deg)}}</style></head>
+.spin{width:36px;height:36px;border:3px solid var(--line);border-top-color:var(--pri);border-radius:50%;animation:s 1s linear infinite;margin:8px auto 16px}@keyframes s{to{transform:rotate(360deg)}}</style><script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}</script></head>
 <body><main class="card"><div class="brand">${LOGO ? `<img src="/portal/logo.png" alt="">` : ""}<b>${esc(APP)}</b></div>${body}</main></body></html>`;
 }
 const html = (res, code, h, extra = {}) => { res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "same-origin", ...extra }); res.end(h); };
@@ -237,6 +237,30 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === "/saude") return json(res, 200, { ok: true, computadores: [...live.values()].filter(s => s.ready).length });
     if (p === "/portal/logo.png" && LOGO) { res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=3600" }); return res.end(fs.readFileSync(LOGO)); }
+    if (p === "/manifest.webmanifest" && req.method === "GET") {
+      const mf = {
+        name: APP,
+        short_name: APP.split(" ")[0] || "Central",
+        description: "Seu assistente autônomo na nuvem e no computador.",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        orientation: "any",
+        background_color: "#0f1915",
+        theme_color: "#121e19",
+        icons: [
+          { src: "/portal/logo.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
+          { src: "/portal/logo.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }
+        ]
+      };
+      res.writeHead(200, { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=86400" });
+      return res.end(JSON.stringify(mf, null, 2));
+    }
+    if (p === "/sw.js" && req.method === "GET") {
+      const sw = `const CACHE_NAME='cda-portal-v1';self.addEventListener('install',e=>{self.skipWaiting()});self.addEventListener('activate',e=>{e.waitUntil(clients.claim())});self.addEventListener('fetch',e=>{if(e.request.url.includes('/portal/')||e.request.url.includes('/entrar')||e.request.url.includes('/criar-conta'))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});`;
+      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=86400" });
+      return res.end(sw);
+    }
     if (p === "/entrar" && req.method === "GET") return html(res, 200, loginPage());
     if (p === "/entrar" && req.method === "POST") {
       const ip = ipOf(req); if (limited(ip)) return html(res, 429, loginPage("Muitas tentativas. Espere 15 minutos."));

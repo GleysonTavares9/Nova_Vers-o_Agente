@@ -1,12 +1,15 @@
-# Overlay visual transparente de alta tecnologia para o Desktop fisico
-# Central de Agentes - Borda verde neon e indicador de modo autonomo
+﻿# Aviso na tela enquanto o agente controla o computador: borda verde + faixa no topo.
+# Nao bloqueia o mouse (os cliques passam pela janela).
 param(
     [ValidateSet("show", "hide", "test")]
     [string]$Action = "show",
-    [int]$DurationSec = 0
+    [int]$DurationSec = 0,
+    [string]$Name = "Central de Agentes"
 )
 
 $LockFile = "$env:TEMP\cda_desktop_overlay.pid"
+trap { try { [Console]::Out.WriteLine((Get-Date -Format s) + " aviso ERRO: " + $_); [Console]::Out.Flush() } catch {}; continue }
+try { [Console]::Out.WriteLine((Get-Date -Format s) + " aviso: " + $Action + " (pid " + $PID + ")"); [Console]::Out.Flush() } catch {}
 
 if ($Action -eq "hide") {
     if (Test-Path $LockFile) {
@@ -16,6 +19,10 @@ if ($Action -eq "hide") {
         }
         Remove-Item $LockFile -Force -ErrorAction SilentlyContinue
     }
+    # Garante: fecha qualquer aviso que ainda esteja abrindo.
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*overlay-desktop.ps1*-Action show*' -and $_.ProcessId -ne $PID } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     exit 0
 }
 
@@ -43,10 +50,20 @@ public class Win32Helper {
 
     [DllImport("user32.dll")]
     public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetConsoleWindow();
 }
 "@
 Add-Type -TypeDefinition $win32 -ErrorAction SilentlyContinue
+# Quando a Central abre este script escondido, o Windows esconde tambem a primeira janela que aparecer.
+# Gasta essa "primeira vez" com a janela do console (que ja fica escondida), para o aviso aparecer.
+try { [void][Win32Helper]::ShowWindow([Win32Helper]::GetConsoleWindow(), 0) } catch {}
 
+$safeName = [System.Security.SecurityElement]::Escape($Name)
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -58,30 +75,27 @@ Add-Type -TypeDefinition $win32 -ErrorAction SilentlyContinue
         ShowInTaskbar="False"
         WindowState="Maximized">
     <Grid>
-        <!-- Borda Translúcida Verde Neon com Glow -->
-        <Border BorderBrush="#10b981" BorderThickness="5" CornerRadius="0">
+        <Border x:Name="Frame" BorderBrush="#22E08A" BorderThickness="14" CornerRadius="0">
             <Border.Effect>
-                <DropShadowEffect Color="#10b981" BlurRadius="28" ShadowDepth="0" Opacity="0.85"/>
+                <DropShadowEffect Color="#3DDC97" BlurRadius="45" ShadowDepth="0" Opacity="1"/>
             </Border.Effect>
         </Border>
-
-        <!-- Indicador Flutuante no Topo Central -->
         <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,14,0,0"
-                Background="#EE0F1117" BorderBrush="#10b981" BorderThickness="1.5" CornerRadius="22" Padding="18,7">
+                Background="#F21F4E3D" BorderBrush="#3DDC97" BorderThickness="1.5" CornerRadius="22" Padding="20,8">
             <Border.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="5" Opacity="0.7"/>
+                <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="5" Opacity="0.6"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse Width="10" Height="10" Fill="#10b981" Margin="0,0,12,0">
+                <Ellipse x:Name="Dot" Width="11" Height="11" Fill="#3DDC97" Margin="0,0,12,0">
                     <Ellipse.Effect>
-                        <DropShadowEffect Color="#10b981" BlurRadius="8" ShadowDepth="0" Opacity="1"/>
+                        <DropShadowEffect Color="#3DDC97" BlurRadius="10" ShadowDepth="0" Opacity="1"/>
                     </Ellipse.Effect>
                 </Ellipse>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="⚡ CENTRAL DE AGENTES · MODO AUTÔNOMO ATIVO"
-                               Foreground="#FFFFFF" FontWeight="Bold" FontSize="11" FontFamily="Segoe UI, system-ui"/>
-                    <TextBlock Text="Executando em tempo real no seu computador"
-                               Foreground="#94A3B8" FontSize="9.5" FontFamily="Segoe UI, system-ui" Margin="0,1,0,0"/>
+                    <TextBlock Text="$safeName est&#225; controlando este computador"
+                               Foreground="#FFFFFF" FontWeight="Bold" FontSize="13" FontFamily="Segoe UI"/>
+                    <TextBlock Text="Tarefa em andamento &#8212; evite usar o mouse e o teclado at&#233; terminar"
+                               Foreground="#C9F5DF" FontSize="10.5" FontFamily="Segoe UI" Margin="0,1,0,0"/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -102,6 +116,23 @@ $window.Add_SourceInitialized({
     [void][Win32Helper]::SetWindowLong($hwnd, [Win32Helper]::GWL_EXSTYLE, ($style -bor [Win32Helper]::WS_EX_TRANSPARENT -bor [Win32Helper]::WS_EX_LAYERED -bor [Win32Helper]::WS_EX_TOOLWINDOW))
 })
 
+# Ponto verde pulsando (mostra que esta ativo).
+# Borda verde forte piscando (some e volta a cada 0,7 s).
+$frame = $window.FindName("Frame")
+if ($frame) {
+    $blink = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.15, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(700)))
+    $blink.AutoReverse = $true
+    $blink.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $frame.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $blink)
+}
+$dot = $window.FindName("Dot")
+if ($dot) {
+    $anim = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.25, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(800)))
+    $anim.AutoReverse = $true
+    $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $dot.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $anim)
+}
+
 if ($DurationSec -gt 0) {
     $timer = [System.Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [TimeSpan]::FromSeconds($DurationSec)
@@ -113,6 +144,8 @@ if ($DurationSec -gt 0) {
     $timer.Start()
 }
 
+$window.WindowState = "Maximized"
+$window.Add_ContentRendered({ try { [Console]::Out.WriteLine((Get-Date -Format s) + " aviso: visivel"); [Console]::Out.Flush() } catch {} })
 $window.ShowDialog() | Out-Null
 Remove-Item $LockFile -Force -ErrorAction SilentlyContinue
 

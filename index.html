@@ -27,14 +27,14 @@
   --blue:#3ddc97; --blue-soft:#18382c; --ok:#3ddc97; --warn:#e3a33b; --bad:#ef6a5c;
   --term-bg:#0a120e; --term-fg:#e6f2ec; --term-dim:#6d887d; --term-acc:#3ddc97;
   --shadow:0 1px 2px rgba(0,0,0,.35),0 4px 16px rgba(0,0,0,.3); color-scheme:dark}
-html,body{height:100%}
+html,body{height:100%;height:100dvh}
 [hidden]{display:none!important}
-body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55;overflow:hidden;overscroll-behavior-y:none}
 *{box-sizing:border-box}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.app{height:100%;display:grid;grid-template-columns:268px minmax(0,1fr)}
+.app{height:100%;height:100dvh;display:grid;grid-template-columns:268px minmax(0,1fr)}
 /* ---------- Sidebar ---------- */
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .side-top{display:flex;align-items:center;gap:10px;padding:14px 14px 10px}
@@ -74,7 +74,7 @@ button{cursor:pointer}
 .main{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;min-height:0}
 .main.with-pc{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}
 .chat{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
-.top{display:flex;align-items:center;gap:10px;padding:12px 20px;min-height:56px}
+.top{display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top,12px)) 20px 12px;min-height:56px}
 .top h1{font-size:15px;font-weight:600;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .icon-btn{border:1px solid var(--line);background:var(--panel);border-radius:9px;height:34px;min-width:34px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--fg)}
 .icon-btn:hover{border-color:var(--line-2)}
@@ -152,7 +152,7 @@ button{cursor:pointer}
 .pc-thumb b{font-size:14px;font-weight:600}
 .pc-thumb small{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Composer */
-.dock{padding:0 20px 16px}
+.dock{padding:0 20px max(16px,env(safe-area-inset-bottom,16px))}
 .dock-in{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
 .progress{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:8px 12px;font-size:13px;box-shadow:var(--shadow)}
 .progress .pt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1531,7 +1531,7 @@ function renderPlans(v) {
   const el = pageShell(v, "Planos", "Comece de graça. A cobrança ainda não está ativa: os planos pagos abaixo são a proposta para quando o produto for lançado.",
     `<div class="plans">
       <div class="plan feat"><span class="tag cur">Plano atual</span><h3>Grátis</h3><div class="price">R$ 0 <small>/mês</small></div>
-        <ul><li>Agente com plano, execução e verificação</li><li>Execução de código e criação de arquivos</li><li>Leitura de PDF, Word, Excel e imagens</li><li>Habilidades e memória</li><li>Usa o Claude da sua conta</li></ul>
+        <ul><li>Agente com plano, execução e verificação</li><li>Execução de código e criação de arquivos</li><li>Leitura de PDF, Word, Excel e imagens</li><li>Habilidades e memória</li><li>Inteligência Artificial de alta velocidade</li></ul>
         <button class="btn" type="button" disabled>Você já usa este plano</button></div>
       <div class="plan"><span class="tag">Em breve</span><h3>Pro</h3><div class="price">R$ 49 <small>/mês</small></div>
         <ul><li>Tudo do Grátis</li><li>Navegação e pesquisa na web</li><li>Tarefas agendadas que rodam sozinhas</li><li>Conexão com Gmail, Drive e WhatsApp</li><li>Histórico sincronizado entre aparelhos</li></ul>
@@ -1542,7 +1542,7 @@ function renderPlans(v) {
     </div>
     <div class="sect"><h3>Comparação</h3><div class="tbl-wrap"><table class="cmp"><thead><tr><th>Recurso</th><th>Grátis</th><th>Pro</th><th>Equipe</th></tr></thead><tbody>
       ${[["Tarefas por mês", "ilimitadas*", "ilimitadas", "ilimitadas"], ["Executar código", "✓", "✓", "✓"], ["Ler PDF, Word, Excel, imagens", "✓", "✓", "✓"], ["Pesquisa na web", "—", "✓", "✓"], ["Tarefas agendadas", "—", "✓", "✓"], ["Conectores (Gmail, Drive…)", "—", "✓", "✓"], ["Trabalho em equipe", "—", "—", "✓"]].map(r => `<tr>${r.map((c, i) => i ? `<td>${c}</td>` : `<td>${c}</td>`).join("")}</tr>`).join("")}
-    </tbody></table></div><p class="hint">* Dentro do limite de uso da sua conta Claude.</p></div>`);
+    </tbody></table></div><p class="hint">* Dentro da cota do seu plano.</p></div>`);
   el.querySelectorAll("[data-want]").forEach(b => b.onclick = () => { const w = LS.get("waitlist", []); if (!w.includes(b.dataset.want)) w.push(b.dataset.want); LS.set("waitlist", w); toast(`Anotado: você quer o plano ${b.dataset.want}.`); });
 }
 function renderAccount(v) {
@@ -1781,7 +1781,7 @@ function renderSetup(v) {
       : `<p class="hint">${others.length ? esc(others.map(p => p.name).join(", ")) + " funciona nas conversas, mas o motor precisa de Gemini, OpenRouter, Cerebras, Ollama ou Claude. " : "O agente precisa de uma IA para pensar. "}A mais fácil e gratuita é a do Google:</p>
         <ol class="hint" style="margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px"><li>Clique em <a href="${esc(gem?.keyUrl || "https://aistudio.google.com/apikey")}" target="_blank" rel="noopener">Pegar chave grátis do Google</a> e entre com sua conta Google.</li><li>Clique em "Criar chave de API" e copie a chave.</li><li>Cole aqui embaixo e clique em Salvar.</li></ol>
         <div class="row"><div class="field grow"><label for="suKey">Chave do Google Gemini</label><input id="suKey" type="password" autocomplete="off" placeholder="cole a chave aqui"></div><button class="btn primary" type="button" id="suSave" style="align-self:flex-end">Salvar</button></div>
-        <p class="hint">Prefere outra (Groq, OpenRouter, Ollama no seu PC ou Claude pago)? <button class="btn sm" type="button" data-go-acc>Ver todas</button></p>`}
+        <p class="hint">Prefere outra (Groq, OpenRouter ou Ollama no seu PC)? <button class="btn sm" type="button" data-go-acc>Ver todas</button></p>`}
     </div>
     <div class="sect"><h3>2. Motor do agente</h3><div id="setupMotor"></div></div>
     <div class="sect"><h3>3. Segurança</h3><div id="setupSec"></div></div>
@@ -2242,7 +2242,7 @@ const SET_RENDER = {
   },
   privacidade(b) {
     sectionShell(b, "O que fica guardado, onde e o que o agente aprende.", `
-      <div class="sect"><h3>Onde ficam os seus dados</h3><p class="hint">${S.mode === "local" ? `Tarefas, habilidades, memória e arquivos ficam neste computador (pastas <code>dados</code> e <code>meus-arquivos</code>).${isClient() ? "" : ` As chaves de IA ficam só no <code>config.json</code>. Nada vai para servidores da Central.`}` : "Na versão claude.ai, tudo fica neste navegador."}</p>
+      <div class="sect"><h3>Onde ficam os seus dados</h3><p class="hint">${S.mode === "local" ? `Tarefas, habilidades, memória e arquivos ficam neste computador (pastas <code>dados</code> e <code>meus-arquivos</code>).${isClient() ? "" : ` As chaves de IA ficam só no <code>config.json</code>. Nada vai para servidores da Central.`}` : "Na versão web, tudo fica neste navegador."}</p>
       ${isClient() ? `<p class="hint"><b>Inteligência artificial:</b> o texto de cada tarefa é enviado de forma criptografada aos servidores do ${esc(BRAND.appName)} só para gerar a resposta.</p>` : `<p class="hint"><b>IAs na nuvem:</b> quando uma tarefa usa Claude, Gemini, Groq, OpenRouter ou outras, o texto da tarefa vai para esse provedor. Planos grátis de alguns provedores (como a API grátis do Gemini) podem usar os dados para melhorar os produtos deles. Para dados sensíveis, use Claude ou Gemini pagos ou modelos locais do Ollama.</p>`}</div>
       <div class="sect"><h3>Aprendizado</h3>${setToggle("plLearn", S.prefs.autoLearn !== false, "Aprender sozinho com as tarefas", "Cria habilidades e guarda fatos sobre seu trabalho. Senhas, chaves, documentos e dados de saúde nunca são guardados.")}</div>
       <div class="sect"><h3>Seus dados</h3><div class="row" style="flex-wrap:wrap"><button class="btn" type="button" id="exportBtn">Exportar tudo (.json)</button><button class="btn danger" type="button" id="clearTasks">Apagar todas as tarefas</button><button class="btn danger" type="button" id="clearMem">Apagar a memória</button></div><div id="confirmBox"></div></div>`);

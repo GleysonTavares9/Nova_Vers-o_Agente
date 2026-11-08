@@ -25,3 +25,10 @@ motor/.staging/
 # Wrangler / Cloudflare temporários
 servidor-de-licencas/.wrangler/
 .wrangler/
+
+# Android e Mobile
+.gradle/
+**/build/
+*.apk
+*.aab
+local.properties

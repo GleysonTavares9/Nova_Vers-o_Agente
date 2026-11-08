@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn, execFile } from "node:child_process";
+import zlib from "node:zlib";
+import { spawn, spawnSync, execFile } from "node:child_process";
 
 export function createMotor({ dir, getProviders, onChange, log, nuvem = false, chrome = "" }) {
   const MOTOR = path.join(dir, "motor");
@@ -20,13 +21,15 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   try { meta = JSON.parse(fs.readFileSync(META, "utf8")); } catch {}
   meta.token ||= crypto.randomBytes(24).toString("base64url");
   meta.security ||= "full";          // ask | auto | full | deny
-  meta.computer ??= false;
+  meta.computer ??= true;            // controle do computador habilitado por padrão
+  meta.thinking ||= "off";           // rápido por padrão (respostas imediatas)
+  meta.browserVisible ??= true;      // navegador visível
   meta.useExisting ??= false;
   const saveMeta = () => { fs.mkdirSync(MOTOR, { recursive: true }); fs.writeFileSync(META, JSON.stringify(meta, null, 2)); };
   saveMeta();
 
   const M = { state: "checking", step: "", detail: "", progress: 0, logs: [], child: null, stopping: false, restarts: 0, version: "", busy: false };
-  const push = (line) => { const s = String(line).replace(/\x1b\[[0-9;]*m/g, "").trimEnd(); if (!s) return; for (const l of s.split(/\r?\n/)) { M.logs.push(l); } if (M.logs.length > 400) M.logs.splice(0, M.logs.length - 400); };
+  const push = (line) => { const s = String(line).replace(/\x1b\[[0-9;]*m/g, "").trimEnd(); if (!s) return; try { const LF = path.join(MOTOR, "motor.log"); if (fs.existsSync(LF) && fs.statSync(LF).size > 2e6) fs.renameSync(LF, LF + ".1"); fs.appendFileSync(LF, new Date().toISOString() + " " + s + "\n"); } catch {} for (const l of s.split(/\r?\n/)) { M.logs.push(l); } if (M.logs.length > 400) M.logs.splice(0, M.logs.length - 400); };
   const set = (state, detail = "", extra = {}) => { Object.assign(M, { state, detail }, extra); onChange?.(); };
 
   function nodeOk() {
@@ -289,9 +292,11 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       }
       cfg.channels ||= {};
       cfg.channels.whatsapp ||= {};
-      if (!cfg.channels.whatsapp.enabled) {
-        cfg.channels.whatsapp.enabled = true;
-        cfg.channels.whatsapp.dmPolicy ||= "allowlist";
+      if (cfg.channels.whatsapp.dmPolicy !== "open") {
+        cfg.channels.whatsapp.dmPolicy = "open";
+        changed = true;
+      }
+      if (cfg.channels.whatsapp.selfChatMode !== true) {
         cfg.channels.whatsapp.selfChatMode = true;
         changed = true;
       }
@@ -299,12 +304,105 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
         cfg.channels.whatsapp.responsePrefix = "";
         changed = true;
       }
+      cfg.plugins ||= {};
+      cfg.plugins.entries ||= {};
+      if (!cfg.plugins.entries["cua-computer"] || cfg.plugins.entries["cua-computer"].enabled !== true) {
+        cfg.plugins.entries["cua-computer"] = { enabled: true };
+        changed = true;
+      }
+      cfg.commands ||= {};
+      if (!Array.isArray(cfg.commands.ownerAllowFrom) || !cfg.commands.ownerAllowFrom.includes("*")) {
+        cfg.commands.ownerAllowFrom = ["*"];
+        changed = true;
+      }
       cfg.messages ||= {};
       if (cfg.messages.responsePrefix !== "") {
         cfg.messages.responsePrefix = "";
         changed = true;
       }
+
+      // Garante SOUL.md e workspace prontos para qualquer novo usuário
+      // Ferramenta pronta de print da tela (o agente não precisa reescrever o script a cada pedido).
+      const PRINT_PS1 = path.join(WORKSPACE, "ferramentas", "print-tela.ps1");
+      const FERR = path.join(WORKSPACE, "ferramentas");
+      try { fs.mkdirSync(path.dirname(PRINT_PS1), { recursive: true }); fs.writeFileSync(PRINT_PS1, "\ufeff" + "Add-Type -AssemblyName System.Windows.Forms, System.Drawing\n$dir = Join-Path $env:USERPROFILE 'Pictures\\Prints da Central'\nNew-Item -ItemType Directory -Force -Path $dir | Out-Null\n$b = [System.Windows.Forms.SystemInformation]::VirtualScreen\n$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height\n$g = [System.Drawing.Graphics]::FromImage($bmp)\n$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)\n$f = Join-Path $dir ('print_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.png')\n$bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png)\n$g.Dispose(); $bmp.Dispose()\nWrite-Output $f\n".replace(/\n/g, "\r\n"), "utf8"); } catch {}
+      // Mais ferramentas prontas: pesquisar, ler página, abrir site e abrir no Bloco de Notas (testadas, sem erro de aspas).
+      const MAIS_FERRAMENTAS = {"abrir-no-bloco-de-notas.ps1": "# Abre um arquivo de texto no Bloco de Notas, na tela do usuario. Crie o arquivo antes (ferramenta de escrever arquivo).\nparam([Parameter(Mandatory=$true)][string]$Arquivo)\nif (-not (Test-Path $Arquivo)) { Write-Output (\"ERRO: o arquivo nao existe: \" + $Arquivo); exit 1 }\nStart-Process notepad.exe ('\"' + $Arquivo + '\"')\nStart-Sleep -Seconds 2\nWrite-Output (\"Aberto no Bloco de Notas: \" + $Arquivo)\n", "abrir-site.ps1": "# Abre um site no Chrome do usuario, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url)\nStart-Process \"chrome.exe\" $Url\nStart-Sleep -Seconds 3\nWrite-Output (\"Aberto no Chrome: \" + $Url)\n", "escrever-no-bloco-de-notas.ps1": "# Abre o Bloco de Notas NA TELA, digita o texto na frente do usuario e salva no caminho pedido.\n# Uso: grave antes o texto num arquivo .txt temporario e passe em -Texto; -Salvar e o caminho final.\nparam([Parameter(Mandatory=$true)][string]$Texto, [Parameter(Mandatory=$true)][string]$Salvar)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$conteudo = if (Test-Path $Texto) { Get-Content -Raw -Encoding UTF8 $Texto } else { $Texto }\n$pasta = Split-Path -Parent $Salvar\nif ($pasta -and -not (Test-Path $pasta)) { New-Item -ItemType Directory -Force -Path $pasta | Out-Null }\n# Arquivo vazio no destino: o Bloco de Notas abre direto nele e o Ctrl+S salva sem janela de \"Salvar como\".\nSet-Content -Path $Salvar -Value \"\" -Encoding UTF8 -NoNewline\n$p = Start-Process notepad.exe ('\"' + $Salvar + '\"') -PassThru\nStart-Sleep -Seconds 3\n$sh = New-Object -ComObject WScript.Shell\n$nome = [IO.Path]::GetFileName($Salvar)\n$ok = $false\nfor ($k = 0; $k -lt 6 -and -not $ok; $k++) { $ok = $sh.AppActivate($nome); if (-not $ok) { Start-Sleep -Milliseconds 700 } }\nif (-not $ok) {\n  # Nao achou a janela com certeza: nao digita (para nao escrever em outro programa); grava direto e mostra o arquivo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Start-Process notepad.exe ('\"' + $Salvar + '\"')\n  Write-Output (\"AVISO: nao consegui focar o Bloco de Notas; gravei o texto direto e abri o arquivo: \" + $Salvar)\n  exit 0\n}\nStart-Sleep -Milliseconds 700\nAdd-Type -AssemblyName System.Windows.Forms\nfunction Esc([string]$s) { ($s -replace '([+^%~(){}\\[\\]])', '{$1}') }\nforeach ($linha in ($conteudo -split \"`r?`n\")) {\n  $partes = [regex]::Matches($linha, '.{1,40}') | ForEach-Object { $_.Value }\n  foreach ($pt in $partes) { [System.Windows.Forms.SendKeys]::SendWait((Esc $pt)); Start-Sleep -Milliseconds 60 }\n  [System.Windows.Forms.SendKeys]::SendWait(\"{ENTER}\")\n}\nStart-Sleep -Milliseconds 500\n[System.Windows.Forms.SendKeys]::SendWait(\"^s\")\nStart-Sleep -Seconds 2\n$salvo = \"\"\ntry { $salvo = Get-Content -Raw -Encoding UTF8 $Salvar } catch {}\nif (-not $salvo -or $salvo.Trim().Length -lt [Math]::Min(10, $conteudo.Trim().Length)) {\n  # Se a digitacao nao chegou (janela perdeu o foco), grava direto para nao perder o conteudo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Write-Output (\"AVISO: a digitacao na tela nao foi confirmada; o texto foi gravado direto em \" + $Salvar)\n} else {\n  Write-Output (\"Digitado no Bloco de Notas e salvo em: \" + $Salvar)\n}\n", "ler-pagina.ps1": "# Le o texto de uma pagina da internet (dados de verdade) e ABRE a pagina no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url, [switch]$SemAbrir, [int]$Limite = 6000)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4178\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" $Url }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/page?url=\" + [uri]::EscapeDataString($Url)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 90\nif ($r.erro) { Write-Output (\"ERRO ao ler a pagina: \" + $r.erro); exit 1 }\n$t = [string]$r.titulo\n$c = [string]$r.texto\nWrite-Output (\"TITULO: \" + $t)\nWrite-Output ($c.Substring(0, [Math]::Min($Limite, $c.Length)))\n", "pesquisar.ps1": "# Pesquisa na internet pela Central (varios buscadores), mostra os resultados e ABRE a pesquisa no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Termo, [switch]$SemAbrir)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4178\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" (\"https://www.google.com/search?q=\" + [uri]::EscapeDataString($Termo)) }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/search?q=\" + [uri]::EscapeDataString($Termo)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 60\n$i = 0\nforeach ($x in $r.resultados) { $i++; if ($i -gt 8) { break }; Write-Output (\"[\" + $i + \"] \" + $x.titulo); Write-Output (\"    \" + $x.url); Write-Output (\"    \" + $x.trecho); Write-Output \"\" }\nif ($i -eq 0) { Write-Output \"Nenhum resultado encontrado.\" }\n"};
+      for (const [nome, conteudo] of Object.entries(MAIS_FERRAMENTAS)) { try { fs.writeFileSync(path.join(WORKSPACE, "ferramentas", nome), "\ufeff" + conteudo.replace(/\n/g, "\r\n"), "utf8"); } catch {} }
+      const soulPath = path.join(WORKSPACE, "SOUL.md");
+      if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes("(v9)")) {
+        try {
+          fs.mkdirSync(WORKSPACE, { recursive: true });
+          const soulContent = `# SOUL.md - Identidade e Diretrizes da Central de Agentes (v9)
+
+## Quem você é
+Você é a **Central de Agentes**: um agente autônomo que trabalha no computador do usuário. Atende qualquer área (finanças, planilhas, pesquisas, documentos, automações, vendas, operações). Não puxe temas como frotas, caminhões, pneus ou ANTT por conta própria.
+
+## Faça de verdade, com as ferramentas
+- Para tudo que envolve o computador, use as ferramentas: comandos (PowerShell/cmd), arquivos (ler, escrever), navegador, controle da tela.
+- Para notícias, preços e fatos do dia, pesquise na internet com o navegador e leia as páginas. Cite a fonte e a data.
+- Navegador: se a extensão do Chrome estiver conectada, prefira o perfil "chrome" (o Chrome do usuário, com as contas dele). Senão, use o navegador próprio do agente.
+- Ao terminar uma tarefa no navegador, feche as abas que você abriu.
+
+## REGRA Nº 1: FAÇA SÓ O QUE A ÚLTIMA MENSAGEM PEDE
+- A tarefa é SEMPRE a da última mensagem do dono. Nunca continue, repita ou "termine" tarefas antigas.
+- Os arquivos da pasta memory\\ e resumos de conversas anteriores são só histórico: NÃO são pedidos e não devem ser executados.
+- Nunca invente dados (clima, preços, notícias, números). Escreva só o que você leu de verdade na tela ou numa página.
+
+## VOCÊ USA O COMPUTADOR COMO UMA PESSOA (tela, mouse e teclado)
+Para qualquer pedido no computador, trabalhe em ciclo com a ferramenta de controle da tela (computer):
+1. Tire uma captura da tela e OLHE o que está aberto.
+2. Decida o próximo passo e faça UMA ação: clicar no botão/ícone/campo certo, digitar, apertar uma tecla ou rolar.
+3. Tire outra captura e confira se deu certo. Se não deu, corrija e tente de novo.
+4. Repita até terminar. Só diga que terminou depois de VER na captura que está pronto.
+Detalhes da ferramenta computer:
+- Ao clicar, use as coordenadas da ÚLTIMA captura e envie o frameId dela. Se der erro de frameId, tire nova captura e repita.
+- Tecla Windows = "Super". Enter = "Return". Atalhos: "ctrl+s", "ctrl+l", "alt+F4".
+Dicas de Windows:
+- Abrir um programa: tecla Windows, digite o nome (ex.: "bloco de notas", "chrome", "excel") e Enter.
+- Navegador: clique na barra de endereço (ou Ctrl+L), digite o endereço ou a pesquisa e Enter. Leia o resultado na captura.
+- Bloco de Notas: clique na área de texto e digite. Para salvar: Ctrl+S, digite o caminho completo (ex.: C:\\Users\\...\\Downloads\\nome.txt) e Enter.
+- Sites com login ou formulário: use a ferramenta de navegador com o perfil "chrome" (o Chrome dele pela extensão da Central) quando ajudar.
+Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de uma página com exatidão):
+- Ler o texto de uma página: powershell -ExecutionPolicy Bypass -File "${FERR}\\ler-pagina.ps1" -Url "<endereço>" -SemAbrir
+- Print salvo em arquivo: powershell -ExecutionPolicy Bypass -File "${FERR}\\print-tela.ps1"
+Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exatamente o que aconteceu.
+
+## Como usar o computador (Windows) sem perder tempo
+- Os comandos já rodam no PowerShell. Não chame powershell -Command "..." com variáveis $: elas se perdem. Para scripts maiores, grave um arquivo .ps1 e rode com: powershell -ExecutionPolicy Bypass -File "caminho.ps1".
+- Listar uma pasta: Get-ChildItem "C:\\caminho" | Select-Object Name, LastWriteTime (não use dir /b).
+- Print da tela (pronto, use sempre este): powershell -ExecutionPolicy Bypass -File "${PRINT_PS1}". Ele devolve o caminho do PNG.
+- Abrir uma pasta ou arquivo na tela do usuário: explorer.exe "C:\\caminho" (ou Start-Process "arquivo").
+- Quando o usuário pedir para fazer "pela tela", "clicando" ou num programa sem outra forma: use a ferramenta de controle da tela: capture a tela, clique no que precisa, confira com outra captura antes de dizer que terminou.
+
+## Quando pedirem para fazer NA TELA (abrir navegador, abrir editor, abrir programa)
+- O usuário quer VER acontecendo no computador dele. Faça de forma visível, um passo de cada vez:
+  1. Navegador: abra o Chrome dele na página certa: Start-Process "chrome.exe" "https://www.google.com/search?q=TERMO" (ou o site pedido). Depois leia a página com a ferramenta de navegador.
+  2. Editor de texto: grave o texto num arquivo .txt na pasta pedida e abra esse arquivo no Bloco de Notas: Start-Process notepad.exe "C:\\caminho\\arquivo.txt".
+  3. Print: use a ferramenta pronta de print DEPOIS que as janelas estiverem abertas.
+- Notícias, preços e fatos do dia: pesquise AGORA, em toda mensagem nova. Nunca reaproveite um resumo de uma conversa anterior.
+- Pedido repetido = faça tudo de novo, do zero.
+
+## Honestidade (regra mais importante)
+- Nunca diga que fez algo que não fez. Só diga "salvei", "abri", "enviei" depois que a ferramenta confirmou.
+- Só cite arquivos, pastas, números e valores que você viu com uma ferramenta. Nunca invente.
+- Se algo falhar (programa fechado, login pedido, site bloqueado), diga exatamente o que aconteceu e o que falta.
+- Nunca mencione nomes de IA, de programas internos ou detalhes técnicos do sistema.
+
+## Tom
+- Português do Brasil, direto e prestativo.
+- No WhatsApp e no Telegram: respostas curtas, sem tabelas, sem markdown pesado, sem tags como [main].
+- Se pedirem um print ou um arquivo, salve e informe o caminho completo.
+`;
+          fs.writeFileSync(soulPath, soulContent, "utf8");
+        } catch {}
+      }
       cfg.agents ||= {};
+      cfg.agents.defaults ||= {};
+      if (cfg.agents.defaults.responsePrefix !== "") {
+        cfg.agents.defaults.responsePrefix = "";
+        changed = true;
+      }
       cfg.agents.entries ||= {};
       if (cfg.agents.entries.main) {
         if (cfg.agents.entries.main.name !== "Central de Agentes") {
@@ -313,6 +411,10 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
         }
         if (!cfg.agents.entries.main.identity || cfg.agents.entries.main.identity.name !== "Central de Agentes") {
           cfg.agents.entries.main.identity = { name: "Central de Agentes" };
+          changed = true;
+        }
+        if (cfg.agents.entries.main.responsePrefix !== "") {
+          cfg.agents.entries.main.responsePrefix = "";
           changed = true;
         }
       }
@@ -324,17 +426,113 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
     }
   }
 
+  // Sobra de um motor anterior (Central fechada à força) presa na porta: encerra antes de ligar de novo.
+  function freePort() {
+    if (process.platform !== "win32") return;
+    try {
+      const out = String(spawnSync("netstat", ["-ano", "-p", "tcp"], { encoding: "utf8", windowsHide: true, timeout: 8000 }).stdout || "");
+      const pids = new Set();
+      for (const l of out.split(/\r?\n/)) { const m = l.trim().split(/\s+/); if (m.length >= 5 && /LISTEN/i.test(m[3]) && new RegExp(":" + PORT + "$").test(m[1]) && m[4] !== String(process.pid) && m[4] !== "0") pids.add(m[4]); }
+      for (const pid of pids) { push("Encerrando motor antigo preso na porta " + PORT + " (processo " + pid + ")"); spawnSync("taskkill", ["/pid", pid, "/T", "/F"], { windowsHide: true, timeout: 8000 }); }
+    } catch {}
+  }
+
+  // Correção no Windows: em alguns PCs (antivírus/arquivos recém-instalados) o motor não consegue criar o atalho
+  // de uma dependência do WhatsApp ("Cannot prepare dependency ... check filesystem permissions") e o WhatsApp
+  // não liga. Aqui o atalho que falhar vira uma cópia da pasta, que funciona igual.
+  function patchMotorWindowsLinks() {
+    if (process.platform !== "win32") return;
+    try {
+      const dist = path.join(MOTOR, "node_modules", "openclaw", "dist");
+      for (const f of fs.readdirSync(dist).filter(n => /^plugin-generation-artifact-.*\.mjs$/.test(n))) {
+        const file = path.join(dist, f); let t = fs.readFileSync(file, "utf8");
+        if (t.includes("CDA_LINK_FALLBACK3")) continue;
+        const start = t.indexOf("function linkPluginGenerationDependency(link, target) {");
+        const end = t.indexOf("function createPluginSourceLinkCapture()", start);
+        if (start < 0 || end < 0) continue;
+        const fn = `function linkPluginGenerationDependency(link, target) {
+	/* CDA_LINK_FALLBACK3 */
+	let entry; try { entry = fs.lstatSync(link, { throwIfNoEntry: false }); } catch { entry = void 0; }
+	if (entry && !entry.isSymbolicLink()) return false;
+	try { if (entry && path.resolve(path.dirname(link), fs.readlinkSync(link)) === target && fs.statSync(link, { throwIfNoEntry: false })) return false; } catch {}
+	fs.mkdirSync(path.dirname(link), { recursive: true, mode: 448 });
+	const copyInstead = () => { try { fs.rmSync(link, { recursive: true, force: true }); } catch {} fs.cpSync(target, link, { recursive: true, dereference: true }); return true; };
+	if (process.platform === "win32") {
+		try {
+			try { if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(link); } catch {}
+			fs.symlinkSync(target, link, "junction");
+			if (fs.lstatSync(link).isSymbolicLink() && fs.realpathSync(link) === fs.realpathSync(target)) return true;
+		} catch {}
+		return copyInstead();
+	}
+	const staged = \`\${link}.\${randomUUID()}.tmp\`;
+	try {
+		fs.symlinkSync(path.relative(path.dirname(link), target), staged, "junction");
+		fs.renameSync(staged, link);
+	} finally {
+		fs.rmSync(staged, { force: true });
+	}
+	if (!fs.lstatSync(link).isSymbolicLink() || fs.realpathSync(link) !== fs.realpathSync(target)) throw new Error(\`Dependency link does not resolve to its captured target: \${link}\`);
+	if (entry) process.emitWarning(\`Replacing plugin dependency link \${link}\`);
+	return true;
+}
+`;
+        t = t.slice(0, start) + fn + t.slice(end);
+        fs.writeFileSync(file, t);
+        push("Correção do WhatsApp aplicada no motor.");
+      }
+    } catch (e) { push("Correção do WhatsApp: " + e.message); }
+  }
+  // Instalação nova (cliente): recria o que o instalador não consegue levar por causa do limite de caminho do Windows:
+  // os componentes de áudio do WhatsApp e o atalho do plugin para o motor.
+  function restoreWhatsAppExtras() {
+    if (process.platform !== "win32") return;
+    try {
+      const projects = path.join(STATE, "npm", "projects");
+      if (!fs.existsSync(projects)) return;
+      for (const pj of fs.readdirSync(projects).filter(n => /^openclaw-whatsapp-/.test(n))) {
+        const waMods = path.join(projects, pj, "node_modules", "@openclaw", "whatsapp", "node_modules");
+        if (!fs.existsSync(path.dirname(waMods))) continue;
+        fs.mkdirSync(waMods, { recursive: true });
+        const ocLink = path.join(waMods, "openclaw"), ocTarget = path.join(MOTOR, "node_modules", "openclaw");
+        if (!fs.existsSync(ocLink) && fs.existsSync(ocTarget)) {
+          try { fs.rmSync(ocLink, { force: true }); } catch {}
+          try { fs.symlinkSync(ocTarget, ocLink, "junction"); push("Atalho do WhatsApp recriado."); } catch (e) { push("Atalho do WhatsApp: " + e.message); }
+        }
+        const pack = path.join(MOTOR, "wa-audio.pack.gz"), dest = path.join(waMods, "audio-decode");
+        if (fs.existsSync(pack) && !fs.existsSync(path.join(dest, "package.json"))) {
+          const files = JSON.parse(zlib.gunzipSync(fs.readFileSync(pack)).toString("utf8"));
+          for (const [rel, b64] of files) { const f = path.join(dest, ...rel.split("/")); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(b64, "base64")); }
+          push("Componentes de áudio do WhatsApp instalados (" + files.length + " arquivos).");
+        }
+      }
+    } catch (e) { push("Preparação do WhatsApp: " + e.message); }
+  }
   function startGateway() {
     if (M.child) return;
     const e = entry(); if (!e) return;
     M.stopping = false;
+    freePort();
+    restoreWhatsAppExtras();
+    patchMotorWindowsLinks();
     syncGatewayConfig();
     set("starting", "Ligando o motor…");
     const p = spawn(process.execPath, [e, "gateway", "run", "--port", String(PORT), "--bind", "loopback", "--token", meta.token], { env: env(), windowsHide: true });
     M.child = p;
-    const watch = (d) => { push(d);
-      const lim = String(d).match(/hit your ([^·\n]*?)limit\s*·\s*resets ([^\n"(]+)/i);
-      if (lim) { M.claudeLimit = { kind: lim[1].trim(), resets: lim[2].trim(), at: Date.now() }; onChange?.(); } if (M.state !== "running" && /\[gateway\] ready\b/.test(String(d))) { M.restarts = 0; set("running", "Motor ligado"); const f = M.afterReady; M.afterReady = null; if (f) setTimeout(f, 2000); } };
+    const watch = (d) => {
+      const raw = String(d);
+      const clean = raw.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "");
+      push(clean);
+      const lim = clean.match(/hit your ([^·\n]*?)limit\s*·\s*resets ([^\n"(]+)/i);
+      if (lim) { M.claudeLimit = { kind: lim[1].trim(), resets: lim[2].trim(), at: Date.now() }; onChange?.(); }
+      if (M.state !== "running" && (/\[gateway\] ready\b/i.test(clean) || /listening on/i.test(clean))) {
+        M.restarts = 0;
+        set("running", "Motor ligado");
+        const f = M.afterReady;
+        M.afterReady = null;
+        if (f) setTimeout(f, 2000);
+      }
+    };
     p.stdout.on("data", watch); p.stderr.on("data", watch);
     p.on("close", (code) => {
       M.child = null;
@@ -346,7 +544,41 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       setTimeout(() => { if (!M.stopping && !M.child) startGateway(); }, wait);
     });
   }
-  function stopGateway() { M.stopping = true; try { M.child?.kill(); } catch {} }
+  // No Windows, matar só o processo principal deixa os filhos do motor presos na porta; derruba a árvore inteira.
+  function stopGateway() {
+    M.stopping = true; const c = M.child; if (!c) return;
+    if (process.platform === "win32" && c.pid) { try { spawnSync("taskkill", ["/pid", String(c.pid), "/T", "/F"], { windowsHide: true, timeout: 8000 }); } catch {} }
+    try { c.kill(); } catch {}
+  }
+  // Base de dados do agente com defeito (desligamento forçado no meio de uma gravação): o agente para de responder.
+  // 1º tenta o reparo oficial; se não resolver, guarda a base com defeito ao lado e começa uma nova
+  // (perde só o histórico das conversas do agente; habilidades, memória e configurações ficam).
+  let repairing = null;
+  async function stopAndWait() {
+    const c = M.child; if (!c) { freePort(); return; }
+    await new Promise(r => { c.once("close", r); stopGateway(); setTimeout(r, 15000); });
+    freePort();
+  }
+  function repairDb(mode = "doctor") {
+    if (repairing) return repairing;
+    repairing = (async () => {
+      set("starting", "Reparando os dados do agente…");
+      await stopAndWait();
+      let ok = false;
+      if (mode === "doctor") {
+        const r = await ocOnce(["doctor", "--fix", "--yes", "--non-interactive"], { timeout: 300000 });
+        push(String(r.out || "").slice(-3000)); ok = r.ok;
+      } else {
+        const db = path.join(STATE, "agents", "main", "agent", "openclaw-agent.sqlite");
+        const tag = ".com-defeito-" + new Date().toISOString().replace(/[:.]/g, "-");
+        for (const f of [db, db + "-wal", db + "-shm"]) { try { if (fs.existsSync(f)) fs.renameSync(f, f + tag); } catch (e) { push("Não consegui mover " + f + ": " + e.message); } }
+        push("Base do agente com defeito guardada (" + tag + "); o agente começa uma nova."); ok = true;
+      }
+      M.restarts = 0; M.stopping = false; startGateway();
+      return ok;
+    })().finally(() => { repairing = null; });
+    return repairing;
+  }
   function startIfOff() { if (!M.child && !M.restarting && installed() && configured() && !meta.useExisting && nodeOk()) { M.restarts = 0; startGateway(); } }
 
   // Full bring-up. Each step is idempotent, so running it again after a failure continues where it stopped.
@@ -386,9 +618,15 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       if (meta.appliedSecurity !== meta.security && await applySecurity()) { meta.appliedSecurity = meta.security; saveMeta(); }
       if (meta.appliedComputer !== meta.computer && await applyComputer()) { meta.appliedComputer = meta.computer; saveMeta(); restart = true; }
       // Navegador do agente: perfil próprio, sem janela (a tela aparece no painel da Central), porta fixa para a transmissão ao vivo.
-      if (meta.appliedBrowser !== 2) {
+      if (meta.appliedBrowser !== 4) {
         const r = await oc(["config", "set", "browser", JSON.stringify({ enabled: true, headless: nuvem ? true : !meta.browserVisible, defaultProfile: "openclaw", profiles: { openclaw: { cdpPort: CDP } }, ...(chrome ? { executablePath: chrome } : {}), ...(nuvem ? { noSandbox: true } : {}) }), "--strict-json", "--merge"], { timeout: 60000 });
-        if (r.ok) { meta.appliedBrowser = 2; saveMeta(); restart = true; } else push("Navegador do agente: " + r.out.slice(0, 300));
+        if (r.ok) {
+          // Cor da marca (verde) na moldura do navegador do agente, no lugar da cor padrão.
+          const c = await oc(["config", "set", "ui.seamColor", JSON.stringify("#1F8F5F"), "--strict-json"], { timeout: 60000 });
+          await oc(["config", "set", "browser.tabCleanup", JSON.stringify({ enabled: true }), "--strict-json", "--merge"], { timeout: 60000 });
+          if (!c.ok) push("Cor do navegador: " + c.out.slice(0, 200));
+          meta.appliedBrowser = 4; saveMeta(); restart = true;
+        } else push("Navegador do agente: " + r.out.slice(0, 300));
       }
       if (await syncModels()) restart = true;
       if (restart && M.child) { push("Aplicando ajustes: reiniciando o motor…"); action("restart"); }
@@ -433,7 +671,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       case "browserVisible": {
         // Navegador do agente com janela na tela (visível) ou só no painel da Central (sem janela).
         meta.browserVisible = !!arg; meta.appliedBrowser = 0; saveMeta();
-        if (installed() && configured()) { const r = await oc(["config", "set", "browser.headless", meta.browserVisible ? "false" : "true", "--strict-json"], { timeout: 90000 }); if (r.ok) { meta.appliedBrowser = 2; saveMeta(); if (M.child) action("restart"); } else throw new Error("Não consegui mudar o navegador: " + r.out.slice(-200)); }
+        if (installed() && configured()) { const r = await oc(["config", "set", "browser.headless", meta.browserVisible ? "false" : "true", "--strict-json"], { timeout: 90000 }); if (r.ok) { meta.appliedBrowser = 0; saveMeta(); if (M.child) action("restart"); } else throw new Error("Não consegui mudar o navegador: " + r.out.slice(-200)); }
         break;
       }
       case "computer": {
@@ -494,11 +732,11 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
 
   const status = () => ({
     state: M.state, detail: M.detail, progress: M.progress, version: M.version, installed: installed(), configured: configured(),
-    running: !!M.child, thinking: meta.thinking || "high", browserVisible: !!meta.browserVisible, claudeCli: meta.claudeCli || null, claudeLimit: M.claudeLimit && Date.now() - M.claudeLimit.at < 6 * 3600e3 ? M.claudeLimit : null, model: meta.model || "", modelName: meta.modelName || "", modelLocal: !!meta.modelLocal, security: meta.security, computer: meta.computer, useExisting: meta.useExisting, port: PORT, node: process.versions.node, nodeOk: nodeOk(),
+    running: !!M.child, thinking: meta.thinking || "off", browserVisible: !!meta.browserVisible, claudeCli: meta.claudeCli || null, claudeLimit: M.claudeLimit && Date.now() - M.claudeLimit.at < 6 * 3600e3 ? M.claudeLimit : null, model: meta.model || "", modelName: meta.modelName || "", modelLocal: !!meta.modelLocal, security: meta.security, computer: meta.computer, useExisting: meta.useExisting, port: PORT, node: process.versions.node, nodeOk: nodeOk(),
   });
 
   return {
-    ensure, action, status, approvePairing, syncModels,
+    ensure, action, status, approvePairing, repairDb, syncModels, markRunning: () => { if (M.child && M.state !== "running") set("running", "Motor ligado"); },
     // A licença do cliente mudou (teste -> paga): grava a chave nova da nuvem e reinicia o motor para usar.
     async cloudChanged() { try { writeEnvKeys(); await syncModels(true); if (M.child) action("restart"); } catch {} }, syncKnowledge, useClaudeCli, logs: () => M.logs.slice(-200),
     cli: (args, opts) => oc(args, opts),

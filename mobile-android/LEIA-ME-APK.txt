@@ -1,0 +1,30 @@
+APLICATIVO MOBILE ANDROID (APK) - CENTRAL DE AGENTES
+===================================================
+
+Este diretório contém o projeto nativo Android (Gradle/Java) pronto para gerar o aplicativo
+instalável (.apk ou .aab para a Google Play Store).
+
+Recursos implementados no App Mobile:
+1. Experiência de tela cheia sem barra de navegador com alta fluidez.
+2. Suporte a upload de fotos da câmera e galeria para anexar no chat com o Agente.
+3. Download automático de planilhas Excel, PDFs e relatórios com notificação no Android.
+4. Gesto de 'Puxar para atualizar' (Pull to Refresh).
+5. Botão Voltar integrado ao histórico do agente.
+6. Cores e tema escuro idênticos à identidade visual da Central.
+
+COMO COMPILAR O APK:
+
+Opção 1: No Android Studio (Recomendado)
+- Abra o Android Studio.
+- Escolha "Open" e selecione esta pasta: "mobile-android".
+- Vá no menu: Build -> Build Bundle(s) / APK(s) -> Build APK(s).
+- O arquivo APK estará pronto em segundos na pasta app/build/outputs/apk/.
+
+Opção 2: Pelo GitHub Actions (100% Automático na Nuvem)
+- O arquivo .github/workflows/build-apk.yml já está configurado no projeto.
+- Ao fazer push para o GitHub, o GitHub compila o APK de graça na nuvem e disponibiliza o download.
+
+Opção 3: Modo PWA (Sem precisar instalar APK)
+- Seus clientes também podem acessar https://app.stockline.com.br pelo Chrome no Android ou Safari no iPhone.
+- Ao clicar em "Instalar Aplicativo", ele se instala na tela inicial do celular com ícone oficial.
+

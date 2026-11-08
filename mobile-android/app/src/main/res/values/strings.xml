@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Central de Agentes</string>
+    <string name="default_url">https://app.stockline.com.br</string>
+</resources>
+

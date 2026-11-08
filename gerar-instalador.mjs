@@ -35,14 +35,14 @@ let dots = 0;
 await new Promise((resolve) => {
   const timer = setInterval(() => {
     st = brand.buildStatus();
-    if (dots++ % 5 === 0) console.log(" ...", st.detail || st.state);
+    if (dots++ % 30 === 0) console.log(" ...", st.detail || st.state);
     if (st.state === "done" || st.state === "error") {
       clearInterval(timer);
       resolve();
     }
     // Se ainda instando Inno Setup, dá mais tempo
   }, 2000);
-  setTimeout(() => { clearInterval(timer); resolve(); }, 600000);
+  setTimeout(() => { clearInterval(timer); resolve(); }, 45 * 60000); // instalador grande: a compressão pode levar 20+ minutos
 });
 
 console.log("");

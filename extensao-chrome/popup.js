@@ -25,7 +25,7 @@ modalClose.addEventListener("click", () => {
   modal.classList.add("hidden");
 });
 
-// Ações do Menu estilo Manus
+// Ações do Menu de Acesso Rápido
 btnNewTask.addEventListener("click", () => {
   chrome.tabs.create({ url: "http://127.0.0.1:4178/" }, (newTab) => {
     if (chrome.runtime.lastError) {

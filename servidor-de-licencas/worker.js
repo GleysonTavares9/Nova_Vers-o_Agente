@@ -135,15 +135,17 @@ async function whoIs(req, env) {
 }
 
 const DEFAULT_TOKEN_LIMITS = {
-  teste: 200000,
-  basico: 1000000,
-  iniciante: 1000000,
-  padrao: 3000000,
-  pago: 3000000,
-  pro: 6000000,
-  avancado: 15000000,
-  empresa: 30000000,
-  "*": 3000000
+  teste: 500000,
+  basico: 3000000,
+  iniciante: 3000000,
+  padrao: 5000000,
+  pago: 5000000,
+  pro: 10000000,
+  "pro-anual": 10000000,
+  intermediario: 15000000,
+  avancado: 20000000,
+  empresa: 35000000,
+  "*": 10000000
 };
 
 function getCycleInfo(who) {

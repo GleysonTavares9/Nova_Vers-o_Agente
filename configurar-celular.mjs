@@ -10,9 +10,26 @@ import { fileURLToPath } from "node:url";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ok = (t) => console.log("  [OK] " + t), bad = (t) => console.log("  [!!] " + t), title = (t) => console.log("\n== " + t + " ==");
-const CF = path.join(DIR, "motor", "bin", process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
+const cfCandidates = [
+  path.join(DIR, "motor", "bin", process.platform === "win32" ? "cloudflared.exe" : "cloudflared"),
+  path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "bin", "cloudflared.exe")
+];
+const CF = cfCandidates.find(p => fs.existsSync(p)) || cfCandidates[0];
 const NAME = "central-pc";
-const api = async (p, body) => { const r = await fetch("http://127.0.0.1:4173" + p, { method: body ? "POST" : "GET", headers: { "x-central": "1", "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
+let base = "http://127.0.0.1:4178";
+const api = async (p, body) => {
+  const tryPorts = [process.env.PORT, 4178, 4173].filter(Boolean);
+  let lastErr = null;
+  for (const pt of tryPorts) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${pt}` + p, { method: body ? "POST" : "GET", headers: { "x-central": "1", "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { base = `http://127.0.0.1:${pt}`; return j; }
+      lastErr = new Error(j.error || r.status);
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error("Não consegui conectar à Central.");
+};
 const cf = (args, opts = {}) => spawnSync(CF, args, { encoding: "utf8", timeout: 300000, ...opts });
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -36,8 +53,19 @@ ok("Conectado à Cloudflare.");
 
 title("3. Criando o túnel fixo");
 const list = cf(["tunnel", "list", "--output", "json"]);
-let exists = false; try { exists = JSON.parse(list.stdout || "[]").some(t => t.name === NAME && !t.deleted_at); } catch {}
-if (!exists) { const c = cf(["tunnel", "create", NAME]); if (c.status !== 0) { bad("Não consegui criar o túnel: " + (c.stderr || c.stdout).trim().split("\n").pop()); process.exit(1); } }
+let exists = false;
+try {
+  exists = JSON.parse(list.stdout || "[]").some(t => t.name === NAME && (!t.deleted_at || String(t.deleted_at).startsWith("0001")));
+} catch {}
+if (!exists) {
+  const c = cf(["tunnel", "create", NAME]);
+  const combined = String(c.stderr || "") + String(c.stdout || "");
+  if (c.status !== 0 && !combined.includes("already exists")) {
+    bad("Não consegui criar o túnel: " + combined.trim().split("\n").pop());
+    process.exit(1);
+  }
+  if (combined.includes("already exists")) exists = true;
+}
 ok("Túnel " + NAME + (exists ? " já existia." : " criado."));
 const route = cf(["tunnel", "route", "dns", "--overwrite-dns", NAME, host]);
 if (route.status !== 0) { bad("Não consegui apontar " + host + ": " + (route.stderr || route.stdout).trim().split("\n").pop()); console.log("  Confira se o domínio está na sua conta Cloudflare (DNS ativo)."); process.exit(1); }

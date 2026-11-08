@@ -5,7 +5,7 @@ Faça na ordem. Use o **modo de teste** do Stripe até o fim; depois repita a Pa
 ## Parte A — Servidor de licenças na Cloudflare (grátis)
 
 1. Crie uma conta em **dash.cloudflare.com** (e-mail e senha seus).
-2. Abra a pasta `C:\Users\GleysonMiranda\Downloads\central-de-agentes\central-de-agentes\servidor-de-licencas`. Clique na **barra de endereço** do Explorador de Arquivos, digite `cmd` e aperte **Enter**. Abre uma janela preta já nessa pasta.
+2. Abra a pasta `servidor-de-licencas` dentro da pasta onde você baixou a Central. Clique na **barra de endereço** do Explorador de Arquivos, digite `cmd` e aperte **Enter**. Abre uma janela preta já nessa pasta.
 3. Digite e aperte Enter: `npx wrangler login`. Se perguntar "Ok to proceed?", digite `y`. O navegador abre: clique em **Allow**. Volte para a janela preta.
 4. Digite: `npx wrangler kv namespace create LICENSES`. Vai aparecer uma linha com `id = "abc123..."`. **Copie só o código entre aspas.**
 5. Na mesma pasta, clique com o botão direito em `wrangler.toml` → **Abrir com → Bloco de Notas**.
