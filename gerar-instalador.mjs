@@ -68,3 +68,5 @@ if (st.state === "done") {
   }
   process.exitCode = 1;
 }
+// Sai na hora (a marca deixa timers ligados; sem isto a janela ficava parada e a publicação não começava).
+process.exit(process.exitCode || 0);

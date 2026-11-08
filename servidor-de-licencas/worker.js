@@ -643,7 +643,7 @@ async function load(){$("list").textContent="Verificando os computadores…";try
  document.querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{const m=L[+b.dataset.r];if(!confirm("Remover "+m.nome+" da equipe?"))return;await api("remover",{machine:m.machine});load()});
 }catch(e){if(e.message!=="sessao")$("list").innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
 $("f").onsubmit=async(e)=>{e.preventDefault();$("err").textContent="";try{await fetch("/suporte/portal/entrar",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({team:$("eq").value,senha:$("pw").value})}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||"erro")});$("pw").value="";load()}catch(er){$("err").textContent=er.message}};
-$("rf").onclick=load;load();setInterval(()=>{if(!$("app").hidden&&!document.hidden)load()},60000);
+$("rf").onclick=load;load();
 </script></body></html>`;
 }
 

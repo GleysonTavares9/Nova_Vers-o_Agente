@@ -294,7 +294,7 @@ class Program {
     return path.dirname(process.execPath);
   }
 
-  const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs"];
+  const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs"];
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
     const stage = path.join(os.tmpdir(), "cda_montagem"); const app = path.join(stage, "app");
@@ -304,6 +304,18 @@ class Program {
     for (const f of APP_FILES) if (fs.existsSync(path.join(dir, f))) {
       if (/\.(html|mjs)$/.test(f)) fs.writeFileSync(path.join(app, f), stripAdmin(fs.readFileSync(path.join(dir, f), "utf8")));
       else fs.copyFileSync(path.join(dir, f), path.join(app, f));
+    }
+    // Inclui sozinho todo módulo local que o programa importa (nenhum arquivo esquecido no instalador).
+    for (let added = true, guard = 0; added && guard < 10; guard++) {
+      added = false;
+      for (const f of fs.readdirSync(app).filter(x => x.endsWith(".mjs"))) {
+        const t = fs.readFileSync(path.join(app, f), "utf8");
+        for (const m of t.matchAll(/(?:from\s*|import\s*\(\s*)["']\.\/([\w.-]+\.mjs)["']/g)) {
+          const dep = m[1];
+          if (!fs.existsSync(path.join(app, dep)) && fs.existsSync(path.join(dir, dep))) { fs.writeFileSync(path.join(app, dep), stripAdmin(fs.readFileSync(path.join(dir, dep), "utf8"))); added = true; }
+          else if (!fs.existsSync(path.join(app, dep))) throw new Error(`O arquivo ${dep} (usado por ${f}) não existe na pasta do projeto. Instalador não gerado.`);
+        }
+      }
     }
     const extSrc = path.join(dir, "extensao-chrome");
     if (fs.existsSync(extSrc)) {

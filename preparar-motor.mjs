@@ -17,7 +17,7 @@ const ONLY_CHECK = process.argv.includes("--conferir");
 const WA_VERSION = "2026.10.9";        // mesma versão do motor (motor/package.json)
 const REQUIRED_FILES = ["bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs",
   "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd",
-  "ai.openclaw.browser_bootstrap.json", "suporte.mjs", "leitor-planilha.mjs", "marca.json", "gerar-instalador.mjs", "publicar-versao.mjs", "motor/package.json", "motor/package-lock.json"];
+  "ai.openclaw.browser_bootstrap.json", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "marca.json", "gerar-instalador.mjs", "publicar-versao.mjs", "motor/package.json", "motor/package-lock.json"];
 const REQUIRED_DIRS = ["extensao-chrome"];
 
 const ok = (m) => console.log("  [OK] " + m);
