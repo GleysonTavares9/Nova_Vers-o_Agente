@@ -779,7 +779,7 @@ const PC_PROVIDERS = [
   { name: "AIML API", desc: "Créditos · 300+ modelos com uma chave", free: false, url: "https://aimlapi.com/app/keys" },
   { name: "Ollama", desc: "Grátis · roda no seu PC, sem internet", free: true, url: "https://ollama.com/download" },
 ];
-const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
+const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "leitor-planilha.mjs", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
 // Minimal ZIP writer (stored, no compression): enough to hand the PC package over as one file.
 function makeZip(entries) {
   const crcT = makeZip.t || (makeZip.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));

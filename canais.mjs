@@ -1,5 +1,6 @@
 // Canais: WhatsApp e Telegram pessoais (pelo motor OpenClaw) e atendimento de empresa
 // pelas APIs oficiais da Meta (WhatsApp Cloud API e Instagram), com caixa de entrada.
+import { lerPlanilhaTexto } from "./leitor-planilha.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,13 +57,9 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
               }
             } else if (ent.name.endsWith(".mjs") && ent.name.startsWith("monitor-")) {
               let txt = fs.readFileSync(full, "utf8");
-              if (!txt.includes('/* CDA_NORM_BR_V2 */')) {
-                const newCode = '/* CDA_NORM_BR_V2 */\n\tconst _normBr = (v) => String(v || "").replace(/\\D/g, "").replace(/^55(\\d{2})9(\\d{8})$/, "55$1$2");\n\tconst isSamePhone = (value) => { if (!value) return false; const self = (typeof params.selfE164 === "string" && params.selfE164) || (policy?.account?.allowFrom || []).find(x => x && x !== "*"); if (!self) return Boolean(policy?.account?.selfChatMode !== false); const a = _normBr(value); const b = _normBr(self); return Boolean(a && b && (a === b || a.endsWith(b) || b.endsWith(a) || policy?.account?.allowFrom?.includes("*"))); };';
-                if (txt.includes('const isSamePhone = (value) => typeof value === "string" && typeof params.selfE164 === "string" && value === params.selfE164;')) {
-                  txt = txt.replace(/const isSamePhone = \(value\) => typeof value === "string" && typeof params\.selfE164 === "string" && value === params\.selfE164;/g, newCode);
-                } else if (txt.includes('const _normBr = (v) =>')) {
-                  txt = txt.replace(/const _normBr = \(v\) =>[\s\S]*?return Boolean\(a && b && \(a === b \|\| a\.endsWith\(b\) \|\| b\.endsWith\(a\)\)\); \};/g, newCode);
-                }
+              if (txt.includes('value === params.selfE164') && !txt.includes('_normBr')) {
+                txt = txt.replace(/const isSamePhone = \(value\) => typeof value === "string" && typeof params\.selfE164 === "string" && value === params\.selfE164;/g,
+                  'const _normBr = (v) => String(v || "").replace(/\\D/g, "").replace(/^55(\\d{2})9(\\d{8})$/, "55$1$2");\n\tconst isSamePhone = (value) => { if (typeof value !== "string" || typeof params.selfE164 !== "string") return false; if (value === params.selfE164) return true; const a = _normBr(value); const b = _normBr(params.selfE164); return Boolean(a && b && (a === b || a.endsWith(b) || b.endsWith(a))); };');
                 fs.writeFileSync(full, txt, "utf8");
               }
             } else if (ent.name.endsWith(".mjs") && ent.name.startsWith("targets-runtime-")) {
@@ -577,75 +574,10 @@ Pedido do dono:
           const targetPath = target.fullPath;
           downloadsContext += `\nDados extraídos da planilha "${target.name}":\n`;
           try {
-            const pyCode = `import sys, os, tempfile, shutil
-if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-if hasattr(sys.stderr, 'reconfigure'): sys.stderr.reconfigure(encoding='utf-8', errors='replace')
-
-src = r'''${targetPath}'''
-tmp_fd, tmp_path = tempfile.mkstemp(suffix=os.path.splitext(src)[1] or '.xlsx')
-os.close(tmp_fd)
-
-try:
-    try:
-        shutil.copyfile(src, tmp_path)
-        read_path = tmp_path
-    except Exception:
-        read_path = src
-
-    import pandas as pd
-    excel = None
-    for eng in ['openpyxl', 'calamine', None]:
-        try:
-            excel = pd.ExcelFile(read_path, engine=eng)
-            break
-        except Exception:
-            continue
-
-    if excel:
-        sheets = list(excel.sheet_names)
-        req = """${requestedSheet}""".strip().lower()
-        if req:
-            matched = [s for s in sheets if req in s.lower()]
-            if matched:
-                sheets = matched + [s for s in sheets if s not in matched]
-
-        for s in sheets[:4]:
-            try:
-                df = pd.read_excel(excel, sheet_name=s)
-                clean_df = df.dropna(how='all').dropna(axis=1, how='all')
-                print(f'=== Aba: {s} ===')
-                print(clean_df.head(40).to_string())
-            except Exception as se:
-                print(f'=== Aba: {s} (erro: {se}) ===')
-    else:
-        for enc in ['utf-8-sig', 'latin-1', 'cp1252']:
-            try:
-                df = pd.read_csv(read_path, sep=None, engine='python', encoding=enc, on_bad_lines='skip')
-                print(df.dropna(how='all').head(40).to_string())
-                break
-            except Exception:
-                continue
-finally:
-    try:
-        if os.path.exists(tmp_path): os.remove(tmp_path)
-    except Exception:
-        pass
-`;
-            const res = await new Promise((resolve) => {
-              const child = spawn("python", ["-c", pyCode], {
-                timeout: 25000,
-                windowsHide: true,
-                env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }
-              });
-              let out = "";
-              child.stdout.on("data", d => out += d);
-              child.stderr.on("data", d => out += d);
-              child.on("close", () => resolve(out.slice(0, 6000)));
-              child.on("error", () => resolve(""));
-            });
+            const res = lerPlanilhaTexto(targetPath, requestedSheet);   // Node puro: funciona sem Python no PC do cliente
             if (res) downloadsContext += res + "\n";
           } catch (pe) {
-            downloadsContext += `(Erro ao analisar com python: ${pe.message})\n`;
+            downloadsContext += `(Erro ao analisar a planilha: ${pe.message})\n`;
           }
         }
       }
