@@ -557,6 +557,7 @@ Name: "ollama"; Description: "Configurar IA Local Offline (Ollama + Llama 3.2 le
 [Registry]
 Root: HKCU; Subkey: "Software\\Google\\Chrome\\NativeMessagingHosts\\ai.openclaw.browser_bootstrap"; ValueType: string; ValueData: "{app}\\ai.openclaw.browser_bootstrap.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\\Google\\Chrome\\Extensions\\adkfapjngbpkfmmijfmjghgfcjkmjnpa"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers"; ValueType: string; ValueName: "{app}\\runtime\\node.exe"; ValueData: "~ HIGHDPIAWARE"; Flags: uninsdeletevalue
 [Files]
 Source: "${app}\\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "${runtimeDir}\\*"; DestDir: "{app}\\runtime"; Excludes: "*.pdb,CHANGELOG.md,README.md,install_tools.bat"; Flags: recursesubdirs ignoreversion
