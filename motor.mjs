@@ -55,7 +55,10 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   // Runs the motor's own CLI; retries while OpenClaw's state database is busy with its own maintenance (common right after start).
   // Um comando do OpenClaw por vez: vários ao mesmo tempo disputam o banco de dados dele e todos falham.
   let ocQueue = Promise.resolve();
+  let extrasReady = false;
   function oc(args, opts = {}) {
+    // Instalação nova: recria as partes do plugin do WhatsApp ANTES do primeiro comando do motor (senão a configuração inicial falha).
+    if (!extrasReady) { extrasReady = true; try { restoreWhatsAppExtras(); } catch {} }
     const run = ocQueue.then(() => ocRetry(args, opts));
     ocQueue = run.catch(() => {});
     return run;
@@ -398,12 +401,11 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
         } catch {}
       }
       cfg.agents ||= {};
-      cfg.agents.defaults ||= {};
-      if (cfg.agents.defaults.responsePrefix !== "") {
-        cfg.agents.defaults.responsePrefix = "";
-        changed = true;
-      }
       cfg.agents.entries ||= {};
+      // Opção que esta versão do motor não aceita dentro de "agents" (com ela o motor se recusa a ligar).
+      for (const a of [cfg.agents.defaults, ...Object.values(cfg.agents.entries)]) {
+        if (a && typeof a === "object" && "responsePrefix" in a) { delete a.responsePrefix; changed = true; }
+      }
       if (cfg.agents.entries.main) {
         if (cfg.agents.entries.main.name !== "Central de Agentes") {
           cfg.agents.entries.main.name = "Central de Agentes";
@@ -411,10 +413,6 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
         }
         if (!cfg.agents.entries.main.identity || cfg.agents.entries.main.identity.name !== "Central de Agentes") {
           cfg.agents.entries.main.identity = { name: "Central de Agentes" };
-          changed = true;
-        }
-        if (cfg.agents.entries.main.responsePrefix !== "") {
-          cfg.agents.entries.main.responsePrefix = "";
           changed = true;
         }
       }
@@ -446,24 +444,35 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
       const dist = path.join(MOTOR, "node_modules", "openclaw", "dist");
       for (const f of fs.readdirSync(dist).filter(n => /^plugin-generation-artifact-.*\.mjs$/.test(n))) {
         const file = path.join(dist, f); let t = fs.readFileSync(file, "utf8");
-        if (t.includes("CDA_LINK_FALLBACK3")) continue;
+        if (t.includes("CDA_LINK_FALLBACK7")) continue;
         const start = t.indexOf("function linkPluginGenerationDependency(link, target) {");
         const end = t.indexOf("function createPluginSourceLinkCapture()", start);
         if (start < 0 || end < 0) continue;
         const fn = `function linkPluginGenerationDependency(link, target) {
-	/* CDA_LINK_FALLBACK3 */
+	/* CDA_LINK_FALLBACK7: atalho de pasta e, se o Windows bloquear, cópia */
+	const pause = (ms) => { const until = Date.now() + ms; while (Date.now() < until) {} };
+	const transient = (e) => /UNKNOWN|EBUSY|EPERM|EACCES|ENOTEMPTY/i.test(String(e && (e.code || e.message)));
 	let entry; try { entry = fs.lstatSync(link, { throwIfNoEntry: false }); } catch { entry = void 0; }
 	if (entry && !entry.isSymbolicLink()) return false;
-	try { if (entry && path.resolve(path.dirname(link), fs.readlinkSync(link)) === target && fs.statSync(link, { throwIfNoEntry: false })) return false; } catch {}
+	const resolves = () => { try { return !!fs.statSync(link, { throwIfNoEntry: false })?.isDirectory(); } catch { return false; } };
+	try { if (entry && resolves() && path.resolve(path.dirname(link), fs.readlinkSync(link)).toLowerCase() === path.resolve(target).toLowerCase()) return false; } catch {}
 	fs.mkdirSync(path.dirname(link), { recursive: true, mode: 448 });
-	const copyInstead = () => { try { fs.rmSync(link, { recursive: true, force: true }); } catch {} fs.cpSync(target, link, { recursive: true, dereference: true }); return true; };
 	if (process.platform === "win32") {
+		// 1º atalho de pasta (rápido); se o Windows bloquear o atalho (proteção herdada), copia.
+		let last;
 		try {
 			try { if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(link); } catch {}
-			fs.symlinkSync(target, link, "junction");
-			if (fs.lstatSync(link).isSymbolicLink() && fs.realpathSync(link) === fs.realpathSync(target)) return true;
-		} catch {}
-		return copyInstead();
+			fs.symlinkSync(path.resolve(target), link, "junction");
+			if (resolves()) return true;
+		} catch (e) { last = e; }
+		for (let i = 0; i < 4; i++) {
+			try {
+				try { const st = fs.lstatSync(link, { throwIfNoEntry: false }); if (st?.isSymbolicLink()) fs.unlinkSync(link); else if (st) fs.rmSync(link, { recursive: true, force: true }); } catch {}
+				fs.cpSync(target, link, { recursive: true, dereference: true });
+				return true;
+			} catch (e) { last = e; if (!transient(e)) break; pause(700); }
+		}
+		throw last || new Error("não consegui preparar " + link);
 	}
 	const staged = \`\${link}.\${randomUUID()}.tmp\`;
 	try {
@@ -477,6 +486,8 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
 	return true;
 }
 `;
+        // Mostra a causa real se ainda falhar (para o registro do motor).
+        t = t.replace("check filesystem permissions and retry.`, { cause });", "check filesystem permissions and retry. [causa: ${cause?.code || \"\"} ${cause?.message || cause}]`, { cause });");
         t = t.slice(0, start) + fn + t.slice(end);
         fs.writeFileSync(file, t);
         push("Correção do WhatsApp aplicada no motor.");
@@ -494,11 +505,9 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
         const waMods = path.join(projects, pj, "node_modules", "@openclaw", "whatsapp", "node_modules");
         if (!fs.existsSync(path.dirname(waMods))) continue;
         fs.mkdirSync(waMods, { recursive: true });
-        const ocLink = path.join(waMods, "openclaw"), ocTarget = path.join(MOTOR, "node_modules", "openclaw");
-        if (!fs.existsSync(ocLink) && fs.existsSync(ocTarget)) {
-          try { fs.rmSync(ocLink, { force: true }); } catch {}
-          try { fs.symlinkSync(ocTarget, ocLink, "junction"); push("Atalho do WhatsApp recriado."); } catch (e) { push("Atalho do WhatsApp: " + e.message); }
-        }
+        // Sem atalho de pasta para o motor (o Windows novo bloqueia; o motor resolve "openclaw" sozinho). Remove atalho antigo/quebrado.
+        const ocLink = path.join(waMods, "openclaw");
+        try { if (fs.lstatSync(ocLink, { throwIfNoEntry: false })?.isSymbolicLink()) { fs.unlinkSync(ocLink); push("Atalho antigo do WhatsApp removido."); } } catch {}
         const pack = path.join(MOTOR, "wa-audio.pack.gz"), dest = path.join(waMods, "audio-decode");
         if (fs.existsSync(pack) && !fs.existsSync(path.join(dest, "package.json"))) {
           const files = JSON.parse(zlib.gunzipSync(fs.readFileSync(pack)).toString("utf8"));

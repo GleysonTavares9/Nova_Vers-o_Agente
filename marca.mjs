@@ -579,8 +579,10 @@ Name: "{autodesktop}\\{#Nome}"; Filename: "{app}\\{#Nome}.exe"; WorkingDir: "{ap
 Name: "{userstartup}\\{#Nome}"; Filename: "{app}\\{#Nome}.exe"; Parameters: "/fundo"; WorkingDir: "{app}"; Tasks: autostart
 [Run]
 Filename: "{app}\\preparar-ollama.cmd"; Tasks: ollama; StatusMsg: "Configurando o motor de IA local offline (Ollama + Llama 3.2 leve)..."; Flags: runhidden
-Filename: "{app}\\{#Nome}.exe"; WorkingDir: "{app}"; Description: "Abrir o {#Nome} agora"; Flags: postinstall nowait skipifsilent
-Filename: "{app}\\{#Nome}.exe"; WorkingDir: "{app}"; Flags: nowait; Check: WizardSilent
+; Abre pela area de trabalho do Windows (explorer), e nao como filho do instalador: o instalador liga uma protecao
+; contra atalhos de pasta que seria herdada pela Central e quebraria o plugin do WhatsApp.
+Filename: "{win}\\explorer.exe"; Parameters: """{app}\\{#Nome}.exe"""; Description: "Abrir o {#Nome} agora"; Flags: postinstall nowait skipifsilent
+Filename: "{win}\\explorer.exe"; Parameters: """{app}\\{#Nome}.exe"""; Flags: nowait; Check: WizardSilent
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ""${kill("{app}").replace(/\{ /g, "{{ ").replace(/"/g, '""')}"""; Flags: runhidden; RunOnceId: "Parar"
 [UninstallDelete]
