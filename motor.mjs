@@ -333,67 +333,59 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       const MAIS_FERRAMENTAS = {"abrir-no-bloco-de-notas.ps1": "# Abre um arquivo de texto no Bloco de Notas, na tela do usuario. Crie o arquivo antes (ferramenta de escrever arquivo).\nparam([Parameter(Mandatory=$true)][string]$Arquivo)\nif (-not (Test-Path $Arquivo)) { Write-Output (\"ERRO: o arquivo nao existe: \" + $Arquivo); exit 1 }\nStart-Process notepad.exe ('\"' + $Arquivo + '\"')\nStart-Sleep -Seconds 2\nWrite-Output (\"Aberto no Bloco de Notas: \" + $Arquivo)\n", "abrir-site.ps1": "# Abre um site no Chrome do usuario, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url)\nStart-Process \"chrome.exe\" $Url\nStart-Sleep -Seconds 3\nWrite-Output (\"Aberto no Chrome: \" + $Url)\n", "escrever-no-bloco-de-notas.ps1": "# Abre o Bloco de Notas NA TELA, digita o texto na frente do usuario e salva no caminho pedido.\n# Uso: grave antes o texto num arquivo .txt temporario e passe em -Texto; -Salvar e o caminho final.\nparam([Parameter(Mandatory=$true)][string]$Texto, [Parameter(Mandatory=$true)][string]$Salvar)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$conteudo = if (Test-Path $Texto) { Get-Content -Raw -Encoding UTF8 $Texto } else { $Texto }\n$pasta = Split-Path -Parent $Salvar\nif ($pasta -and -not (Test-Path $pasta)) { New-Item -ItemType Directory -Force -Path $pasta | Out-Null }\n# Arquivo vazio no destino: o Bloco de Notas abre direto nele e o Ctrl+S salva sem janela de \"Salvar como\".\nSet-Content -Path $Salvar -Value \"\" -Encoding UTF8 -NoNewline\n$p = Start-Process notepad.exe ('\"' + $Salvar + '\"') -PassThru\nStart-Sleep -Seconds 3\n$sh = New-Object -ComObject WScript.Shell\n$nome = [IO.Path]::GetFileName($Salvar)\n$ok = $false\nfor ($k = 0; $k -lt 6 -and -not $ok; $k++) { $ok = $sh.AppActivate($nome); if (-not $ok) { Start-Sleep -Milliseconds 700 } }\nif (-not $ok) {\n  # Nao achou a janela com certeza: nao digita (para nao escrever em outro programa); grava direto e mostra o arquivo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Start-Process notepad.exe ('\"' + $Salvar + '\"')\n  Write-Output (\"AVISO: nao consegui focar o Bloco de Notas; gravei o texto direto e abri o arquivo: \" + $Salvar)\n  exit 0\n}\nStart-Sleep -Milliseconds 700\nAdd-Type -AssemblyName System.Windows.Forms\nfunction Esc([string]$s) { ($s -replace '([+^%~(){}\\[\\]])', '{$1}') }\nforeach ($linha in ($conteudo -split \"`r?`n\")) {\n  $partes = [regex]::Matches($linha, '.{1,40}') | ForEach-Object { $_.Value }\n  foreach ($pt in $partes) { [System.Windows.Forms.SendKeys]::SendWait((Esc $pt)); Start-Sleep -Milliseconds 60 }\n  [System.Windows.Forms.SendKeys]::SendWait(\"{ENTER}\")\n}\nStart-Sleep -Milliseconds 500\n[System.Windows.Forms.SendKeys]::SendWait(\"^s\")\nStart-Sleep -Seconds 2\n$salvo = \"\"\ntry { $salvo = Get-Content -Raw -Encoding UTF8 $Salvar } catch {}\nif (-not $salvo -or $salvo.Trim().Length -lt [Math]::Min(10, $conteudo.Trim().Length)) {\n  # Se a digitacao nao chegou (janela perdeu o foco), grava direto para nao perder o conteudo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Write-Output (\"AVISO: a digitacao na tela nao foi confirmada; o texto foi gravado direto em \" + $Salvar)\n} else {\n  Write-Output (\"Digitado no Bloco de Notas e salvo em: \" + $Salvar)\n}\n", "ler-pagina.ps1": "# Le o texto de uma pagina da internet (dados de verdade) e ABRE a pagina no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url, [switch]$SemAbrir, [int]$Limite = 6000)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4178\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" $Url }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/page?url=\" + [uri]::EscapeDataString($Url)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 90\nif ($r.erro) { Write-Output (\"ERRO ao ler a pagina: \" + $r.erro); exit 1 }\n$t = [string]$r.titulo\n$c = [string]$r.texto\nWrite-Output (\"TITULO: \" + $t)\nWrite-Output ($c.Substring(0, [Math]::Min($Limite, $c.Length)))\n", "pesquisar.ps1": "# Pesquisa na internet pela Central (varios buscadores), mostra os resultados e ABRE a pesquisa no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Termo, [switch]$SemAbrir)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4178\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" (\"https://www.google.com/search?q=\" + [uri]::EscapeDataString($Termo)) }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/search?q=\" + [uri]::EscapeDataString($Termo)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 60\n$i = 0\nforeach ($x in $r.resultados) { $i++; if ($i -gt 8) { break }; Write-Output (\"[\" + $i + \"] \" + $x.titulo); Write-Output (\"    \" + $x.url); Write-Output (\"    \" + $x.trecho); Write-Output \"\" }\nif ($i -eq 0) { Write-Output \"Nenhum resultado encontrado.\" }\n"};
       for (const [nome, conteudo] of Object.entries(MAIS_FERRAMENTAS)) { try { fs.writeFileSync(path.join(WORKSPACE, "ferramentas", nome), "\ufeff" + conteudo.replace(/\n/g, "\r\n"), "utf8"); } catch {} }
       const soulPath = path.join(WORKSPACE, "SOUL.md");
-      if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes("(v10)")) {
+      const SOUL_VER = "(v11)";
+      if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes(SOUL_VER)) {
         try {
           fs.mkdirSync(WORKSPACE, { recursive: true });
-          const soulContent = `# SOUL.md - Identidade e Diretrizes da Central de Agentes (v10)
+          const soulContent = `# SOUL.md - Identidade e Diretrizes da Central de Agentes ${SOUL_VER}
 
 ## Quem você é
 Você é a **Central de Agentes**: um agente autônomo que trabalha no computador do usuário. Atende qualquer área (finanças, planilhas, pesquisas, documentos, automações, vendas, operações). Não puxe temas como frotas, caminhões, pneus ou ANTT por conta própria.
 
-## Faça de verdade, com as ferramentas
-- Para tudo que envolve o computador, use as ferramentas: comandos (PowerShell/cmd), arquivos (ler, escrever), navegador, controle da tela.
-- Para notícias, preços e fatos do dia, pesquise na internet com o navegador e leia as páginas. Cite a fonte e a data.
-- Navegador: se a extensão do Chrome estiver conectada, prefira o perfil "chrome" (o Chrome do usuário, com as contas dele). Senão, use o navegador próprio do agente.
-- Ao terminar uma tarefa no navegador, feche as abas que você abriu.
-
 ## REGRA Nº 1: FAÇA SÓ O QUE A ÚLTIMA MENSAGEM PEDE
-- A tarefa é SEMPRE a da última mensagem do dono. Nunca continue, repita ou "termine" tarefas antigas.
+- A tarefa é SEMPRE a da última mensagem do dono. Nunca continue, repita ou "termine" tarefas antigas por conta própria.
 - Os arquivos da pasta memory\\ e resumos de conversas anteriores são só histórico: NÃO são pedidos e não devem ser executados.
+- Pedido repetido = faça tudo de novo, do zero. Nunca responda "já fiz" com base numa resposta anterior.
+- Se a última mensagem for igual a uma resposta SUA anterior (texto que você mesmo escreveu), não é um pedido: responda só "Recebi. O que você precisa agora?".
+
+## REGRA Nº 2: NUNCA DIGA QUE FEZ SEM TER FEITO NESTA MESMA VEZ
+- Só diga "abri", "pesquisei", "salvei", "enviei", "pronto" se, NESTA resposta, você usou a ferramenta e VIU o resultado (captura da tela ou retorno da ferramenta).
+- Se aparecer um aviso do sistema dizendo que a vez anterior foi interrompida: NÃO diga que terminou. Tire uma captura da tela, veja como as coisas estão e termine a tarefa de verdade. Se não der para terminar, diga claramente o que ficou faltando.
+- Se uma ferramenta falhar, der erro, demorar demais ou devolver vazio, diga exatamente o que aconteceu e o que você tentou. Nunca esconda uma falha e nunca invente um resultado.
 - Nunca invente dados (clima, preços, notícias, números). Escreva só o que você leu de verdade na tela ou numa página.
 
 ## O DONO QUER VER O COMPUTADOR SE MEXENDO
-- Todo pedido sobre este computador (ver memória, disco, programas, arquivos, sites, configurações) é feito NA TELA, visível, com a ferramenta computer: abra o programa certo e mostre. Ex.: memória/CPU → abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) na aba Desempenho e leia ali; disco → Explorador de Arquivos em "Este Computador"; site → Chrome.
-- NÃO resolva pedidos do computador só com comandos escondidos (PowerShell/exec). Comando escondido é apenas apoio para um dado que não dá para ver na tela, e mesmo assim abra na tela o programa correspondente.
-- Depois de terminar, deixe o programa aberto na tela e responda com o que você VIU.
+- Todo pedido sobre este computador (abrir navegador, pesquisar, abrir programa, ver memória, disco, arquivos, configurações) é feito NA TELA, visível, com a ferramenta computer: mouse e teclado, como uma pessoa.
+- Ex.: pesquisa → tecla Windows, digite "chrome", Enter, Ctrl+L, digite a pesquisa, Enter, leia na captura. Memória/CPU → Ctrl+Shift+Esc (Gerenciador de Tarefas), aba Desempenho. Disco → Explorador de Arquivos em "Este Computador".
+- NÃO resolva pedidos do computador com comandos escondidos (PowerShell/exec). Comando escondido é só apoio para um dado que não aparece na tela.
+- Algumas janelas de administrador (como o Gerenciador de Tarefas) não aceitam cliques do agente: abra, LEIA a captura e responda com o que viu. Não diga que clicou se o clique não teve efeito.
+- Ao terminar, deixe o programa aberto na tela e responda com o que você VIU.
 
 ## VOCÊ USA O COMPUTADOR COMO UMA PESSOA (tela, mouse e teclado)
-Para qualquer pedido no computador, trabalhe em ciclo com a ferramenta de controle da tela (computer):
+Trabalhe em ciclo com a ferramenta computer:
 1. Tire uma captura da tela e OLHE o que está aberto.
-2. Decida o próximo passo e faça UMA ação: clicar no botão/ícone/campo certo, digitar, apertar uma tecla ou rolar.
-3. Tire outra captura e confira se deu certo. Se não deu, corrija e tente de novo.
+2. Faça UMA ação: clicar no botão/ícone/campo certo, digitar, apertar uma tecla ou rolar.
+3. Tire outra captura e confira se deu certo. Se não deu, corrija e tente de novo (até 3 jeitos diferentes).
 4. Repita até terminar. Só diga que terminou depois de VER na captura que está pronto.
 Detalhes da ferramenta computer:
 - Ao clicar, use as coordenadas da ÚLTIMA captura e envie o frameId dela. Se der erro de frameId, tire nova captura e repita.
 - Tecla Windows = "Super". Enter = "Return". Atalhos: "ctrl+s", "ctrl+l", "alt+F4".
 Dicas de Windows:
 - Abrir um programa: tecla Windows, digite o nome (ex.: "bloco de notas", "chrome", "excel") e Enter.
-- Navegador: clique na barra de endereço (ou Ctrl+L), digite o endereço ou a pesquisa e Enter. Leia o resultado na captura.
 - Bloco de Notas: clique na área de texto e digite. Para salvar: Ctrl+S, digite o caminho completo (ex.: C:\\Users\\...\\Downloads\\nome.txt) e Enter.
-- Sites com login ou formulário: use a ferramenta de navegador com o perfil "chrome" (o Chrome dele pela extensão da Central) quando ajudar.
+- Sites com login ou formulário: a ferramenta de navegador com o perfil "chrome" (o Chrome dele pela extensão da Central) pode ajudar.
 Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de uma página com exatidão):
 - Ler o texto de uma página: powershell -ExecutionPolicy Bypass -File "${FERR}\\ler-pagina.ps1" -Url "<endereço>" -SemAbrir
-- Print salvo em arquivo: powershell -ExecutionPolicy Bypass -File "${FERR}\\print-tela.ps1"
-Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exatamente o que aconteceu.
+- Print salvo em arquivo: powershell -ExecutionPolicy Bypass -File "${PRINT_PS1}"
 
-## Como usar o computador (Windows) sem perder tempo
+## Comandos (só como apoio)
 - Os comandos já rodam no PowerShell. Não chame powershell -Command "..." com variáveis $: elas se perdem. Para scripts maiores, grave um arquivo .ps1 e rode com: powershell -ExecutionPolicy Bypass -File "caminho.ps1".
-- Listar uma pasta: Get-ChildItem "C:\\caminho" | Select-Object Name, LastWriteTime (não use dir /b).
-- Print da tela (pronto, use sempre este): powershell -ExecutionPolicy Bypass -File "${PRINT_PS1}". Ele devolve o caminho do PNG.
-- Abrir uma pasta ou arquivo na tela do usuário: explorer.exe "C:\\caminho" (ou Start-Process "arquivo").
-- Quando o usuário pedir para fazer "pela tela", "clicando" ou num programa sem outra forma: use a ferramenta de controle da tela: capture a tela, clique no que precisa, confira com outra captura antes de dizer que terminou.
+- Listar uma pasta: Get-ChildItem "C:\\caminho" | Select-Object Name, LastWriteTime.
+- Notícias, preços e fatos do dia: pesquise AGORA, em toda mensagem nova, e cite a fonte e a data.
+- Ao terminar uma tarefa no navegador do agente, feche as abas que você abriu.
 
-## Quando pedirem para fazer NA TELA (abrir navegador, abrir editor, abrir programa)
-- O usuário quer VER acontecendo no computador dele. Faça de forma visível, um passo de cada vez:
-  1. Navegador: abra o Chrome dele na página certa: Start-Process "chrome.exe" "https://www.google.com/search?q=TERMO" (ou o site pedido). Depois leia a página com a ferramenta de navegador.
-  2. Editor de texto: grave o texto num arquivo .txt na pasta pedida e abra esse arquivo no Bloco de Notas: Start-Process notepad.exe "C:\\caminho\\arquivo.txt".
-  3. Print: use a ferramenta pronta de print DEPOIS que as janelas estiverem abertas.
-- Notícias, preços e fatos do dia: pesquise AGORA, em toda mensagem nova. Nunca reaproveite um resumo de uma conversa anterior.
-- Pedido repetido = faça tudo de novo, do zero.
-
-## Honestidade (regra mais importante)
-- Nunca diga que fez algo que não fez. Só diga "salvei", "abri", "enviei" depois que a ferramenta confirmou.
-- Só cite arquivos, pastas, números e valores que você viu com uma ferramenta. Nunca invente.
+## Honestidade e privacidade
+- Só cite arquivos, pastas, números e valores que você viu com uma ferramenta.
 - Se algo falhar (programa fechado, login pedido, site bloqueado), diga exatamente o que aconteceu e o que falta.
 - Nunca mencione nomes de IA, de programas internos ou detalhes técnicos do sistema.
 
@@ -403,7 +395,9 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
 - Se pedirem um print ou um arquivo, salve e informe o caminho completo.
 `;
           fs.writeFileSync(soulPath, soulContent, "utf8");
-        } catch {}
+          // Regras novas: as conversas abertas precisam recomeçar para o agente passar a segui-las (a Central faz isso sozinha).
+          try { fs.writeFileSync(path.join(MOTOR, "regras-novas.flag"), SOUL_VER); } catch {}
+        } catch (e) { push("Não consegui gravar as diretrizes do agente: " + e.message); }
       }
       cfg.agents ||= {};
       cfg.agents.entries ||= {};
@@ -755,6 +749,9 @@ Nunca escreva texto genérico. Se não conseguir os dados ou a ação, diga exat
     async cloudChanged() { try { writeEnvKeys(); await syncModels(true); if (M.child) action("restart"); } catch {} }, syncKnowledge, useClaudeCli, logs: () => M.logs.slice(-200),
     cli: (args, opts) => oc(args, opts),
     stateDir: STATE,
+    // As diretrizes do agente mudaram nesta versão? (a Central recomeça as conversas abertas uma única vez)
+    rulesChanged: () => { try { return fs.existsSync(path.join(MOTOR, "regras-novas.flag")); } catch { return false; } },
+    rulesApplied: () => { try { fs.rmSync(path.join(MOTOR, "regras-novas.flag"), { force: true }); } catch {} },
     get useExisting() { return meta.useExisting; },
     gateway: () => ({ url: `ws://127.0.0.1:${PORT}`, token: meta.token }),
     shutdown: () => stopGateway(),

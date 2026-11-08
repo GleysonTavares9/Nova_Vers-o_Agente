@@ -27,7 +27,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.15";
+const VERSION = "4.1.16";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -615,6 +615,26 @@ function agentDbBroken() {
   console.log(stage === 1 ? "  Reparando os dados do agente…" : "  Os dados do agente não tinham conserto: começando uma base nova (a anterior foi guardada).");
   motor.repairDb(stage === 1 ? "doctor" : "reset").catch(e => console.log("  Reparo:", e.message));
 }
+// Depois de uma atualização das diretrizes do agente, as conversas abertas (WhatsApp, Telegram, painel) recomeçam
+// uma única vez; sem isso o agente continuaria seguindo as regras antigas guardadas na conversa.
+// Conversa com tarefa em andamento não é interrompida: espera ela terminar e tenta de novo.
+let RULES_TRY = 0; const RULES_DONE = new Set();
+async function applyNewRules() {
+  if (!motor.rulesChanged?.() || OC.state !== "connected") return;
+  try {
+    const r = await ocReq("sessions.list", { limit: 200 }, 20000);
+    const list = (Array.isArray(r) ? r : (r?.sessions || [])).filter(x => x && x.key);
+    let pending = 0, failed = 0;
+    for (const x of list) {
+      if (RULES_DONE.has(x.key)) continue;
+      if (x.hasActiveRun === true || x.status === "running") { pending++; continue; }
+      try { await ocReq("chat.send", { sessionKey: x.key, message: "/new", idempotencyKey: "regras-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) }, 30000); RULES_DONE.add(x.key); }
+      catch (e) { failed++; console.log("  Diretrizes novas: não consegui recomeçar a conversa " + x.key + ": " + e.message); }
+    }
+    if (!pending && !failed) { motor.rulesApplied?.(); console.log("  Diretrizes novas do agente aplicadas (" + list.length + " conversa(s) recomeçada(s))."); return; }
+  } catch (e) { console.log("  Diretrizes novas: " + e.message); }
+  if (++RULES_TRY < 30) setTimeout(applyNewRules, 60000);
+}
 async function ocConnect() {
   clearTimeout(OC.retry);
   // Uma conexão por vez: uma tentativa nova encerra a anterior sem deixar ela agendar outra (evita tentativas cruzadas).
@@ -672,7 +692,14 @@ async function ocConnect() {
       writeExtensionPairing();
       // Acompanha as conversas que chegam pelo WhatsApp/Telegram e pelo WhatsApp Business (para o aviso verde na tela
       // aparecer também quando o pedido vem do celular).
-      for (const key of ["agent:main:main", "agent:main:dashboard:whatsapp-dono"]) ocReq("sessions.messages.subscribe", { key }, 20000).catch(() => {});
+      // Logo depois de ligar o motor ainda pode estar se preparando ("UNAVAILABLE"): tenta de novo até conseguir.
+      const subscribe = (key, n = 0) => ocReq("sessions.messages.subscribe", { key }, 20000).catch((e) => {
+        if (OC.ws !== ws) return;
+        if (n < 40) setTimeout(() => subscribe(key, n + 1), 5000); else console.log("  Não consegui acompanhar a conversa " + key + ": " + e.message);
+      });
+      for (const key of ["agent:main:main", "agent:main:dashboard:whatsapp-dono"]) subscribe(key);
+      // Diretrizes novas do agente (atualização): recomeça as conversas abertas para valerem já no próximo pedido.
+      setTimeout(applyNewRules, 4000);
       // Confere se o agente consegue abrir as conversas (base de dados íntegra); se não, o reparo começa sozinho.
       setTimeout(() => ocReq("chat.history", { sessionKey: "agent:main:dashboard:verificacao", limit: 1 }, 30000).catch(() => {}), 3000);
     } catch (e) {
