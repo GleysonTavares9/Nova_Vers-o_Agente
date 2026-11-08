@@ -1,7 +1,7 @@
 {
   "name": "ai.openclaw.browser_bootstrap",
-  "description": "Central de Agentes - Native Messaging Host",
-  "path": "native-host.cmd",
+  "description": "Central de Agentes - Navegador",
+  "path": "C:\\Users\\GleysonMiranda\\Downloads\\CentralAgentes-main\\native-host.cmd",
   "type": "stdio",
   "allowed_origins": [
     "chrome-extension://adkfapjngbpkfmmijfmjghgfcjkmjnpa/",

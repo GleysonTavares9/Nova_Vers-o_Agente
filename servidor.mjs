@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createMotor } from "./motor.mjs";
 import { createChannels } from "./canais.mjs";
 import { createRemote } from "./remoto.mjs";
+import { createSupport } from "./suporte.mjs";
 import { createBrowserLive } from "./navegador.mjs";
 import { createBrand } from "./marca.mjs";
 import { buildXlsx } from "./xlsx.mjs";
@@ -26,7 +27,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.12";
+const VERSION = "4.1.13";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -504,8 +505,18 @@ if (!brand.isOwner() && !CFG.remote?.fixed?.host && brand.clientFixed?.()) {
   saveConfig();
 }
 const remote = createRemote({ brand: () => ({ name: brand.appName(), logo: !!brand.logoFile() }), dir: DATA, port: PORT, cfg: CFG, saveConfig, ensureCloudflared: () => channels.ensureCloudflared(), onChange: (st) => ocBroadcast({ type: "remote", ...st }), log: (l) => console.log("  " + l) });
+// Suporte remoto (acesso autônomo para TI + agente híbrido). Veja suporte.mjs.
+const support = createSupport({ dir: DIR, dataDir: DATA, cfg: CFG, saveConfig, server: () => brand.licenseServer(), appName: () => brand.appName() || "Central de Agentes", version: VERSION, remote,
+  log: (m) => console.log("  " + m),
+  overlay: (on) => { if (on) { DESK.active.set("suporte", Date.now()); deskOverlay(true); } else { DESK.active.delete("suporte"); deskCheck(); } },
+  agent: {
+    send: (sessionKey, message) => ocReq("chat.send", { sessionKey, message, idempotencyKey: "sup-" + crypto.randomUUID() }, 30000),
+    history: async (sessionKey) => { const r = await ocReq("chat.history", { sessionKey, limit: 200 }, 20000); return r?.messages || []; },
+    running: async (sessionKey) => { const r = await ocReq("sessions.list", { limit: 50 }, 10000); const l = Array.isArray(r) ? r : (r?.sessions || []); return l.some(x => x && x.key === sessionKey && (x.hasActiveRun === true || x.status === "running")); },
+    abort: (sessionKey) => ocReq("chat.abort", { sessionKey }, 15000),
+  } });
 // Restart in place (iniciar.cmd starts the Central again when it exits with 75), so updates apply without anyone touching the PC.
-function restartCentral() { console.log("\n  Reiniciando a Central…\n"); try { motor.shutdown(); channels.shutdown(); remote.shutdown(); } catch {} setTimeout(() => process.exit(75), 1500); }
+function restartCentral() { console.log("\n  Reiniciando a Central…\n"); try { support.shutdown(); motor.shutdown(); channels.shutdown(); remote.shutdown(); } catch {} setTimeout(() => process.exit(75), 1500); }
 function runCmd(cmd) { return new Promise((res) => exec(cmd, { timeout: 15000, windowsHide: true }, (err, out) => res(err ? "" : String(out).trim()))); }
 async function discoverOpenClaw() {
   if (!motor.useExisting) return motor.gateway();
@@ -566,6 +577,21 @@ function registerNativeHost() {
   } catch {}
 }
 registerNativeHost();
+// Telas com zoom (125%, 150%…): avisa o Windows que o programa da Central entende o zoom. Sem isso a captura da tela
+// (agente e suporte remoto) sai cortada — sem a barra de tarefas e sem o lado direito. Vale só para o executável da Central.
+function ensureDpiAware() {
+  if (process.platform !== "win32" || NUVEM) return;
+  const key = "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+  exec(`reg query "${key}" /v "${process.execPath}"`, { windowsHide: true }, (err, out) => {
+    if (!err && /HIGHDPIAWARE/i.test(String(out))) return;
+    exec(`reg add "${key}" /v "${process.execPath}" /t REG_SZ /d "~ HIGHDPIAWARE" /f`, { windowsHide: true }, (e2) => {
+      if (e2) return console.log("  Ajuste de zoom da tela: " + e2.message);
+      console.log("  Ajuste de zoom da tela aplicado (vale a partir da próxima abertura).");
+      if (!CFG.dpiFixRestart) { CFG.dpiFixRestart = Date.now(); saveConfig(); setTimeout(() => restartCentral(), 4000); }
+    });
+  });
+}
+setTimeout(ensureDpiAware, 2000);
 function writeExtensionPairing() {
   try {
     const secretPath = path.join(DATA, "motor", "casa", ".openclaw", "credentials", "browser-extension-relay.secret");
@@ -730,8 +756,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=86400" });
       return res.end(sw);
     }
+    // Atendimento do técnico (pelo endereço do túnel): tem a própria proteção por chave, antes da senha do acesso remoto.
+    if (!PORTAL_SECRET && await support.handle(req, res, u)) return;
     if (!PORTAL_SECRET && await remote.guard(req, res, u)) return; // na nuvem quem autentica é o portal
     if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, page(), "text/html; charset=utf-8");
+    if (req.method === "GET" && u.pathname === "/suporte") {
+      if (!brand.isOwner() && !brand.clientFeatures().includes("suporte")) return send(res, 404, { error: "não encontrado" });
+      return send(res, 200, support.panelHtml(), "text/html; charset=utf-8");
+    }
     if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "não encontrado" });
     // Every API call must carry this header. Other websites cannot send it to localhost without a CORS preflight, which this server never approves.
     // EventSource cannot send headers; other origins still cannot read this stream because it carries no CORS headers.
@@ -749,7 +781,8 @@ const server = http.createServer(async (req, res) => {
         "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
-        || (feats.includes("remoto") && p === "/api/remote");
+        || (feats.includes("remoto") && p === "/api/remote")
+        || (feats.includes("suporte") && p === "/api/suporte");
       if (!ok) return send(res, 404, { error: "não encontrado" });
     }
     if (p === "/api/status") {
@@ -763,6 +796,12 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "GET") return send(res, 200, updater.status());
       const b = await readBody(req).catch(() => ({}));
       try { return send(res, 200, b.action === "apply" ? updater.apply() : await updater.check()); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (p === "/api/suporte") {
+      if (req.method === "GET") return send(res, 200, support.status());
+      const b = await readBody(req).catch(() => ({}));
+      if (remote.isRemote(req) && ["ativar", "desativar", "criar-equipe", "novo-vinculo", "sair-equipe", "teste-local", "senha-portal", "encerrar"].includes(b.acao)) return send(res, 400, { error: "Faça isso no próprio computador." });
+      try { return send(res, 200, await support.action(b)); } catch (e) { return send(res, 400, { error: e.message }); }
     }
     if (p === "/api/remote" && req.method === "GET") return send(res, 200, { ...remote.status(), here: remote.isRemote(req) });
     if (p === "/api/remote" && req.method === "POST") {
@@ -1230,6 +1269,7 @@ server.listen(PORT, process.env.CDA_HOST || "127.0.0.1", () => {
   motor.ensure().catch(e => console.log("motor:", e.message));
   ocConnect();
   remote.boot();
+  support.boot();
   syncKnowledgeSoon();
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); setTimeout(() => process.exit(0), 300); });

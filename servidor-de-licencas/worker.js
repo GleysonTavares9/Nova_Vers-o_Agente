@@ -452,6 +452,173 @@ footer{padding:36px 0;color:var(--mut);font-size:14px}footer .w{display:flex;fle
 </body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
 }
 
+// ---------------- Suporte remoto (acesso autônomo para TI) ----------------
+// Equipe: id + segredo (só o técnico tem) + código de vínculo (o técnico passa para quem usa o PC, uma única vez).
+// Computador: depois de vinculado recebe uma chave longa; avisa o endereço seguro (túnel) quando muda.
+const SUP_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const supRand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => SUP_ALPHA[x % SUP_ALPHA.length]).join("");
+const supTok = (n = 32) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const supSha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))))].map(b => b.toString(16).padStart(2, "0")).join("");
+async function supPass(pw, saltHex) {
+  const salt = saltHex ? Uint8Array.from(saltHex.match(/../g).map(h => parseInt(h, 16))) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
+  const hex = (u) => [...new Uint8Array(u)].map(x => x.toString(16).padStart(2, "0")).join("");
+  return { salt: hex(salt), hash: hex(bits) };
+}
+async function supPassOk(pw, rec) {
+  if (!rec?.salt || !rec?.hash) return false;
+  const h = (await supPass(pw, rec.salt)).hash;
+  let d = h.length ^ rec.hash.length; for (let i = 0; i < Math.min(h.length, rec.hash.length); i++) d |= h.charCodeAt(i) ^ rec.hash.charCodeAt(i);
+  return d === 0;
+}
+const supFmt = (v) => String(v).match(/.{1,4}/g).join("-");
+async function suporteApi(p, req, env) {
+  const b = await req.json().catch(() => ({}));
+  const ip = req.headers.get("cf-connecting-ip") || "?";
+  const team = String(b.team || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+  const machine = String(b.machine || "");
+  const okMachine = /^[A-Za-z0-9]{8,64}$/.test(machine);
+  const cleanUrl = (u) => (/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(String(u || "")) ? String(u).replace(/\/$/, "") : "");
+  const txt = (v, n = 80) => String(v || "").replace(/[\u0000-\u001f<>]/g, "").slice(0, n);
+  const teamAuth = async () => { const t = team && await get(env, "sup:team:" + team); return t && b.secret && (await supSha(b.secret)) === t.secretHash ? t : null; };
+  const mKey = "sup:m:" + team + ":" + machine;
+  if (p === "/suporte/equipe/nova") {
+    const rl = "sup:rl:" + ip; const n = Number(await env.LICENSES.get(rl) || 0);
+    if (n >= 5) return json({ error: "Muitas equipes criadas hoje deste endereço. Tente amanhã." }, 429);
+    await env.LICENSES.put(rl, String(n + 1), { expirationTtl: 86400 });
+    const id = supRand(10), secret = supTok(32), vinculo = supRand(12), nome = txt(b.nome, 60) || "Suporte";
+    await put(env, "sup:team:" + id, { nome, secretHash: await supSha(secret), vinculo, created: Date.now() });
+    await env.LICENSES.put("sup:vinc:" + vinculo, id);
+    return json({ ok: true, team: id, secret, vinculo: supFmt(vinculo), nome });
+  }
+  if (p === "/suporte/equipe/vinculo") {
+    const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
+    if (t.vinculo) await env.LICENSES.delete("sup:vinc:" + t.vinculo);
+    t.vinculo = supRand(12); await put(env, "sup:team:" + team, t); await env.LICENSES.put("sup:vinc:" + t.vinculo, team);
+    return json({ ok: true, vinculo: supFmt(t.vinculo) });
+  }
+  if (p === "/suporte/registrar") {
+    const vinc = String(b.vinculo || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const rl = "sup:rlv:" + ip; const n = Number(await env.LICENSES.get(rl) || 0);
+    if (n >= 20) return json({ error: "Muitas tentativas. Aguarde uma hora." }, 429);
+    const tid = vinc.length === 12 ? await env.LICENSES.get("sup:vinc:" + vinc) : null;
+    if (!tid) { await env.LICENSES.put(rl, String(n + 1), { expirationTtl: 3600 }); return json({ error: "Código de vínculo inválido. Confira com o técnico." }, 404); }
+    if (!okMachine) return json({ error: "Identificação do computador inválida." }, 400);
+    const t = await get(env, "sup:team:" + tid);
+    const k = "sup:m:" + tid + ":" + machine;
+    const old = await get(env, k);
+    const rec = { nome: txt(b.nome, 60) || "Computador", chave: old?.chave || supTok(32), url: cleanUrl(b.url), so: txt(b.so), versao: txt(b.versao, 20), last: Date.now(), reg: old?.reg || Date.now() };
+    await put(env, k, rec);
+    return json({ ok: true, team: tid, teamName: t?.nome || "", chave: rec.chave });
+  }
+  if (p === "/suporte/ping" || p === "/suporte/sair") {
+    if (!okMachine) return json({ error: "dados inválidos" }, 400);
+    const rec = await get(env, mKey);
+    if (!rec || rec.chave !== String(b.chave || "")) return json({ error: "Computador não vinculado." }, 403);
+    if (p === "/suporte/sair") { await env.LICENSES.delete(mKey); return json({ ok: true }); }
+    const url = cleanUrl(b.url); if (url) rec.url = url;
+    if (b.nome) rec.nome = txt(b.nome, 60); if (b.so) rec.so = txt(b.so); if (b.versao) rec.versao = txt(b.versao, 20);
+    rec.last = Date.now(); await put(env, mKey, rec);
+    return json({ ok: true });
+  }
+  if (p === "/suporte/maquinas") {
+    const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
+    const out = []; let cursor;
+    do {
+      const l = await env.LICENSES.list({ prefix: "sup:m:" + team + ":", cursor });
+      for (const k of l.keys) { const r = await get(env, k.name); if (r) out.push({ machine: k.name.split(":").pop(), nome: r.nome, url: r.url, so: r.so, versao: r.versao, last: r.last, chave: r.chave }); }
+      cursor = l.list_complete ? null : l.cursor;
+    } while (cursor && out.length < 1000);
+    out.sort((a, b2) => String(a.nome).localeCompare(String(b2.nome)));
+    return json({ ok: true, equipe: t.nome, maquinas: out });
+  }
+  if (p === "/suporte/equipe/senha") {
+    const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
+    const senha = String(b.senha || "");
+    if (senha.length < 8) return json({ error: "A senha precisa de pelo menos 8 caracteres." }, 400);
+    t.pass = await supPass(senha); await put(env, "sup:team:" + team, t);
+    return json({ ok: true });
+  }
+  // ---- Portal web do técnico (agentes.../suporte): entra com código da equipe + senha ----
+  if (p === "/suporte/portal/entrar") {
+    const rl = "sup:rlp:" + ip; const n = Number(await env.LICENSES.get(rl) || 0);
+    if (n >= 10) return json({ error: "Muitas tentativas. Aguarde 15 minutos." }, 429);
+    const t = team && await get(env, "sup:team:" + team);
+    if (!t || !t.pass || !(await supPassOk(String(b.senha || ""), t.pass))) { await env.LICENSES.put(rl, String(n + 1), { expirationTtl: 900 }); return json({ error: "Código da equipe ou senha incorretos." }, 403); }
+    const tok = supTok(32);
+    await env.LICENSES.put("sup:sess:" + tok, team, { expirationTtl: 12 * 3600 });
+    return new Response(JSON.stringify({ ok: true, equipe: t.nome }), { headers: { "content-type": "application/json; charset=utf-8", "set-cookie": `sup_s=${tok}; Path=/suporte; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`, "cache-control": "no-store" } });
+  }
+  if (p.startsWith("/suporte/portal/")) {
+    const ck = (req.headers.get("cookie") || "").match(/(?:^|;\s*)sup_s=([A-Za-z0-9_-]{20,})/);
+    const tid = ck && await env.LICENSES.get("sup:sess:" + ck[1]);
+    if (p === "/suporte/portal/sair") { if (ck) await env.LICENSES.delete("sup:sess:" + ck[1]); return new Response('{"ok":true}', { headers: { "content-type": "application/json", "set-cookie": "sup_s=; Path=/suporte; Max-Age=0; HttpOnly; Secure; SameSite=Strict" } }); }
+    if (!tid) return json({ error: "sessao" }, 401);
+    const t = await get(env, "sup:team:" + tid); if (!t) return json({ error: "sessao" }, 401);
+    if (p === "/suporte/portal/maquinas") {
+      const out = []; let cursor;
+      do {
+        const l = await env.LICENSES.list({ prefix: "sup:m:" + tid + ":", cursor });
+        for (const k of l.keys) { const r = await get(env, k.name); if (r) out.push({ machine: k.name.split(":").pop(), nome: r.nome, url: r.url, so: r.so, versao: r.versao, last: r.last, chave: r.chave }); }
+        cursor = l.list_complete ? null : l.cursor;
+      } while (cursor && out.length < 500);
+      await Promise.all(out.map(async (m) => {
+        m.online = false;
+        if (!m.url) return;
+        try { const r = await fetch(m.url + "/suporte-remoto/api/ping", { headers: { "x-suporte-chave": m.chave }, signal: AbortSignal.timeout(6000) }); m.online = r.ok; } catch {}
+      }));
+      out.sort((a, b2) => (b2.online - a.online) || String(a.nome).localeCompare(String(b2.nome)));
+      return json({ ok: true, equipe: t.nome, vinculo: t.vinculo ? supFmt(t.vinculo) : "", maquinas: out });
+    }
+    if (p === "/suporte/portal/remover") {
+      if (!okMachine) return json({ error: "dados inválidos" }, 400);
+      await env.LICENSES.delete("sup:m:" + tid + ":" + machine); return json({ ok: true });
+    }
+    return json({ error: "não encontrado" }, 404);
+  }
+  if (p === "/suporte/remover") {
+    const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
+    if (!okMachine) return json({ error: "dados inválidos" }, 400);
+    await env.LICENSES.delete(mKey); return json({ ok: true });
+  }
+  return json({ error: "não encontrado" }, 404);
+}
+
+function suportePortalPage(env) {
+  const app = String(env.APP_NAME || "Central de Agentes").replace(/[<>&"]/g, "");
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Suporte remoto · ${app}</title>
+<style>:root{--bg:#0f1915;--bg2:#15231d;--card:#1a2b24;--line:#27403a;--tx:#e7f3ee;--mut:#9cb7ac;--ac:#1F8F5F;--ac2:#3DDC97}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:900px;margin:0 auto;padding:28px 16px 60px}h1{font-size:22px;margin:0}header{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.logo{display:flex;align-items:center;gap:10px}.logo img{width:36px;height:36px;border-radius:9px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+label{display:block;color:var(--mut);font-size:13px;margin:12px 0 4px}input{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:11px 12px;color:var(--tx);font:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg2);color:var(--tx);border-radius:9px;padding:9px 14px;font:inherit}button.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}button:disabled{opacity:.45;cursor:default}
+.mut{color:var(--mut)}.bad{color:#ff8f93}.m{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}.m:last-child{border-bottom:0}.m{flex-wrap:wrap}.m .g{flex:1;min-width:170px}.m b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:#55615c;flex:none}.dot.on{background:var(--ac2);box-shadow:0 0 8px var(--ac2)}.code{font:600 15px ui-monospace,Consolas,monospace;letter-spacing:1px}
+#login{max-width:400px;margin:8vh auto 0}</style></head><body><main>
+<header><div class="logo"><img src="/logo.png" alt=""><h1>Suporte remoto</h1></div><div id="top"></div></header>
+<section class="card" id="login" hidden><p class="mut" style="margin-top:0">Entre com o código da sua equipe e a senha do portal (criada em ${app} → Suporte remoto → Minha equipe).</p>
+<form id="f"><label for="eq">Código da equipe</label><input id="eq" autocomplete="username" placeholder="Ex.: LKVWR6A7EP" required>
+<label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required>
+<div style="margin-top:16px"><button class="pri" style="width:100%">Entrar</button></div><p id="err" class="bad"></p></form></section>
+<section id="app" hidden><div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><b id="eqn"></b><div class="mut" style="font-size:13px">Código de vínculo para novos computadores: <span class="code" id="vinc"></span></div></div><button id="rf">Atualizar</button></div>
+<div id="list" style="margin-top:10px" class="mut">Carregando…</div></div></section>
+</main><script>
+const $=i=>document.getElementById(i);const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+async function api(p,b){const r=await fetch("/suporte/portal/"+p,{method:"POST",headers:{"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify(b||{})});const j=await r.json().catch(()=>({}));if(r.status===401){show(false);throw new Error("sessao")}if(!r.ok||j.error)throw new Error(j.error||"erro");return j}
+function show(on){$("login").hidden=on;$("app").hidden=!on;$("top").innerHTML=on?'<button id="out">Sair</button>':"";if(on)$("out").onclick=async()=>{await api("sair").catch(()=>{});show(false)}}
+async function load(){$("list").textContent="Verificando os computadores…";try{const j=await api("maquinas");show(true);$("eqn").textContent=j.equipe;$("vinc").textContent=j.vinculo||"—";const L=j.maquinas||[];
+ if(!L.length){$("list").innerHTML='<p>Nenhum computador vinculado ainda. Em cada PC, abra a Central → Suporte remoto → Este computador e digite o código de vínculo acima.</p>';return}
+ $("list").innerHTML=L.map((m,i)=>'<div class="m"><i class="dot '+(m.online?"on":"")+'"></i><div class="g"><b>'+esc(m.nome)+'</b><span class="mut" style="font-size:12.5px">'+(m.online?"online":"offline")+' · '+esc(m.so||"")+(m.last?' · último aviso '+new Date(m.last).toLocaleString("pt-BR"):"")+'</span></div><button class="pri" data-c="'+i+'" '+(m.online?"":"disabled")+'>Conectar</button><button data-r="'+i+'" title="Remover da equipe">✕</button></div>').join("");
+ document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{const m=L[+b.dataset.c];window.open(m.url+"/suporte-remoto/console#k="+encodeURIComponent(m.chave)+"&n="+encodeURIComponent(m.nome),"_blank","noopener")});
+ document.querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{const m=L[+b.dataset.r];if(!confirm("Remover "+m.nome+" da equipe?"))return;await api("remover",{machine:m.machine});load()});
+}catch(e){if(e.message!=="sessao")$("list").innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
+$("f").onsubmit=async(e)=>{e.preventDefault();$("err").textContent="";try{await fetch("/suporte/portal/entrar",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({team:$("eq").value,senha:$("pw").value})}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||"erro")});$("pw").value="";load()}catch(er){$("err").textContent=er.message}};
+$("rf").onclick=load;load();setInterval(()=>{if(!$("app").hidden&&!document.hidden)load()},60000);
+</script></body></html>`;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -578,6 +745,8 @@ export default {
         try { const t = await tunnelFor(env, machine); return json({ host: t.host, token: t.token }); }
         catch (e) { return json({ error: "Não consegui criar o endereço fixo: " + e.message }, 502); }
       }
+      if (url.pathname.startsWith("/suporte/") && req.method === "POST") return suporteApi(url.pathname, req, env);
+      if (url.pathname === "/suporte" && req.method === "GET") return new Response(suportePortalPage(env), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "no-referrer" } });
       if (url.pathname === "/claim" && req.method === "POST") {
         const b = await req.json().catch(() => ({})); const machine = String(b.machine || "");
         if (!/^[A-Za-z0-9]{8,64}$/.test(machine)) return json({ error: "máquina inválida" }, 400);

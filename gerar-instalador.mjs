@@ -19,6 +19,13 @@ try { cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8")); } catch {}
 const saveConfig = () => fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2));
 const version = (fs.readFileSync(path.join(DIR, "servidor.mjs"), "utf8").match(/const VERSION = "([^"]+)"/) || [])[1] || "1.0.0";
 
+// Antes de montar: confere (e prepara, se faltar) o motor, o plugin do WhatsApp e os arquivos. Pacote incompleto não sai.
+{
+  const { spawnSync } = await import("node:child_process");
+  console.log("\n== Conferindo o pacote antes de gerar ==");
+  const pr = spawnSync(process.execPath, [path.join(DIR, "preparar-motor.mjs")], { stdio: "inherit", cwd: DIR });
+  if (pr.status !== 0) { console.log("[!!] Instalador NÃO gerado: o pacote está incompleto (veja acima)."); process.exit(1); }
+}
 const brand = createBrand({ dir: DIR, cfg, saveConfig, version });
 
 console.log("\n== Gerando instalador do Windows ==");

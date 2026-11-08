@@ -35,7 +35,7 @@ export function createBrand({ dir, cfg, saveConfig, version, log = () => {}, nuv
   M.hiddenSections ||= ["dev", "plugins"];
   M.contact ||= "";
   // Recursos do dia a dia do cliente: todos ligados por padrão; o dono pode desligar algum.
-  const ALL_FEATS = ["habilidades", "memoria", "canais", "rotinas", "remoto"];
+  const ALL_FEATS = ["habilidades", "memoria", "canais", "rotinas", "remoto", "suporte"];
   if (!Array.isArray(M.clientOff)) M.clientOff = [];
   delete M.clientFeatures;
   const feats = () => ALL_FEATS.filter(f => !M.clientOff.includes(f) && !(nuvem && f === "remoto"));
@@ -294,7 +294,7 @@ class Program {
     return path.dirname(process.execPath);
   }
 
-  const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe"];
+  const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs"];
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
     const stage = path.join(os.tmpdir(), "cda_montagem"); const app = path.join(stage, "app");
@@ -844,5 +844,5 @@ Segurança
     };
   }
 
-  return { buildNow, buildCloudNow, buildCloud, clientFeatures: () => (isOwner() ? ALL_FEATS : feats()), clientFixed: () => M.fixed || null, stageClient, pub, setBrand, unlock, setAdmin, genKeys, activate, enroll, claim, cloud, tiers, licenseState, fetchQuota, updateQuota, build, buildStatus, openBuilds, logoFile: () => (hasLogo() ? logoPng() : ""), appName: () => M.appName, isOwner, requireAdmin };
+  return { buildNow, buildCloudNow, buildCloud, clientFeatures: () => (isOwner() ? ALL_FEATS : feats()), clientFixed: () => M.fixed || null, stageClient, pub, setBrand, unlock, setAdmin, genKeys, activate, enroll, claim, cloud, tiers, licenseState, fetchQuota, updateQuota, build, buildStatus, openBuilds, logoFile: () => (hasLogo() ? logoPng() : ""), appName: () => M.appName, licenseServer: () => M.license.server || "", isOwner, requireAdmin };
 }

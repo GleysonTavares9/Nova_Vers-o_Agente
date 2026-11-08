@@ -490,6 +490,7 @@ button{cursor:pointer}
       <button type="button" data-page="memory"><span class="ni">◆</span>Memória<span class="badge" id="memBadge"></span></button>
       <button type="button" data-page="channels"><span class="ni">☏</span>Canais</button>
       <button type="button" data-page="routines" id="navRoutines"><span class="ni">⏱</span>Rotinas automáticas</button>
+      <button type="button" id="navSuporte" onclick="window.open('/suporte','_blank')"><span class="ni">🛠</span>Suporte remoto</button>
       <button type="button" data-page="inbox" id="navInbox" hidden><span class="ni">✉</span>Caixa de entrada<span class="badge" id="inboxBadge"></span></button>
       <button type="button" data-page="setup" id="navSetup" hidden><span class="ni">⚙</span>Motor e segurança<span class="badge" id="setupBadge"></span></button>
       <button type="button" data-page="plans"><span class="ni">★</span>Planos</button>
@@ -778,7 +779,7 @@ const PC_PROVIDERS = [
   { name: "AIML API", desc: "Créditos · 300+ modelos com uma chave", free: false, url: "https://aimlapi.com/app/keys" },
   { name: "Ollama", desc: "Grátis · roda no seu PC, sem internet", free: true, url: "https://ollama.com/download" },
 ];
-const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "marca.mjs", "xlsx.mjs", "index.html", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
+const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
 // Minimal ZIP writer (stored, no compression): enough to hand the PC package over as one file.
 function makeZip(entries) {
   const crcT = makeZip.t || (makeZip.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
@@ -2426,6 +2427,7 @@ function clientNav() {
   const f = S.status?.features || [];
   const show = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), routines: f.includes("rotinas"), setup: false };
   document.querySelectorAll(".nav [data-page]").forEach(b => { if (b.dataset.page in show) b.hidden = !show[b.dataset.page]; });
+  const sup = document.getElementById("navSuporte"); if (sup) sup.hidden = !f.includes("suporte");
 }
 // Seções de Configurações do cliente: tudo do dia a dia dele. Fica de fora só o que é do vendedor
 // (IAs e chaves, motor, sistema, desenvolvedor, plugins, administração).
@@ -2507,7 +2509,7 @@ Object.assign(SET_RENDER, {
   "adm-cli"(b) { adminGate(b, (b) => {
     sectionShell(b, "O que vai na versão para os seus clientes e o instalador para eles.", `
       <div class="sect"><h3>O que o cliente vê</h3><p class="hint">O cliente usa tudo do dia a dia dele: tarefas, conversas, habilidades, memória, canais, rotinas, acesso remoto, preferências e o próprio plano. <b>O que é seu, de vendedor, não existe na versão dele</b> (nem trancado por senha): configuração de cobrança e Stripe, chaves e nomes das IAs, motor, sistema, plugins, desenvolvedor e esta Administração. Desmarque se quiser tirar algum recurso do cliente:</p>
-        <div class="checks">${[["habilidades", "Habilidades"], ["memoria", "Memória"], ["canais", "Canais (WhatsApp e Telegram)"], ["rotinas", "Rotinas automáticas"], ["remoto", "Acesso de outro lugar (celular)"]].map(([id, n]) => `<label class="chk"><input type="checkbox" data-feat="${id}" ${(BRAND.info?.clientFeatures || []).includes(id) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
+        <div class="checks">${[["habilidades", "Habilidades"], ["memoria", "Memória"], ["canais", "Canais (WhatsApp e Telegram)"], ["rotinas", "Rotinas automáticas"], ["remoto", "Acesso de outro lugar (celular)"], ["suporte", "Suporte remoto (TI)"]].map(([id, n]) => `<label class="chk"><input type="checkbox" data-feat="${id}" ${(BRAND.info?.clientFeatures || []).includes(id) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
         <div class="row"><button class="btn" type="button" id="visSave">Salvar</button></div></div>
       <div class="sect"><h3>Infraestrutura de Agentes na Nuvem (Ambiente Dedicado)</h3><p class="hint">Gera a estrutura para implantação em nuvem: cada cliente acessa pelo navegador ou celular e conta com um ambiente isolado de execução com agente inteligente, navegador dedicado e armazenamento seguro.</p>
         <div class="row"><button class="btn" type="button" id="cloudGo">Gerar pacote da nuvem</button></div><div id="cloudSt" class="hint"></div></div>

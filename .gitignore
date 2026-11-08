@@ -32,3 +32,10 @@ servidor-de-licencas/.wrangler/
 *.apk
 *.aab
 local.properties
+
+# Arquivos antigos/temporários do suporte remoto (não fazem parte do pacote)
+suporte-tela.ps1
+suporte-captura.ps1
+cua-computer-ref.js
+cmp-tela.png
+motor/wa-audio.pack.gz
