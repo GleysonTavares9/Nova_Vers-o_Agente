@@ -472,6 +472,27 @@ async function supPassOk(pw, rec) {
   let d = h.length ^ rec.hash.length; for (let i = 0; i < Math.min(h.length, rec.hash.length); i++) d |= h.charCodeAt(i) ^ rec.hash.charCodeAt(i);
   return d === 0;
 }
+// Controle por plano: quantos computadores cada equipe pode vincular (muda em wrangler.toml → SUP_LIMITES, sem mexer no código).
+const SUP_DEFAULT_LIMITS = { teste: 2, pago: 3, pro: 3, "pro-anual": 3, empresa: 10, "*": 3 };
+function supLimits(env) { try { return { ...SUP_DEFAULT_LIMITS, ...JSON.parse(env.SUP_LIMITES || "{}") }; } catch { return SUP_DEFAULT_LIMITS; } }
+const supOwnerTeams = (env) => String(env.SUP_EQUIPES_DONO || "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
+async function supTeamPlan(env, teamId, t) {
+  if (supOwnerTeams(env).includes(teamId)) return { ok: true, plan: "dono", limit: 100000 };
+  let plan;
+  if (!t?.lic) return { ok: false, error: "Esta equipe foi criada sem licença. Crie a equipe de novo na Central com a licença (ou o teste) ativa." };
+  if (t.lic.startsWith("trial:")) {
+    const first = Number(await env.LICENSES.get(t.lic)); const days = Number(env.TRIAL_DAYS ?? 7);
+    if (!first || Date.now() - first > days * 864e5) return { ok: false, error: "O teste grátis terminou. Assine um plano para continuar usando o suporte remoto." };
+    plan = "teste";
+  } else {
+    const lic = await get(env, "lic:" + t.lic);
+    if (!lic || !isActive(lic)) return { ok: false, error: "A assinatura desta equipe está inativa. Regularize em Configurações → Cobrança para voltar a usar o suporte remoto." };
+    plan = String(lic.plan || "pago").toLowerCase();
+  }
+  const L = supLimits(env);
+  return { ok: true, plan, limit: Number(L[plan] ?? L["*"]) };
+}
+async function supCount(env, teamId) { let n = 0, cursor; do { const l = await env.LICENSES.list({ prefix: "sup:m:" + teamId + ":", cursor }); n += l.keys.length; cursor = l.list_complete ? null : l.cursor; } while (cursor); return n; }
 const supFmt = (v) => String(v).match(/.{1,4}/g).join("-");
 async function suporteApi(p, req, env) {
   const b = await req.json().catch(() => ({}));
@@ -487,8 +508,10 @@ async function suporteApi(p, req, env) {
     const rl = "sup:rl:" + ip; const n = Number(await env.LICENSES.get(rl) || 0);
     if (n >= 5) return json({ error: "Muitas equipes criadas hoje deste endereço. Tente amanhã." }, 429);
     await env.LICENSES.put(rl, String(n + 1), { expirationTtl: 86400 });
+    const who = await whoIs(req, env);
+    if (who.error) return json({ error: who.error === "Licença não informada." ? "Ative a sua licença (ou o teste) para criar a equipe de suporte." : who.error }, who.status || 402);
     const id = supRand(10), secret = supTok(32), vinculo = supRand(12), nome = txt(b.nome, 60) || "Suporte";
-    await put(env, "sup:team:" + id, { nome, secretHash: await supSha(secret), vinculo, created: Date.now() });
+    await put(env, "sup:team:" + id, { nome, secretHash: await supSha(secret), vinculo, created: Date.now(), lic: who.id, plan: who.plan });
     await env.LICENSES.put("sup:vinc:" + vinculo, id);
     return json({ ok: true, team: id, secret, vinculo: supFmt(vinculo), nome });
   }
@@ -508,6 +531,9 @@ async function suporteApi(p, req, env) {
     const t = await get(env, "sup:team:" + tid);
     const k = "sup:m:" + tid + ":" + machine;
     const old = await get(env, k);
+    const pl = await supTeamPlan(env, tid, t);
+    if (!pl.ok) return json({ error: pl.error }, 402);
+    if (!old && (await supCount(env, tid)) >= pl.limit) return json({ error: `Esta equipe já tem ${pl.limit} computador(es), o limite do plano dela. O técnico precisa remover um computador ou fazer upgrade do plano.` }, 402);
     const rec = { nome: txt(b.nome, 60) || "Computador", chave: old?.chave || supTok(32), url: cleanUrl(b.url), so: txt(b.so), versao: txt(b.versao, 20), last: Date.now(), reg: old?.reg || Date.now() };
     await put(env, k, rec);
     return json({ ok: true, team: tid, teamName: t?.nome || "", chave: rec.chave });
@@ -524,6 +550,7 @@ async function suporteApi(p, req, env) {
   }
   if (p === "/suporte/maquinas") {
     const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
+    const pl = await supTeamPlan(env, team, t); if (!pl.ok) return json({ error: pl.error }, 402);
     const out = []; let cursor;
     do {
       const l = await env.LICENSES.list({ prefix: "sup:m:" + team + ":", cursor });
@@ -531,7 +558,7 @@ async function suporteApi(p, req, env) {
       cursor = l.list_complete ? null : l.cursor;
     } while (cursor && out.length < 1000);
     out.sort((a, b2) => String(a.nome).localeCompare(String(b2.nome)));
-    return json({ ok: true, equipe: t.nome, maquinas: out });
+    return json({ ok: true, equipe: t.nome, plano: pl.plan, limite: pl.limit, usados: out.length, maquinas: out });
   }
   if (p === "/suporte/equipe/senha") {
     const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
@@ -556,6 +583,7 @@ async function suporteApi(p, req, env) {
     if (p === "/suporte/portal/sair") { if (ck) await env.LICENSES.delete("sup:sess:" + ck[1]); return new Response('{"ok":true}', { headers: { "content-type": "application/json", "set-cookie": "sup_s=; Path=/suporte; Max-Age=0; HttpOnly; Secure; SameSite=Strict" } }); }
     if (!tid) return json({ error: "sessao" }, 401);
     const t = await get(env, "sup:team:" + tid); if (!t) return json({ error: "sessao" }, 401);
+    const pl = await supTeamPlan(env, tid, t); if (!pl.ok && p !== "/suporte/portal/remover") return json({ error: pl.error }, 402);
     if (p === "/suporte/portal/maquinas") {
       const out = []; let cursor;
       do {
@@ -563,13 +591,13 @@ async function suporteApi(p, req, env) {
         for (const k of l.keys) { const r = await get(env, k.name); if (r) out.push({ machine: k.name.split(":").pop(), nome: r.nome, url: r.url, so: r.so, versao: r.versao, last: r.last, chave: r.chave }); }
         cursor = l.list_complete ? null : l.cursor;
       } while (cursor && out.length < 500);
-      await Promise.all(out.map(async (m) => {
+      await Promise.all(out.map(async (m, i) => {
         m.online = false;
-        if (!m.url) return;
+        if (!m.url || i >= 40) return;   // limite de verificações por chamada (Cloudflare)
         try { const r = await fetch(m.url + "/suporte-remoto/api/ping", { headers: { "x-suporte-chave": m.chave }, signal: AbortSignal.timeout(6000) }); m.online = r.ok; } catch {}
       }));
       out.sort((a, b2) => (b2.online - a.online) || String(a.nome).localeCompare(String(b2.nome)));
-      return json({ ok: true, equipe: t.nome, vinculo: t.vinculo ? supFmt(t.vinculo) : "", maquinas: out });
+      return json({ ok: true, equipe: t.nome, vinculo: t.vinculo ? supFmt(t.vinculo) : "", plano: pl.plan, limite: pl.limit, usados: out.length, maquinas: out });
     }
     if (p === "/suporte/portal/remover") {
       if (!okMachine) return json({ error: "dados inválidos" }, 400);
@@ -608,7 +636,7 @@ button{cursor:pointer;border:1px solid var(--line);background:var(--bg2);color:v
 const $=i=>document.getElementById(i);const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 async function api(p,b){const r=await fetch("/suporte/portal/"+p,{method:"POST",headers:{"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify(b||{})});const j=await r.json().catch(()=>({}));if(r.status===401){show(false);throw new Error("sessao")}if(!r.ok||j.error)throw new Error(j.error||"erro");return j}
 function show(on){$("login").hidden=on;$("app").hidden=!on;$("top").innerHTML=on?'<button id="out">Sair</button>':"";if(on)$("out").onclick=async()=>{await api("sair").catch(()=>{});show(false)}}
-async function load(){$("list").textContent="Verificando os computadores…";try{const j=await api("maquinas");show(true);$("eqn").textContent=j.equipe;$("vinc").textContent=j.vinculo||"—";const L=j.maquinas||[];
+async function load(){$("list").textContent="Verificando os computadores…";try{const j=await api("maquinas");show(true);$("eqn").textContent=j.equipe;$("vinc").textContent=(j.vinculo||"—")+(j.limite&&j.limite<100000?" · "+j.usados+" de "+j.limite+" computadores no plano":"");const L=j.maquinas||[];
  if(!L.length){$("list").innerHTML='<p>Nenhum computador vinculado ainda. Em cada PC, abra a Central → Suporte remoto → Este computador e digite o código de vínculo acima.</p>';return}
  $("list").innerHTML=L.map((m,i)=>'<div class="m"><i class="dot '+(m.online?"on":"")+'"></i><div class="g"><b>'+esc(m.nome)+'</b><span class="mut" style="font-size:12.5px">'+(m.online?"online":"offline")+' · '+esc(m.so||"")+(m.last?' · último aviso '+new Date(m.last).toLocaleString("pt-BR"):"")+'</span></div><button class="pri" data-c="'+i+'" '+(m.online?"":"disabled")+'>Conectar</button><button data-r="'+i+'" title="Remover da equipe">✕</button></div>').join("");
  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{const m=L[+b.dataset.c];window.open(m.url+"/suporte-remoto/console#k="+encodeURIComponent(m.chave)+"&n="+encodeURIComponent(m.nome),"_blank","noopener")});

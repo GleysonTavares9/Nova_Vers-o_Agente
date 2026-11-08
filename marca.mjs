@@ -845,5 +845,5 @@ Segurança
     };
   }
 
-  return { buildNow, buildCloudNow, buildCloud, clientFeatures: () => (isOwner() ? ALL_FEATS : feats()), clientFixed: () => M.fixed || null, stageClient, pub, setBrand, unlock, setAdmin, genKeys, activate, enroll, claim, cloud, tiers, licenseState, fetchQuota, updateQuota, build, buildStatus, openBuilds, logoFile: () => (hasLogo() ? logoPng() : ""), appName: () => M.appName, licenseServer: () => M.license.server || "", isOwner, requireAdmin };
+  return { buildNow, buildCloudNow, buildCloud, clientFeatures: () => (isOwner() ? ALL_FEATS : feats()), clientFixed: () => M.fixed || null, stageClient, pub, setBrand, unlock, setAdmin, genKeys, activate, enroll, claim, cloud, tiers, licenseState, fetchQuota, updateQuota, build, buildStatus, openBuilds, logoFile: () => (hasLogo() ? logoPng() : ""), appName: () => M.appName, licenseServer: () => M.license.server || "", supportBearer: () => (cfg.machineId ? `${(cfg.license && cfg.license.key) || "trial"}:${cfg.machineId}` : ""), isOwner, requireAdmin };
 }

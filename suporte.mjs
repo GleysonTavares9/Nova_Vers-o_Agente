@@ -22,7 +22,7 @@ ${extra ? "Instrução adicional do técnico: " + extra + "\n" : ""}Como trabalh
 4. Não reinicie o computador, não desinstale programas, não apague dados e não mexa em contas ou senhas sem o técnico pedir. Se for preciso, pare e explique por quê.
 5. Faça exatamente o que o técnico pediu (não troque por outro diagnóstico). Termine com um RELATÓRIO curto: Causa provável · O que foi feito · Resultado (verificado) · Próximos passos.`;
 
-export function createSupport({ dir, dataDir, cfg, saveConfig, server, appName, version, remote, agent, overlay, log = () => {} }) {
+export function createSupport({ dir, dataDir, cfg, saveConfig, server, appName, version, remote, agent, overlay, bearer = () => "", log = () => {} }) {
   cfg.support ||= {};
   const C = cfg.support;            // C.machine = { team, key, name, enabled } ; C.team = { id, secret, vinculo, name }
   const LOGF = path.join(dataDir, "suporte-acessos.log");
@@ -168,7 +168,8 @@ $up=(Get-Date) - $os.LastBootUpTime
   // ---------- servidor de vínculo (equipe ↔ computadores) ----------
   async function call(p, body) {
     if (!srv()) throw new Error("Servidor da Central não configurado.");
-    const r = await fetch(srv() + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    const headers = { "content-type": "application/json" }; const bt = bearer(); if (bt) headers.authorization = "Bearer " + bt;
+    const r = await fetch(srv() + p, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error(j.error || ("Servidor respondeu " + r.status));
     return j;
@@ -235,7 +236,7 @@ $up=(Get-Date) - $os.LastBootUpTime
           if (m.url) { try { const r = await fetch(m.url + "/suporte-remoto/api/ping", { headers: { "x-suporte-chave": m.chave }, signal: AbortSignal.timeout(6000) }); online = r.ok; } catch {} }
           return { ...m, online };
         }));
-        return { maquinas: list };
+        return { maquinas: list, plano: j.plano, limite: j.limite, usados: j.usados };
       }
       case "remover": {
         const T = C.team; if (!T) throw new Error("Sem equipe.");
@@ -437,8 +438,8 @@ function render(){const s=ST;const m=s.maquina;
  if($("newv"))$("newv").onclick=async()=>{if(!confirm("Gerar um novo código de vínculo? O código atual deixa de funcionar para novos computadores."))return;ST=await api({acao:"novo-vinculo"});render()};
 }
 async function load(){if(!ST?.equipe){$("list").textContent="Crie a equipe para ver os computadores.";return}$("list").textContent="Verificando os computadores…";
- try{const j=await api({acao:"maquinas"});const L=j.maquinas||[];if(!L.length){$("list").innerHTML='<p class="mut">Nenhum computador vinculado ainda. Passe o código de vínculo para quem usa o PC.</p>';return}
- $("list").innerHTML='<table><tr><th></th><th>Computador</th><th>Sistema</th><th>Último aviso</th><th></th></tr>'+L.map((m,i)=>\`<tr><td><i class="dot \${m.online?"on":""}"></i></td><td><b>\${esc(m.nome)}</b></td><td class="mut">\${esc(m.so||"")}</td><td class="mut">\${m.last?new Date(m.last).toLocaleString("pt-BR"):"—"}</td><td style="text-align:right;white-space:nowrap"><button class="pri" data-c="\${i}" \${m.online?"":"disabled"}>Conectar</button> <button class="dan" data-r="\${i}">Remover</button></td></tr>\`).join("")+'</table>';
+ try{const j=await api({acao:"maquinas"});const L=j.maquinas||[];const lim=j.limite&&j.limite<100000?'<p class="mut" style="margin:0 0 6px">'+j.usados+' de '+j.limite+' computadores do plano '+esc(j.plano)+(j.usados>=j.limite?' — <b class="bad">limite atingido</b> (remova um computador ou faça upgrade)':'')+'</p>':"";if(!L.length){$("list").innerHTML='<p class="mut">Nenhum computador vinculado ainda. Passe o código de vínculo para quem usa o PC.</p>';return}
+ $("list").innerHTML=lim+'<table><tr><th></th><th>Computador</th><th>Sistema</th><th>Último aviso</th><th></th></tr>'+L.map((m,i)=>\`<tr><td><i class="dot \${m.online?"on":""}"></i></td><td><b>\${esc(m.nome)}</b></td><td class="mut">\${esc(m.so||"")}</td><td class="mut">\${m.last?new Date(m.last).toLocaleString("pt-BR"):"—"}</td><td style="text-align:right;white-space:nowrap"><button class="pri" data-c="\${i}" \${m.online?"":"disabled"}>Conectar</button> <button class="dan" data-r="\${i}">Remover</button></td></tr>\`).join("")+'</table>';
  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{const m=L[+b.dataset.c];window.open(m.url+"/suporte-remoto/console#k="+encodeURIComponent(m.chave)+"&n="+encodeURIComponent(m.nome),"_blank","noopener")});
  document.querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{const m=L[+b.dataset.r];if(!confirm("Remover "+m.nome+" da equipe? A equipe deixa de ver este computador."))return;await api({acao:"remover",machine:m.machine});load()});
  }catch(e){$("list").innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}

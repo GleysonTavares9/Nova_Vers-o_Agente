@@ -17,6 +17,10 @@ MAX_MACHINES = "2"
 TRIAL_DAYS = "7"
 LIMITS = '{"teste":100,"*":3000}'
 TOKEN_LIMITS = '{"teste":500000,"basico":3000000,"iniciante":3000000,"padrao":5000000,"pago":5000000,"pro":10000000,"pro-anual":10000000,"intermediario":15000000,"avancado":20000000,"empresa":35000000,"*":10000000}'
+# Suporte remoto: quantos computadores cada equipe pode vincular por plano (o resto do plano fica igual)
+SUP_LIMITES = '{"teste":2,"pago":3,"pro":3,"pro-anual":3,"empresa":10,"*":3}'
+# Equipes do dono (sem limite e sem cobrança), separadas por vírgula
+SUP_EQUIPES_DONO = "8M3L7EX2AG"
 
 # Site de vendas no seu domínio (a Cloudflare cria o endereço sozinha ao publicar).
 [[routes]]

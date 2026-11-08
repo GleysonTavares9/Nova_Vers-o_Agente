@@ -506,7 +506,7 @@ if (!brand.isOwner() && !CFG.remote?.fixed?.host && brand.clientFixed?.()) {
 }
 const remote = createRemote({ brand: () => ({ name: brand.appName(), logo: !!brand.logoFile() }), dir: DATA, port: PORT, cfg: CFG, saveConfig, ensureCloudflared: () => channels.ensureCloudflared(), onChange: (st) => ocBroadcast({ type: "remote", ...st }), log: (l) => console.log("  " + l) });
 // Suporte remoto (acesso autônomo para TI + agente híbrido). Veja suporte.mjs.
-const support = createSupport({ dir: DIR, dataDir: DATA, cfg: CFG, saveConfig, server: () => brand.licenseServer(), appName: () => brand.appName() || "Central de Agentes", version: VERSION, remote,
+const support = createSupport({ dir: DIR, dataDir: DATA, cfg: CFG, saveConfig, server: () => brand.licenseServer(), bearer: () => brand.supportBearer(), appName: () => brand.appName() || "Central de Agentes", version: VERSION, remote,
   log: (m) => console.log("  " + m),
   overlay: (on) => { if (on) { DESK.active.set("suporte", Date.now()); deskOverlay(true); } else { DESK.active.delete("suporte"); deskCheck(); } },
   agent: {

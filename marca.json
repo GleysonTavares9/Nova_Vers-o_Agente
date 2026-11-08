@@ -13,14 +13,14 @@
       "id": "empresa",
       "name": "Empresa",
       "price": "R$ 199/mês",
-      "features": "Tudo do Pro · Canais oficiais (WhatsApp e Instagram) · Até 5 computadores · Suporte prioritário",
+      "features": "Tudo do Pro · Canais oficiais (WhatsApp e Instagram) · Até 5 computadores · Suporte prioritário · Suporte remoto TI com agente (até 10 computadores)",
       "link": "https://buy.stripe.com/6oU8wO0ST9Fv6Pv4n87EQ02"
     },
     {
       "id": "pro",
       "name": "Pro",
       "price": "R$ 49/mês",
-      "features": "Agente com IA para qualquer tarefa · Navegador ao vivo · Planilhas e documentos · Rotinas automáticas",
+      "features": "Agente com IA para qualquer tarefa · Navegador ao vivo · Planilhas e documentos · Rotinas automáticas · Suporte remoto TI (até 3 computadores)",
       "link": "https://buy.stripe.com/7sY4gyfNNaJz2zfcTE7EQ01"
     }
   ],
