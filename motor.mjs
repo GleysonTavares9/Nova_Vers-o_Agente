@@ -875,11 +875,31 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
       }
     } catch (e) { push("Preparação do WhatsApp: " + e.message); }
   }
+  // Trava do WhatsApp esquecida por um motor que foi encerrado à força: sem isso o WhatsApp não conecta mais
+  // ("Another process owns this WhatsApp connection") até alguém apagar o arquivo à mão.
+  // onlyOld: com o motor ligado, só remove trava parada há mais de 10 min (uma trava em uso é renovada).
+  function clearStaleWhatsAppLocks(onlyOld = false) {
+    try {
+      const d = path.join(STATE, "credentials", "whatsapp");
+      if (!fs.existsSync(d)) return 0;
+      let n = 0;
+      for (const f of fs.readdirSync(d).filter(x => /\.lock(\.reclaim)?$/i.test(x))) {
+        const fp = path.join(d, f);
+        try {
+          if (onlyOld && Date.now() - fs.statSync(fp).mtimeMs < 10 * 60000) continue;
+          fs.rmSync(fp, { recursive: true, force: true }); n++;
+        } catch (e) { push("Não consegui liberar a trava do WhatsApp " + f + ": " + e.message); }
+      }
+      if (n) push("Trava antiga do WhatsApp liberada (" + n + " arquivo(s)).");
+      return n;
+    } catch (e) { push("Trava do WhatsApp: " + e.message); return 0; }
+  }
   function startGateway() {
     if (M.child) return;
     const e = entry(); if (!e) return;
     M.stopping = false;
     freePort();
+    clearStaleWhatsAppLocks();
     restoreWhatsAppExtras();
     patchMotorWindowsLinks();
     syncGatewayConfig();
@@ -890,6 +910,7 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
       const raw = String(d);
       const clean = raw.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "");
       push(clean);
+      if (/Another process owns this WhatsApp connection/i.test(clean) && Date.now() - (M.waLockAt || 0) > 60000) { M.waLockAt = Date.now(); clearStaleWhatsAppLocks(true); }
       const lim = clean.match(/hit your ([^·\n]*?)limit\s*·\s*resets ([^\n"(]+)/i);
       if (lim) { M.claudeLimit = { kind: lim[1].trim(), resets: lim[2].trim(), at: Date.now() }; onChange?.(); }
       if (M.state !== "running" && (/\[gateway\] ready\b/i.test(clean) || /listening on/i.test(clean))) {
