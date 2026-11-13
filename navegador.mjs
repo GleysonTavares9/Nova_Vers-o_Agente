@@ -90,7 +90,7 @@ const BORDER_INJECTION_SCRIPT = `
 `;
 
 export function createBrowserLive({ port = 18800, onFrame, onState, log = () => {} }) {
-  const B = { viewers: 0, timer: null, ws: null, target: null, id: 0, pending: new Map(), meta: null, url: "", title: "", lastSent: 0, lastFrame: null, state: "off", mode: "agent" };
+  const B = { viewers: 0, timer: null, ws: null, target: null, id: 0, pending: new Map(), meta: null, url: "", title: "", lastSent: 0, lastFrame: null, state: "off", mode: "agent", netLog: [] };
   const FPS = 4;
   let lastClick = { x: -1, y: -1, time: 0 };
   let repeatClickCount = 0;
@@ -139,8 +139,24 @@ export function createBrowserLive({ port = 18800, onFrame, onState, log = () => 
         else B.trail = setTimeout(() => { B.lastSent = Date.now(); onFrame?.(B.lastFrame); }, 1000 / FPS);
         return;
       }
+      if (m.method === "Network.responseReceived") {
+        const resp = m.params?.response;
+        if (resp && (/json|graphql|xml/i.test(resp.mimeType || "") || m.params?.type === "XHR" || m.params?.type === "Fetch")) {
+          B.netLog.push({
+            id: m.params.requestId,
+            url: String(resp.url || "").slice(0, 500),
+            status: resp.status,
+            mimeType: resp.mimeType || "",
+            type: m.params.type || "",
+            time: Date.now()
+          });
+          if (B.netLog.length > 30) B.netLog.splice(0, B.netLog.length - 30);
+        }
+        return;
+      }
       if (m.method === "Page.frameNavigated" && !m.params.frame.parentId) {
         B.url = m.params.frame.url;
+        B.netLog = [];
         setState("live");
         send("Runtime.evaluate", { expression: BORDER_INJECTION_SCRIPT }).catch(() => {});
       }
@@ -153,6 +169,7 @@ export function createBrowserLive({ port = 18800, onFrame, onState, log = () => 
     ws.onerror = () => {};
     await new Promise((res, rej) => { ws.onopen = res; setTimeout(() => rej(new Error("não abriu")), 4000); });
     await send("Page.enable");
+    await send("Network.enable").catch(() => {});
     await send("Page.addScriptToEvaluateOnNewDocument", { source: BORDER_INJECTION_SCRIPT }).catch(() => {});
     await send("Runtime.evaluate", { expression: BORDER_INJECTION_SCRIPT }).catch(() => {});
     await send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1280, maxHeight: 900, everyNthFrame: 1 });
@@ -244,5 +261,68 @@ export function createBrowserLive({ port = 18800, onFrame, onState, log = () => 
     return { ok: true };
   }
 
-  return { addViewer, input, setBorderMode, status: () => ({ state: B.state, url: B.url, title: B.title, viewers: B.viewers, mode: B.mode }), shutdown: () => { clearInterval(B.timer); disconnect(); } };
+  async function extractDom() {
+    if (!B.ws || B.ws.readyState !== 1) {
+      const pages = await listTargets();
+      if (!pages || !pages.length) throw new Error("Nenhuma aba aberta no navegador do agente.");
+      await connect(pages[0]);
+    }
+    const expr = `(function(){
+      const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+      const tabelas = [];
+      document.querySelectorAll('table, [role="table"], [role="grid"]').forEach((tb, idx) => {
+        if (idx >= 10) return;
+        const rows = [];
+        const trSel = tb.tagName === 'TABLE' ? 'tr' : '[role="row"]';
+        tb.querySelectorAll(trSel).forEach((tr) => {
+          if (rows.length >= 200) return;
+          const cells = [];
+          const cellSel = tb.tagName === 'TABLE' ? 'th,td' : '[role="columnheader"],[role="gridcell"],[role="cell"]';
+          tr.querySelectorAll(cellSel).forEach(c => cells.push(clean(c.innerText || c.textContent)));
+          if (cells.some(Boolean)) rows.push(cells);
+        });
+        if (rows.length) tabelas.push({ index: idx, rows });
+      });
+      const interativos = [];
+      const els = document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="tab"],[role="menuitem"]');
+      for (const el of els) {
+        if (interativos.length >= 150) break;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0 || r.bottom < 0 || r.top > window.innerHeight + 200) continue;
+        const texto = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.title);
+        if (!texto && !['INPUT','SELECT','TEXTAREA'].includes(el.tagName)) continue;
+        interativos.push({
+          id: interativos.length + 1,
+          tag: el.tagName.toLowerCase(),
+          tipo: el.getAttribute('type') || el.getAttribute('role') || '',
+          texto: texto.slice(0, 120),
+          x: Math.round(r.left + r.width / 2),
+          y: Math.round(r.top + r.height / 2),
+          w: Math.round(r.width),
+          h: Math.round(r.height)
+        });
+      }
+      const bodyTxt = clean(document.body ? document.body.innerText : '').slice(0, 8000);
+      const desafioDetectado = !!(
+        document.querySelector('iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"], iframe[src*="hcaptcha"], #cf-challenge-running, .g-recaptcha, .h-captcha') ||
+        /verify you are human|just a moment|cloudflare/i.test(document.title || '')
+      );
+      return {
+        titulo: document.title || '',
+        url: location.href,
+        tabelas,
+        elementosInterativos: interativos,
+        desafioDetectado,
+        textoPrincipal: bodyTxt
+      };
+    })()`;
+    const r = await send("Runtime.evaluate", { expression: expr, returnByValue: true });
+    return r?.result?.value || { titulo: B.title, url: B.url, tabelas: [], elementosInterativos: [], desafioDetectado: false, textoPrincipal: "" };
+  }
+
+  function getNetworkLog() {
+    return B.netLog.slice();
+  }
+
+  return { addViewer, input, setBorderMode, extractDom, getNetworkLog, status: () => ({ state: B.state, url: B.url, title: B.title, viewers: B.viewers, mode: B.mode, netCount: B.netLog.length }), shutdown: () => { clearInterval(B.timer); disconnect(); } };
 }

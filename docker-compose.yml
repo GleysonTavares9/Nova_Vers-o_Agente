@@ -1,0 +1,27 @@
+services:
+  central-de-agentes:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: central-de-agentes
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4173}:4173"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PORT=4173
+      - CDA_DATA=/app/data
+      - AGENT_COST_CEILING_USD=${AGENT_COST_CEILING_USD:-1.50}
+      - AGENT_CIRCUIT_BREAKER_MAX_FAILURES=${AGENT_CIRCUIT_BREAKER_MAX_FAILURES:-3}
+    volumes:
+      - ./dados:/app/data/dados
+      - ./meus-arquivos:/app/data/meus-arquivos
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4173/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+

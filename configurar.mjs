@@ -9,8 +9,10 @@ import { spawnSync, exec } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createBrand } from "./marca.mjs";
 import { publishVersion } from "./publicar-versao.mjs";
+import { carregarVariaveisAmbiente } from "./cerebro.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
+carregarVariaveisAmbiente(path.join(DIR, ".env"));
 const LIC = path.join(DIR, "servidor-de-licencas");
 const ok = (t) => console.log("  [OK] " + t), bad = (t) => console.log("  [!!] " + t), info = (t) => console.log("       " + t);
 const title = (t) => console.log("\n== " + t + " ==");
@@ -25,19 +27,38 @@ const wrangler = (args, input) => spawnSync("npx --yes wrangler " + args.join(" 
 
 // ---------- 0. Quais IAs respondem (com o modelo exato da sua Central) ----------
 title("0. Testando as suas IAs (no seu PC)");
-const MAP = { groq: "GROQ_KEY", gemini: "GEMINI_KEY", openrouter: "OPENROUTER_KEY", sambanova: "SAMBANOVA_KEY", cerebras: "CEREBRAS_KEY", anthropic: "ANTHROPIC_KEY", aimlapi: "AIMLAPI_KEY" };
+const MAP = {
+  groq: "GROQ_KEY",
+  gemini: "GEMINI_KEY",
+  openrouter: "OPENROUTER_KEY",
+  sambanova: "SAMBANOVA_KEY",
+  cerebras: "CEREBRAS_KEY",
+  anthropic: "ANTHROPIC_KEY",
+  aimlapi: "AIMLAPI_KEY",
+  openai: "OPENAI_KEY",
+  deepseek: "DEEPSEEK_KEY",
+  perplexity: "PERPLEXITY_API_KEY",
+  xai: "XAI_KEY",
+  tavily: "TAVILY_API_KEY",
+};
 const working = [];
+const secretOnly = [];
 for (const p of cfg.providers || []) {
   if (!MAP[p.id] || !p.key || p.enabled === false) continue;
+  if (p.id === "tavily") { secretOnly.push(p); ok(`${p.name} configurada (${MAP[p.id]})`); continue; }
   try {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 40000);
     const r = await fetch(p.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: "Responda apenas: ok" }], max_tokens: 20 }) }).finally(() => clearTimeout(t));
     if (r.ok) { ok(`${p.name} (${p.model}) respondeu`); working.push(p); }
-    else { const j = await r.json().catch(() => ({})); bad(`${p.name} (${p.model}): ${r.status} ${String(j.error?.message || j.message || "").slice(0, 120)}`); if (r.status === 429) working.push(p); }
+    else { const j = await r.json().catch(() => ({})); const errMsg = String(j.error?.message || j.message || "").slice(0, 120); bad(`${p.name} (${p.model}): ${r.status} ${errMsg}`); if (r.status === 429 && !/no credits|insufficient_quota|credit balance|billing|quota exceeded/i.test(errMsg)) working.push(p); }
   } catch (e) { bad(`${p.name}: sem resposta (${e.name === "AbortError" ? "demorou demais" : e.message})`); }
 }
 // Orquestração: cada modelo da marca tenta estas IAs nesta ordem (só as que você tem e que responderam).
-const ORDER = { rapido: ["groq", "cerebras", "gemini", "sambanova", "openrouter", "aimlapi", "anthropic"], padrao: ["gemini", "groq", "sambanova", "openrouter", "cerebras", "aimlapi", "anthropic"], avancado: ["anthropic", "gemini", "sambanova", "aimlapi", "openrouter", "groq", "cerebras"] };
+const ORDER = {
+  rapido: ["groq", "cerebras", "gemini", "sambanova", "perplexity", "openrouter", "openai", "deepseek", "xai", "aimlapi", "anthropic"],
+  padrao: ["gemini", "groq", "openai", "deepseek", "sambanova", "openrouter", "perplexity", "cerebras", "xai", "aimlapi", "anthropic"],
+  avancado: ["anthropic", "openai", "gemini", "deepseek", "perplexity", "sambanova", "aimlapi", "openrouter", "xai", "groq", "cerebras"],
+};
 const routes = Object.fromEntries(Object.entries(ORDER).map(([tier, ids]) => [tier, ids.map(id => working.find(p => p.id === id)).filter(Boolean).map(p => ({ base: p.base.replace(/\/+$/, ""), model: p.model, key: MAP[p.id] }))]));
 if (working.length) {
   const tomlPath = path.join(LIC, "wrangler.toml"); let toml = fs.readFileSync(tomlPath, "utf8");
@@ -52,11 +73,17 @@ if (working.length) {
 // ---------- 1. Chaves das IAs ----------
 title("1. Chaves das IAs no servidor de licenças");
 let sent = 0;
-for (const p of working) {
+for (const p of [...working, ...secretOnly]) {
   const name = MAP[p.id]; if (!name || !p.key) continue;
   const r = wrangler(["secret", "put", name], p.key + "\n");
   if (r.status === 0) { ok(`${p.name || p.id} enviada (${name})`); sent++; }
   else { bad(`${p.name || p.id}: não consegui enviar`); info(String(r.stderr || r.stdout || "").split("\n").filter(Boolean).slice(-2).join(" | ").slice(0, 300)); }
+}
+for (const envName of ["OPENAI_KEY", "PERPLEXITY_API_KEY", "TAVILY_API_KEY"]) {
+  const val = String(process.env[envName] || (envName === "OPENAI_KEY" ? process.env.OPENAI_API_KEY : "") || "").trim();
+  if (!val) continue;
+  const r = wrangler(["secret", "put", envName], val + "\n");
+  if (r.status === 0) { ok(`Variável ${envName} enviada para a nuvem`); sent++; }
 }
 if (!sent) ok("As chaves já estão salvas e ativas no servidor de licenças da Cloudflare.");
 

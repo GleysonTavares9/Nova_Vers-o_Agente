@@ -212,7 +212,7 @@ export function createBrand({ dir, cfg, saveConfig, version, log = () => {}, nuv
   // IA da nuvem (orquestrada no seu servidor).
   function cloud() {
     if (!M.license.server) return null;
-    const hasLocal = cfg.providers && cfg.providers.some(p => p.enabled && p.key);
+    const hasLocal = cfg.providers && cfg.providers.some(p => p.enabled && p.key && !p.searchOnly);
     if (isOwner() && hasLocal) return null;
     return { base: M.license.server + "/v1", bearer: `${cfg.license.key || "trial"}:${cfg.machineId}` };
   }

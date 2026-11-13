@@ -1,0 +1,15 @@
+{
+  "name": "central-de-agentes",
+  "version": "4.2.0",
+  "description": "Central de Agentes Autônomos com roteamento multi-modelo em paralelo, Perplexity Search Adapter, guardrails e sandbox isolado.",
+  "type": "module",
+  "main": "servidor.mjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node servidor.mjs",
+    "test": "node --test tests/agent_validation/*.test.mjs"
+  }
+}
+

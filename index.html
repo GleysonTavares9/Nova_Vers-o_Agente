@@ -779,7 +779,7 @@ const PC_PROVIDERS = [
   { name: "AIML API", desc: "Créditos · 300+ modelos com uma chave", free: false, url: "https://aimlapi.com/app/keys" },
   { name: "Ollama", desc: "Grátis · roda no seu PC, sem internet", free: true, url: "https://ollama.com/download" },
 ];
-const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "leitor-planilha.mjs", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
+const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
 // Minimal ZIP writer (stored, no compression): enough to hand the PC package over as one file.
 function makeZip(entries) {
   const crcT = makeZip.t || (makeZip.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
@@ -918,7 +918,7 @@ function makeLocalSample() {
       let r;
       try {
         const ctl = new AbortController(); const onAbort = () => ctl.abort(); opts.signal?.addEventListener("abort", onAbort, { once: true });
-        const resp = await fetch("/api/chat", { method: "POST", signal: ctl.signal, headers: { "x-central": "1", "content-type": "application/json" }, body: JSON.stringify({ messages: msgs, tools: round < MAX - 1 ? oaTools : [], provider: opts.provider }) });
+        const resp = await fetch("/api/chat", { method: "POST", signal: ctl.signal, headers: { "x-central": "1", "content-type": "application/json" }, body: JSON.stringify({ messages: msgs, tools: round < MAX - 1 ? oaTools : [], provider: opts.provider, role: opts.role }) });
         opts.signal?.removeEventListener("abort", onAbort);
         r = await resp.json();
         if (!resp.ok) throw { code: r.code || "upstream_error", message: r.error, text: all || undefined };
@@ -1045,7 +1045,14 @@ const ocRpc = async (method, params) => { const r = await api("/api/openclaw/rpc
 function ocToolLabel(d, args) {
   const n = String(d.name || "").toLowerCase().replace(/^mcp__[^_]+__/, ""); const act = String(args.action || args.act || args.kind || "").toLowerCase();
   if (/browser/.test(n)) return ({ open: "Abrindo página", navigate: "Abrindo página", snapshot: "Lendo a página", screenshot: "Olhando a tela", click: "Clicando", type: "Digitando", fill: "Preenchendo", scroll: "Rolando a página", tabs: "Vendo as abas", close: "Fechando aba", pdf: "Salvando PDF" })[act] || "Usando o navegador";
-  if (/^(exec|bash|shell|process)/.test(n)) return "Executando comando";
+  if (/^(exec|bash|shell|process)/.test(n)) {
+    const cmdStr = String(args.command || args.cmd || "");
+    if (/visao-som\.ps1/i.test(cmdStr)) return "Mapeando a tela (Visão Set-of-Mark)";
+    if (/atuador-windows\.ps1/i.test(cmdStr)) return "Atuando na janela (Set-of-Mark)";
+    if (/executar-autocorrecao\.ps1/i.test(cmdStr)) return "Executando no Sandbox (Auto-Correção)";
+    if (/automacao-web\.mjs/i.test(cmdStr)) return "Extraindo dados estruturados da página";
+    return "Executando comando";
+  }
   if (/(write|create)/.test(n)) return "Criando arquivo";
   if (/(edit|patch|apply)/.test(n)) return "Editando arquivo";
   if (/read/.test(n)) return "Lendo arquivo";
@@ -1102,13 +1109,29 @@ function ocEvent(name, p) {
       if (!a) {
         const kind = ocToolKind(d.name); const args = d.args || {};
         const arg = String(args.command ?? args.cmd ?? args.url ?? args.query ?? args.path ?? args.file_path ?? (typeof args === "string" ? args : "")).slice(0, 120);
-        a = { ocId: id, kind, label: ocToolLabel(d, args), arg: arg || ocToolArg(args), code: kind === "code" ? arg : undefined, path: args.path || args.file_path, url: args.url, running: true };
+        const writeContent = args.content != null ? String(args.content) : undefined;
+        a = { ocId: id, kind, label: ocToolLabel(d, args), arg: arg || ocToolArg(args), code: kind === "code" ? arg : undefined, path: args.path || args.file_path, url: args.url, writeContent, content: kind === "write" && writeContent != null ? writeContent : undefined, running: true };
         // Quando o agente abre uma página no Chrome do usuário (extensão), mostra a mesma página na aba Navegador.
         if (args.url && /browser/i.test(String(d.name || ""))) api("/api/browser/mirror", { url: String(args.url) }).catch(() => {});
         t.actions.push(a); (step.actions ||= []).push(t.actions.length - 1);
       }
       if (d.phase === "update" && d.partialResult != null) a.out = ocText(d.partialResult);
-      if (d.phase === "result") { a.out = ocText(d.result) || a.out || ""; a.ok = !d.isError; a.running = false; if (a.kind === "write") a.content = a.out; }
+      if (d.phase === "result") {
+        a.out = ocText(d.result) || a.out || ""; a.ok = !d.isError; a.running = false;
+        if (a.kind === "write") a.content = a.writeContent != null ? a.writeContent : a.out;
+        if (a.ok) {
+          const fname = String(a.path || "").split(/[\\/]/).pop();
+          if (a.kind === "write" && fname && a.writeContent != null) {
+            t.files[fname] = a.writeContent;
+            if (!turn.files.includes(fname)) turn.files.push(fname);
+            persistLocal(t, fname, a.writeContent);
+          } else if (a.kind === "read" && fname && /\.(html?|md|csv|json|txt|py|m?js|ps1)$/i.test(fname) && a.out && !/^ENOENT|erro|error/i.test(a.out)) {
+            t.files[fname] = a.out;
+            if (!turn.files.includes(fname)) turn.files.push(fname);
+            persistLocal(t, fname, a.out);
+          }
+        }
+      }
       save(); render(); refreshPC(); return;
     }
     if (p.stream === "plan") {
@@ -1485,15 +1508,97 @@ function pageShell(v, title, sub, body) { v.innerHTML = `<div class="page"><div 
 function renderSkills(v) {
   const el = pageShell(v, "Habilidades", "Instruções que o agente segue sempre que forem úteis. Ative as que você quer, edite ou crie novas para o seu jeito de trabalhar.",
     `<div class="sect"><div class="row"><button class="switch" type="button" role="switch" id="autoLearn" aria-checked="${S.prefs.autoLearn !== false}" aria-label="Aprender sozinho"></button>
-      <div class="grow"><b>Aprender sozinho</b><p class="hint">Ao terminar cada tarefa, o agente revisa o que fez e cria ou melhora habilidades e guarda o que descobriu sobre você. ${S.mode === "local" ? "Tudo também é passado ao OpenClaw. " : ""}Você vê, edita ou desfaz tudo aqui.</p></div></div>
+      <div class="grow"><b>Aprender sozinho</b><p class="hint">Ao terminar cada tarefa, o agente revisa o que fez e cria ou melhora habilidades e guarda o que descobriu sobre você. ${S.mode === "local" ? "Tudo também é sincronizado com o motor do agente. " : ""}Você vê, edita ou desfaz tudo aqui.</p></div></div>
       <div class="stats"><div class="stat"><b>${S.skills.filter(k => k.learned).length}</b><span>habilidades aprendidas</span></div><div class="stat"><b>${S.memory.filter(m => m.by === "learned").length}</b><span>fatos aprendidos</span></div><div class="stat"><b>${S.skills.filter(k => k.on).length}</b><span>habilidades ativas</span></div></div></div>
     <div class="sect"><h3>Nova habilidade</h3>
       <div class="field"><label for="skName">Nome</label><input id="skName" placeholder="Ex.: Relatório semanal de vendas"></div>
       <div class="field"><label for="skWhen">Quando usar</label><input id="skWhen" placeholder="Ex.: Ao analisar planilhas de vendas"></div>
       <div class="field"><label for="skText">Instruções</label><textarea id="skText" placeholder="Ex.: Agrupe por vendedor, mostre o total do mês e destaque quem ficou abaixo da meta."></textarea></div>
       <div class="row"><button class="btn primary" type="button" id="skAdd">Adicionar habilidade</button></div></div>
+    <div class="sect" id="sbSec"${S.mode === "local" ? "" : " hidden"}><h3>Executar Comando no Sandbox (Auto-Correção & Visão)</h3>
+      <p class="hint">Rode um código em ambiente isolado (até 3 tentativas automáticas se ocorrer erro), registre no Banco de Scripts ou mapeie os botões da tela com caixas Set-of-Mark.</p>
+      <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div class="field grow"><label for="sbTask">Tarefa / Nome da habilidade</label><input id="sbTask" placeholder="Ex.: listar_resumo_downloads" value="teste_sandbox_local"></div>
+        <div class="field" style="min-width:150px"><label for="sbLang">Linguagem</label><select id="sbLang"><option value="node">Node.js</option><option value="python">Python</option><option value="powershell">PowerShell</option></select></div>
+      </div>
+      <div class="field"><label for="sbCode">Código de entrada</label><textarea id="sbCode" style="font-family:var(--mono);font-size:12px;min-height:90px">console.log("Sandbox OK em:", process.cwd());</textarea></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn primary" type="button" id="sbRun">Executar no Sandbox</button>
+        <button class="btn" type="button" id="sbSom">Mapear Tela (Set-of-Mark)</button>
+      </div>
+      <pre id="sbOut" class="notice" style="margin-top:10px;white-space:pre-wrap;font-family:var(--mono);font-size:12px" hidden></pre>
+    </div>
+    <div class="sect" id="sbBankSec"${S.mode === "local" ? "" : " hidden"}><h3>Banco Vetorial de Scripts Aprendidos (Skill Bank)</h3>
+      <div class="list" id="sbBankList"><div class="hint">Carregando scripts salvos...</div></div>
+    </div>
      <div class="list" id="skList"></div>`);
   el.querySelector("#autoLearn").onclick = () => { S.prefs.autoLearn = S.prefs.autoLearn === false; LS.set("prefs", S.prefs); render(); toast(S.prefs.autoLearn ? "Aprendizado automático ligado." : "Aprendizado automático desligado."); };
+  if (S.mode === "local") {
+    const bankCache = new Map();
+    const loadSkillBank = async () => {
+      const box = el.querySelector("#sbBankList");
+      if (!box) return;
+      try {
+        const r = await api("/api/skills/bank");
+        const items = r.skills || [];
+        if (!items.length) { box.innerHTML = `<div class="notice">Nenhum script aprendido ainda. Execute um comando acima ou peça uma automação ao agente.</div>`; return; }
+        box.innerHTML = "";
+        for (const sk of items) {
+          const it = document.createElement("div"); it.className = "item";
+          it.innerHTML = `<div class="grow"><b>${esc(sk.task)}</b> <span class="tag">${esc(sk.linguagem || "python")}</span><p class="hint">${esc(sk.file)} · usado ${sk.uses || 1}x</p></div><button class="btn sm" type="button" data-load-sk>Carregar no Sandbox</button>`;
+          it.querySelector("[data-load-sk]").onclick = async () => {
+            try {
+              let code = bankCache.get(sk.id);
+              if (code == null) {
+                const sr = await api("/api/skills/search", { query: sk.task, topK: 5, minScore: 0 });
+                const hit = (sr.hits || []).find(h => h.id === sk.id || h.file === sk.file);
+                code = hit?.code || "";
+                bankCache.set(sk.id, code);
+              }
+              $("sbTask").value = sk.task || "";
+              $("sbLang").value = sk.linguagem === "ps1" ? "powershell" : sk.linguagem === "js" ? "node" : (sk.linguagem || "python");
+              $("sbCode").value = code;
+              toast("Script carregado no editor do Sandbox.");
+            } catch (e) { toast("Não consegui carregar o script: " + e.message); }
+          };
+          box.appendChild(it);
+        }
+      } catch (e) { box.innerHTML = `<div class="notice">Banco de Scripts indisponível: ${esc(e.message)}</div>`; }
+    };
+    loadSkillBank();
+    el.querySelector("#sbRun").onclick = async () => {
+      const out = $("sbOut");
+      const btn = el.querySelector("#sbRun");
+      btn.disabled = true; out.hidden = false; out.textContent = "Executando no Sandbox (com auto-correção)...";
+      try {
+        const r = await fetch("/api/agent/exec", {
+          method: "POST",
+          headers: { "x-central": "1", "content-type": "application/json" },
+          body: JSON.stringify({ codigo: $("sbCode").value, linguagem: $("sbLang").value, tarefa: $("sbTask").value.trim() || "teste_manual", maxTentativas: 3 }),
+        });
+        const j = await r.json().catch(() => ({}));
+        out.textContent = [
+          `Status: ${j.ok ? "SUCESSO" : j.blocked ? "BLOQUEADO PELO SANDBOX" : "FALHA"} (${j.tentativas || 1} tentativa(s))`,
+          j.skillSaved?.file ? `Skill salva: ${j.skillSaved.file}` : "",
+          j.stdout ? `--- STDOUT ---\n${j.stdout.trim()}` : "",
+          j.stderr ? `--- STDERR ---\n${j.stderr.trim()}` : "",
+        ].filter(Boolean).join("\n\n");
+        if (j.ok) loadSkillBank();
+      } catch (e) { out.textContent = "Erro: " + e.message; }
+      finally { btn.disabled = false; }
+    };
+    el.querySelector("#sbSom").onclick = async () => {
+      const out = $("sbOut");
+      const btn = el.querySelector("#sbSom");
+      btn.disabled = true; out.hidden = false; out.textContent = "Capturando tela com Set-of-Mark...";
+      try {
+        const j = await api("/api/vision/som", {});
+        const preview = Object.values(j.somMapa || {}).slice(0, 12).map(x => `[${x.id}] ${x.type}: ${x.label || "(sem texto)"} @ (${x.x}, ${x.y})`).join("\n");
+        out.textContent = `Caixas detectadas: ${j.boxes || 0}\nImagem salva em: ${j.imagemPath || "-"}\n\n${preview || "(nenhum controle visível capturado)"}`;
+      } catch (e) { out.textContent = "Erro Set-of-Mark: " + e.message; }
+      finally { btn.disabled = false; }
+    };
+  }
   const list = el.querySelector("#skList");
   S.skills.forEach((s, i) => {
     const it = document.createElement("div"); it.className = "item";
@@ -2076,10 +2181,10 @@ function renderProviders() {
     const it = document.createElement("div"); it.className = "prov";
     it.innerHTML = `<button class="switch" type="button" role="switch" aria-checked="${p.enabled}" aria-label="Usar ${esc(p.name)}"></button>
       <div style="display:flex;flex-direction:column;gap:8px;min-width:0">
-        <h4>${esc(p.name)} ${p.free ? '<span class="tag">grátis</span>' : ""} ${p.usable ? '<span class="tag cur">pronto</span>' : ""}<a href="${esc(p.keyUrl)}" target="_blank" rel="noopener">${p.local ? "baixar" : "pegar chave"}</a></h4>
+        <h4>${esc(p.name)} ${p.roleTag ? `<span class="tag" style="background:rgba(31,143,95,0.12);color:#1f8f5f;border-color:rgba(31,143,95,0.3)">${esc(p.roleTag)}</span>` : ""} ${p.free ? '<span class="tag">grátis</span>' : ""} ${p.usable ? '<span class="tag cur">pronto</span>' : ""}<a href="${esc(p.keyUrl)}" target="_blank" rel="noopener">${p.local ? "baixar" : "pegar chave"}</a></h4>
         <div class="pf">
           ${p.local ? `<div class="field"><label>Endereço</label><input data-f="base" value="${esc(p.base)}"></div>` : `<div class="field"><label>Chave</label><input data-f="key" type="password" autocomplete="off" placeholder="${p.hasKey ? "salva " + esc(p.keyHint) + " · cole para trocar" : "cole a chave aqui"}"></div>`}
-          <div class="field"><label>Modelo</label><input data-f="model" value="${esc(p.model)}" list="ml-${esc(p.id)}"><datalist id="ml-${esc(p.id)}"></datalist></div>
+          <div class="field"><label>${p.searchOnly ? "Modo de busca" : "Modelo"}</label><input data-f="model" value="${esc(p.model)}" list="ml-${esc(p.id)}"><datalist id="ml-${esc(p.id)}"></datalist></div>
           <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm primary" type="button" data-save>Salvar</button><button class="btn sm" type="button" data-test>Testar</button><button class="btn sm" type="button" data-models>Ver modelos</button></div>
         </div>
         ${p.id === "ollama" ? `
@@ -2132,6 +2237,15 @@ function renderProviders() {
     it.querySelector("[data-test]").onclick = async () => {
       msg.className = "pmsg"; msg.textContent = "Testando…";
       const r = await api("/api/test", { id: p.id }).catch(e => ({ ok: false, error: e.message }));
+      if (r.disabled) {
+        toast(`${p.name} pausado automaticamente (sem créditos/chave inválida). As outras IAs assumem.`);
+        await refreshStatus();
+        renderProviders();
+        const fresh = [...$("provList").querySelectorAll(".prov")].find(el => el.innerHTML.includes(esc(p.name)));
+        const freshMsg = fresh?.querySelector("[data-msg]");
+        if (freshMsg) { freshMsg.className = "pmsg bad"; freshMsg.textContent = r.error; }
+        return;
+      }
       msg.className = "pmsg " + (r.ok ? "ok" : "bad"); msg.textContent = r.ok ? "Funcionando: respondeu \"" + r.reply + "\"" : r.error;
     };
     it.querySelector("[data-models]").onclick = async () => {
@@ -2386,9 +2500,11 @@ const SET_RENDER = {
   skills(b) { renderSkills(b); },
   conectores(b) {
     if (S.mode !== "local") { renderAccount(b); return; }
-    sectionShell(b, "As IAs que a Central e o agente usam. Se uma falhar ou bater o limite, a próxima assume sozinha.", `
+    sectionShell(b, "As IAs e buscadores que a Central e os agentes especialistas usam em paralelo. Se um falhar ou bater o limite, o próximo assume sozinho.", `
       <div class="sect"><h3>Claude pela sua conta</h3><p class="hint">Configure em <button type="button" class="linkbtn" data-sec-go="code">Central de agentes Code</button>.</p></div>
-      <div class="sect"><h3>Inteligências artificiais</h3><div class="list" id="provList"></div></div>`);
+      <div class="sect"><h3>Matriz de Especialistas em Paralelo</h3>
+        <div class="notice" style="margin-bottom:12px"><b>Roteamento automático por tarefa:</b> <b>Perplexity</b> e <b>Tavily</b> alimentam a pesquisa web em tempo real (com fallback gratuito automático se estiverem sem chave); enquanto <b>Claude</b>, <b>Gemini</b>, <b>OpenAI</b>, <b>DeepSeek</b>, <b>Groq</b>, <b>xAI</b> e <b>OpenRouter</b> atuam em paralelo conforme a especialidade (planejamento, código, navegador/PC, multimodal ou velocidade). Ao salvar qualquer chave aqui, o buscador e o empacotador para clientes já passam a usá-la automaticamente.</div>
+        <h3>Inteligências artificiais e Buscadores em Tempo Real</h3><div class="list" id="provList"></div></div>`);
     b.querySelector("[data-sec-go]").onclick = () => { S.setSec = "code"; render(); };
     renderProviders();
   },
@@ -3234,9 +3350,12 @@ const TOOLS_DOC = `Ferramentas do computador do agente:
 - executar_codigo: roda JavaScript (ES2022, sem internet, sem DOM) e devolve o que foi impresso com console.log e o valor do "return". Use para cálculos, ler e transformar dados (CSV, JSON), gerar tabelas, testar lógica. Dentro do código existe o objeto "arquivos" com ler(caminho), salvar(caminho, conteudo) e listar(). Para arquivos grandes, processe com código em vez de ler tudo.
 - criar_planilha: cria uma planilha Excel (.xlsx) de verdade, com cabeçalho colorido, formato de R$ e %, filtros, várias abas e GRÁFICOS (linha, coluna, barra, pizza). Sempre que o usuário pedir Excel, planilha ou gráfico em planilha, use esta ferramenta (no executar_codigo não existe require nem bibliotecas de Excel).
 - escrever_arquivo: cria ou substitui um arquivo da tarefa (.md, .csv, .html, .json, .txt...). Páginas .html devem ser completas e independentes (CSS e JS embutidos).
+- gerar_imagem: gera uma imagem ou ilustração visual (PNG/SVG) a partir de uma descrição e salva nos arquivos da tarefa.
 - ler_arquivo / listar_arquivos: consultar os arquivos da tarefa (inclui os anexos do usuário; PDF, Word, Excel e imagens já foram convertidos para texto/CSV).
 - lembrar: guarda um fato duradouro sobre o usuário na memória (só quando ele pedir ou quando for claramente útil no futuro).`;
-const toolsDoc = () => TOOLS_DOC + (S.web
+const toolsDoc = () => TOOLS_DOC + (S.mode === "local"
+  ? `\n- executar_no_pc: executa script Python, Node.js ou PowerShell no sandbox local com auto-correção e Skill Bank.\n- controlar_tela_pc: mapeia a tela com Set-of-Mark ou executa cliques/digitação/atalhos no computador quando o dono autorizar.\n- acessar_email: lista, lê, responde ou envia e-mails reais (exige autorização do dono para envios externos).`
+  : "") + (S.web
   ? `\n- pesquisar_web: pesquisa na internet e devolve títulos, links e trechos.\n- abrir_pagina: abre um link e devolve o texto da página.\nUse a internet para dados atuais (preços, notícias, leis, empresas) e cite os links usados na resposta final.\nREGRA DE OURO: nunca invente números, preços, datas ou nomes. Todo dado precisa ter vindo de uma página que você abriu, e a planilha ou o texto deve trazer a fonte (link) de cada dado, mais a data da consulta. Se não conseguir confirmar algo, diga claramente que não encontrou em vez de estimar. Se o dado da data pedida ainda não existe (feriado, fim de semana, mercado fechado), entregue o valor mais recente que você encontrou, com a data dele e a fonte. Responda sempre com o número pedido, não só com a explicação. Em lojas, abra a página do produto ou da busca: os preços aparecem na seção "Produtos e preços encontrados na página".`
   : `\nNão há acesso à internet: use seu conhecimento e diga quando um dado pode estar desatualizado.`);
 function hashStr(x) { let h = 0; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return String(h); }
@@ -3341,6 +3460,61 @@ function buildTools(t, step) {
         S.memory.unshift({ text: f, by: "agent", at: Date.now() }); LS.set("memory", S.memory);
         const a = log({ kind: "mem", label: "Guardando na memória", arg: f, running: true }); finish(a, { ok: true, out: f }); return "guardado";
       } },
+    { name: "gerar_imagem", description: "Gera uma imagem/ilustração a partir de um prompt e salva na pasta da tarefa.",
+      inputSchema: { type: "object", properties: { prompt: { type: "string" }, arquivo: { type: "string", description: "Nome desejado, ex.: banner.svg ou logo.png" } }, required: ["prompt"] },
+      async execute(inp) {
+        const pr = String(inp.prompt || "").trim(); if (!pr) throw new Error("prompt vazio");
+        const arq = String(inp.arquivo || `imagem_${Date.now()}.svg`);
+        const a = log({ kind: "write", label: "Gerando imagem", arg: arq, path: arq, running: true });
+        if (S.mode !== "local") {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><rect width="800" height="450" fill="#121e19"/><text x="400" y="225" fill="#fff" text-anchor="middle" font-size="22">${esc(pr.slice(0, 60))}</text></svg>`;
+          t.files[arq] = svg; finish(a, { ok: true, content: svg, out: `Imagem criada: ${arq}` });
+          return `ok: ${arq} gerada`;
+        }
+        const r = await api("/api/image/generate", { prompt: pr, arquivo: arq, task: t.title + " - " + t.id.slice(0, 4) });
+        const content = r.svgContent || `data:${r.mime};base64... (${r.arquivo})`;
+        t.files[r.arquivo] = r.svgContent || `<img src="${r.dataUrl}" alt="${esc(pr)}" style="max-width:100%"/>`;
+        persistLocal(t, r.arquivo, t.files[r.arquivo]);
+        finish(a, { ok: true, path: r.arquivo, content: t.files[r.arquivo], out: `Imagem gerada (${r.provider}): ${r.arquivo}` });
+        return `ok: ${r.arquivo} gerada via ${r.provider}`;
+      } },
+    ...(S.mode === "local" ? [
+      { name: "executar_no_pc", description: "Executa código Python, Node.js ou PowerShell no sandbox local da máquina com auto-correção.",
+        inputSchema: { type: "object", properties: { codigo: { type: "string" }, linguagem: { type: "string", enum: ["python", "javascript", "powershell"] }, tarefa: { type: "string" } }, required: ["codigo"] },
+        async execute(inp) {
+          const lang = String(inp.linguagem || "python"); const cod = String(inp.codigo || "");
+          const a = log({ kind: "code", label: `Executando (${lang})`, arg: String(inp.tarefa || cod.split("\n")[0]).slice(0, 80), code: cod, running: true });
+          const r = await api("/api/agent/exec", { codigo: cod, linguagem: lang, tarefa: String(inp.tarefa || "") });
+          finish(a, { ok: !!r.ok, out: (r.stdout || r.stderr || "").slice(0, 6000) });
+          return (r.ok ? "OK\n" : "ERRO\n") + (r.stdout || r.stderr || "");
+        } },
+      { name: "controlar_tela_pc", description: "Mapeia a tela (Set-of-Mark) ou executa ação física de mouse/teclado autorizada pelo dono.",
+        inputSchema: { type: "object", properties: { acao: { type: "string", enum: ["mapear", "click", "som_click", "type", "key", "scroll", "focus"] }, caixa: { type: "number" }, x: { type: "number" }, y: { type: "number" }, texto: { type: "string" }, janela: { type: "string" } }, required: ["acao"] },
+        async execute(inp) {
+          const acao = String(inp.acao || "mapear");
+          const a = log({ kind: "list", label: "Controlando tela do PC", arg: acao, running: true });
+          if (acao === "mapear") {
+            const r = await api("/api/vision/som", {});
+            finish(a, { ok: !!r.ok, out: `${r.boxesCount || 0} elementos mapeados` });
+            return JSON.stringify(r.mapa || {}).slice(0, 6000);
+          }
+          const r = await api("/api/rpc/actuator", inp);
+          finish(a, { ok: !!r.ok, out: r.stdout || r.stderr || "Executado" });
+          return r.stdout || r.stderr || "ok";
+        } },
+      { name: "acessar_email", description: "Lista, lê, responde ou envia e-mails. Envios exigem autorização explícita do dono.",
+        inputSchema: { type: "object", properties: { acao: { type: "string", enum: ["listar", "ler", "responder", "enviar"] }, id: { type: "string" }, para: { type: "string" }, assunto: { type: "string" }, corpo: { type: "string" }, autorizadoPeloDono: { type: "boolean" } }, required: ["acao"] },
+        async execute(inp) {
+          const a = log({ kind: "list", label: `E-mail (${inp.acao})`, arg: inp.para || inp.assunto || "", running: true });
+          const r = await api("/api/email", inp);
+          if (r.status === "PAUSED_FOR_HUMAN_APPROVAL") {
+            finish(a, { ok: false, out: "Aguardando autorização explícita do dono para enviar e-mail." });
+            return "PAUSED_FOR_HUMAN_APPROVAL: peça confirmação do dono antes de enviar este e-mail.";
+          }
+          finish(a, { ok: !!r.ok, out: JSON.stringify(r).slice(0, 600) });
+          return JSON.stringify(r).slice(0, 6000);
+        } }
+    ] : []),
     ...(S.web ? [
       { name: "pesquisar_web", description: "Pesquisa na internet. Retorna até 8 resultados com título, link e trecho.",
         inputSchema: { type: "object", properties: { consulta: { type: "string" } }, required: ["consulta"] },
@@ -3443,14 +3617,25 @@ Responda só com JSON: {"titulo": "...", "intro": "uma frase dizendo o que você
     turn.plan = passos.map(p => ({ text: p, status: "wait", actions: [] }));
     turn.status = "running"; save(); render();
 
-    // 2) EXECUÇÃO
-    for (let i = 0; i < turn.plan.length; i++) {
+    // 2) EXECUÇÃO COM ROTEAMENTO POR ESPECIALIDADE E PARALELISMO
+    const classifyStepRole = (txt) => {
+      const s = String(txt || "").toLowerCase();
+      if (/(pesquis|busca|not[ií]cia|selic|ipca|cota[cç][aã]o|internet|web)/.test(s)) return "search";
+      if (/(imagem|ilustra|banner|logo|print|ocr|pdf|multimodal|analisar tela)/.test(s)) return "multimodal";
+      if (/(c[oó]digo|script|python|node|html|p[aá]gina|site|planilha|excel|xlsx|calcular|simulador)/.test(s)) return "code_engineer";
+      if (/(e-?mail|whatsapp|navegar|clicar|m[aá]quina|tela|programa|formul[aá]rio)/.test(s)) return "web_computer_use";
+      return "orchestrator";
+    };
+    const isParallelSafe = (stepText) => /(pesquis|busca|listar|ler|gerar imagem|ilustra)/i.test(String(stepText || ""));
+    const runSingleStep = async (i) => {
       const step = turn.plan[i];
+      const stepRole = classifyStepRole(step.text);
+      step.role = stepRole;
       step.status = "doing"; render();
       const done = turn.plan.slice(0, i).map((s, j) => `${j + 1}. ${s.text} — FEITO: ${s.note || ""}`).join("\n");
       const todo = turn.plan.slice(i + 1).map((s, j) => `${i + j + 2}. ${s.text}`).join("\n");
       const res = await sample(
-`Você é um agente autônomo executando UM passo de um plano. Responda em ${lang}.
+`Você é um agente autônomo especialista (${stepRole}) executando UM passo de um plano. Responda em ${lang}.
 ${toolsDoc()}
 ${contextBlock()}
 Pedido do usuário: """${userText}"""
@@ -3464,12 +3649,29 @@ ${todo ? "Próximos passos (NÃO faça agora):\n" + todo : ""}
 Arquivos atuais:
 ${filesSummary(t)}
 
-Faça apenas o passo atual, usando as ferramentas sempre que algo precisar ser lido, calculado, conferido ou salvo. Se o código falhar, corrija e rode de novo.
+Faça apenas o passo atual, usando as ferramentas sempre que algo precisar ser lido, calculado, conferido, gerado ou salvo. Se o código falhar, corrija e rode de novo.
 ARQUIVOS: entregue o MÍNIMO — normalmente UM arquivo principal no formato que o usuário pediu (Excel → criar_planilha com várias abas; relatório → um .md ou .html). Não crie CSVs, testes, rascunhos ou cópias intermediárias: guarde dados intermediários em variáveis dentro do código. Para corrigir um arquivo, salve de novo com o MESMO nome.
 Ao terminar, escreva SOMENTE um resumo de 1 a 3 frases do que foi feito e do resultado obtido (com números reais, se houver). Não escreva a resposta final ao usuário.`,
-        { signal, ...workOpts, tools: buildTools(t, step), onText: ({ text }) => { step.note = lastParagraph(text); render(); } });
+        { signal, ...workOpts, role: stepRole, tools: buildTools(t, step), onText: ({ text }) => { step.note = lastParagraph(text); render(); } });
       step.note = lastParagraph(res.text);
       step.status = "done"; step.closed = turn.plan.length > 2; save(); render();
+    };
+
+    let idx = 0;
+    while (idx < turn.plan.length) {
+      if (isParallelSafe(turn.plan[idx].text)) {
+        const batch = [idx];
+        while (idx + batch.length < turn.plan.length && isParallelSafe(turn.plan[idx + batch.length].text) && batch.length < 3) {
+          batch.push(idx + batch.length);
+        }
+        if (batch.length > 1) {
+          await Promise.all(batch.map((k) => runSingleStep(k)));
+          idx += batch.length;
+          continue;
+        }
+      }
+      await runSingleStep(idx);
+      idx++;
     }
 
     // 3) VERIFICAÇÃO + RESPOSTA

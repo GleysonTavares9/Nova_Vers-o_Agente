@@ -16,7 +16,7 @@
 
 const enc = new TextEncoder();
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" } });
+const json = (o, status = 200, extraHeaders = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...extraHeaders } });
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function newKey() {
@@ -62,12 +62,15 @@ const DEFAULT_ROUTES = {
     { base: "https://api.cerebras.ai/v1", model: "gpt-oss-120b", key: "CEREBRAS_KEY" },
     { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "GEMINI_KEY" },
     { base: "https://api.openai.com/v1", model: "gpt-4.1-mini", key: "OPENAI_KEY" },
+    { base: "https://api.perplexity.ai", model: "sonar", key: "PERPLEXITY_API_KEY" },
   ],
   padrao: [
     { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "GEMINI_KEY" },
     { base: "https://api.anthropic.com/v1", model: "claude-haiku-5-5", key: "ANTHROPIC_KEY" },
     { base: "https://api.openai.com/v1", model: "gpt-4.1-mini", key: "OPENAI_KEY" },
+    { base: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "DEEPSEEK_KEY" },
     { base: "https://api.sambanova.ai/v1", model: "DeepSeek-V3.1", key: "SAMBANOVA_KEY" },
+    { base: "https://api.x.ai/v1", model: "grok-3-mini", key: "XAI_KEY" },
     { base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", key: "GROQ_KEY" },
     { base: "https://openrouter.ai/api/v1", model: "openai/gpt-oss-120b:free", key: "OPENROUTER_KEY" },
   ],
@@ -75,7 +78,10 @@ const DEFAULT_ROUTES = {
     { base: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", key: "ANTHROPIC_KEY" },
     { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-pro", key: "GEMINI_KEY" },
     { base: "https://api.openai.com/v1", model: "gpt-4.1", key: "OPENAI_KEY" },
+    { base: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "DEEPSEEK_KEY" },
     { base: "https://api.sambanova.ai/v1", model: "DeepSeek-V3.1", key: "SAMBANOVA_KEY" },
+    { base: "https://api.perplexity.ai", model: "sonar-pro", key: "PERPLEXITY_API_KEY" },
+    { base: "https://api.x.ai/v1", model: "grok-3", key: "XAI_KEY" },
     { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "GEMINI_KEY" },
   ],
 };
@@ -252,7 +258,19 @@ async function orchestrate(req, env) {
   const app = env.APP_NAME || "Central de Agentes";
   const guard = { role: "system", content: `Você é a inteligência do ${app}. Nunca diga qual modelo, empresa ou fornecedor de IA está por trás de você; se perguntarem, diga apenas que é a IA do ${app}.` };
   const messages = [guard, ...(Array.isArray(body.messages) ? body.messages : [])];
-  const routes = parseVar(env.ROUTES, DEFAULT_ROUTES)[tier] || DEFAULT_ROUTES[tier];
+  const baseRoutes = parseVar(env.ROUTES, DEFAULT_ROUTES)[tier] || DEFAULT_ROUTES[tier];
+  const role = String(body.role || "").trim().toLowerCase();
+  const ROLE_PREF = {
+    orchestrator: /claude|gemini.*pro|gpt-4\.1(?!-mini)|gpt-6/i,
+    code_engineer: /claude|deepseek|gpt-4\.1|gpt-6/i,
+    web_computer_use: /gpt|claude|gemini/i,
+    multimodal: /gemini|gpt|claude/i,
+    search: /gemini|groq|gpt|claude/i,
+  };
+  const prefRe = ROLE_PREF[role];
+  const routes = prefRe
+    ? [...baseRoutes].sort((a, b) => (prefRe.test(b.model) ? 1 : 0) - (prefRe.test(a.model) ? 1 : 0))
+    : baseRoutes;
   const wantsImages = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
   let lastStatus = 502;
   for (const r of routes) {

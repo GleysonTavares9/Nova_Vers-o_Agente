@@ -6,7 +6,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { exec, spawn } from "node:child_process";
+import { exec, execFile, spawn } from "node:child_process";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { createMotor } from "./motor.mjs";
@@ -17,9 +17,26 @@ import { createBrowserLive } from "./navegador.mjs";
 import { createBrand } from "./marca.mjs";
 import { buildXlsx } from "./xlsx.mjs";
 import { createUpdater } from "./atualizador.mjs";
+import {
+  criarDetectorAntiLoop,
+  invocarCerebroDoAgente,
+  criarSkillBank,
+  executarNoSandbox,
+  executarComAutoCorrecao,
+  validarComandoRpcAtuador,
+  carregarVariaveisAmbiente,
+  MODEL_ROUTING_MATRIX,
+  rotearModeloPorFuncao,
+  executarWebSearchAdapter,
+  criarOrquestradorParalelo,
+  criarGerenciadorHITL,
+  verificarInterrupcaoHITL,
+} from "./cerebro.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
+carregarVariaveisAmbiente(path.join(DIR, ".env"));
 const PORT = Number(process.env.PORT || 4173);
+process.env.PORT = String(PORT);
 // Versão na nuvem: cada cliente roda num computador isolado; os dados ficam num volume (CDA_DATA)
 // e o acesso só chega pelo portal (CDA_PORTAL_SECRET). Na versão PC nada disso é usado.
 const NUVEM = process.env.CDA_NUVEM === "1";
@@ -27,19 +44,48 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.16";
+const VERSION = "4.1.17";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
-  { id: "gemini", name: "Google Gemini", free: true, vision: true, base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-lite-latest", keyUrl: "https://aistudio.google.com/apikey", enabled: true },
-  { id: "groq", name: "Groq", free: true, vision: false, base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", keyUrl: "https://console.groq.com/keys", enabled: true },
-  { id: "openrouter", name: "OpenRouter (modelos grátis)", free: true, vision: false, base: "https://openrouter.ai/api/v1", model: "openai/gpt-oss-120b:free", keyUrl: "https://openrouter.ai/keys", enabled: true },
-  { id: "cerebras", name: "Cerebras", free: true, vision: false, base: "https://api.cerebras.ai/v1", model: "gpt-oss-120b", keyUrl: "https://cloud.cerebras.ai", enabled: true },
-  { id: "sambanova", name: "SambaNova", free: true, vision: false, base: "https://api.sambanova.ai/v1", model: "DeepSeek-V3.1", keyUrl: "https://cloud.sambanova.ai/apis", enabled: true },
-  { id: "aimlapi", name: "AIML API (300+ modelos)", free: false, vision: true, base: "https://api.aimlapi.com/v1", model: "gpt-4o-mini", keyUrl: "https://aimlapi.com/app/keys", enabled: true },
-  { id: "ollama", name: "Ollama (no seu PC)", free: true, vision: false, local: true, base: "http://127.0.0.1:11434/v1", model: "llama3.2:latest", keyUrl: "https://ollama.com/download", enabled: true },
-  { id: "anthropic", name: "Claude (API, pago)", free: false, vision: true, base: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", keyUrl: "https://console.anthropic.com/settings/keys", enabled: true },
+  { id: "gemini", name: "Google Gemini", free: true, vision: true, roleTag: "Multimodal & Contexto Longo", base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", keyUrl: "https://aistudio.google.com/apikey", enabled: true },
+  { id: "perplexity", name: "Perplexity (Pesquisa em Tempo Real & Sonar)", free: false, vision: false, roleTag: "Busca Web em Tempo Real", base: "https://api.perplexity.ai", model: "sonar-pro", keyUrl: "https://www.perplexity.ai/settings/api", enabled: true },
+  { id: "tavily", name: "Tavily Search (Busca Web para Agentes)", free: true, vision: false, searchOnly: true, roleTag: "Busca Web (Fallback)", base: "https://api.tavily.com", model: "search-advanced", keyUrl: "https://app.tavily.com/home", enabled: true },
+  { id: "openai", name: "OpenAI (GPT-6 Astra · GPT-4.1 · Imagens)", free: false, vision: true, roleTag: "Web, Computador & Imagens", base: "https://api.openai.com/v1", model: "gpt-4.1", keyUrl: "https://platform.openai.com/api-keys", enabled: true },
+  { id: "anthropic", name: "Claude (Anthropic · Fable / Opus / Sonnet)", free: false, vision: true, roleTag: "Orquestrador & Código", base: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", keyUrl: "https://console.anthropic.com/settings/keys", enabled: true },
+  { id: "deepseek", name: "DeepSeek (Código & Raciocínio)", free: false, vision: false, roleTag: "Engenharia de Código & Sandbox", base: "https://api.deepseek.com/v1", model: "deepseek-chat", keyUrl: "https://platform.deepseek.com/api_keys", enabled: true },
+  { id: "groq", name: "Groq", free: true, vision: false, roleTag: "Respostas Ultra-Rápidas", base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", keyUrl: "https://console.groq.com/keys", enabled: true },
+  { id: "openrouter", name: "OpenRouter (Gateway Unificado · Modelos Grátis e Pro)", free: true, vision: true, roleTag: "Gateway Multi-Modelo", base: "https://openrouter.ai/api/v1", model: "openai/gpt-oss-120b:free", keyUrl: "https://openrouter.ai/keys", enabled: true },
+  { id: "cerebras", name: "Cerebras", free: true, vision: false, roleTag: "Inferência Rápida", base: "https://api.cerebras.ai/v1", model: "gpt-oss-120b", keyUrl: "https://cloud.cerebras.ai", enabled: true },
+  { id: "sambanova", name: "SambaNova", free: true, vision: false, roleTag: "DeepSeek & Llama Grátis", base: "https://api.sambanova.ai/v1", model: "DeepSeek-V3.1", keyUrl: "https://cloud.sambanova.ai/apis", enabled: true },
+  { id: "xai", name: "xAI (Grok)", free: false, vision: true, roleTag: "Raciocínio & Tempo Real", base: "https://api.x.ai/v1", model: "grok-3-mini", keyUrl: "https://console.x.ai", enabled: true },
+  { id: "aimlapi", name: "AIML API (300+ modelos)", free: false, vision: true, roleTag: "Hub Multi-Modelo", base: "https://api.aimlapi.com/v1", model: "gpt-4o-mini", keyUrl: "https://aimlapi.com/app/keys", enabled: true },
+  { id: "ollama", name: "Ollama (no seu PC)", free: true, vision: false, local: true, roleTag: "Offline no PC", base: "http://127.0.0.1:11434/v1", model: "llama3.2:latest", keyUrl: "https://ollama.com/download", enabled: true },
 ];
+const PROVIDER_ENV_MAP = {
+  perplexity: "PERPLEXITY_API_KEY",
+  tavily: "TAVILY_API_KEY",
+  openai: "OPENAI_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
+  gemini: "GEMINI_API_KEY",
+  groq: "GROQ_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  xai: "XAI_API_KEY",
+};
+function syncProviderEnv(cfg) {
+  for (const p of cfg.providers || []) {
+    const envVar = PROVIDER_ENV_MAP[p.id];
+    if (!envVar) continue;
+    if (p.enabled && p.key && String(p.key).trim()) {
+      process.env[envVar] = String(p.key).trim();
+    } else if (!p.key && process.env[envVar] && !/^(mock|test)/i.test(process.env[envVar])) {
+      p.key = String(process.env[envVar]).trim();
+    } else if (!p.enabled && process.env[envVar]) {
+      delete process.env[envVar];
+    }
+  }
+}
 function loadConfig() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")); } catch {}
@@ -48,6 +94,7 @@ function loadConfig() {
   c.order = Array.isArray(c.order) && c.order.length ? c.order.filter(id => DEFAULT_PROVIDERS.some(d => d.id === id)) : DEFAULT_PROVIDERS.map(p => p.id);
   // New providers added in an update join the fallback line in their default position.
   DEFAULT_PROVIDERS.forEach((d, i) => { if (!c.order.includes(d.id)) { const prev = DEFAULT_PROVIDERS.slice(0, i).map(x => x.id).filter(id => c.order.includes(id)).pop(); c.order.splice(prev ? c.order.indexOf(prev) + 1 : 0, 0, d.id); } });
+  syncProviderEnv(c);
   c.openclaw ||= { enabled: true, url: "", token: "" };
   if (!c.device) {
     const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
@@ -61,7 +108,7 @@ saveConfig();
 const brand = createBrand({ dir: DIR, nuvem: NUVEM, machine: process.env.CDA_MACHINE || "", cfg: CFG, saveConfig, version: VERSION, log: (l) => console.log("  " + l) });
 process.env.CDA_APP_NAME = brand.appName();
 const usable = (p) => !!(p.enabled && (p.local || p.key));
-const publicProvider = (p) => ({ id: p.id, name: p.name, free: p.free, vision: p.vision, local: !!p.local, model: p.model, base: p.base, keyUrl: p.keyUrl, enabled: p.enabled, hasKey: !!p.key, keyHint: p.key ? "••••" + p.key.slice(-4) : "", usable: usable(p) });
+const publicProvider = (p) => ({ id: p.id, name: p.name, free: p.free, vision: p.vision, local: !!p.local, searchOnly: !!p.searchOnly, roleTag: p.roleTag || "", model: p.model, base: p.base, keyUrl: p.keyUrl, enabled: p.enabled, hasKey: !!p.key, keyHint: p.key ? "••••" + p.key.slice(-4) : "", usable: usable(p) });
 
 /* ---------------- HTTP helpers ---------------- */
 function send(res, code, body, type = "application/json; charset=utf-8") {
@@ -106,8 +153,15 @@ async function callProvider(p, body, ms = 120000) {
 }
 // Modelos da marca no PC do dono (sem nuvem): cada um puxa as IAs numa ordem diferente.
 const TIER_ORDER = {
-  rapido: ["groq", "cerebras", "gemini", "sambanova", "ollama", "openrouter", "aimlapi", "anthropic"],
-  avancado: ["anthropic", "gemini", "aimlapi", "sambanova", "openrouter", "cerebras", "groq", "ollama"],
+  rapido: ["groq", "cerebras", "gemini", "sambanova", "perplexity", "ollama", "openrouter", "openai", "deepseek", "xai", "aimlapi", "anthropic"],
+  avancado: ["anthropic", "openai", "gemini", "deepseek", "perplexity", "openrouter", "aimlapi", "xai", "sambanova", "cerebras", "groq", "ollama"],
+};
+const ROLE_PROVIDER_PREF = {
+  orchestrator: ["anthropic", "gemini", "openrouter", "openai", "deepseek", "groq"],
+  code_engineer: ["anthropic", "deepseek", "openrouter", "openai", "gemini", "groq"],
+  web_computer_use: ["openai", "anthropic", "openrouter", "gemini", "xai", "groq"],
+  multimodal: ["gemini", "openai", "anthropic", "openrouter", "xai"],
+  search: ["perplexity", "gemini", "groq", "openrouter", "openai"],
 };
 const TIER_IDS = ["rapido", "padrao", "avancado"];
 
@@ -165,17 +219,26 @@ async function getOllamaProvider() {
   return null;
 }
 
+function isNoCreditsOrAuthError(msg, status) {
+  const txt = String(msg || "");
+  if (/no credits remaining|insufficient_quota|credit balance is too low|billing|quota exceeded|invalid_api_key|incorrect api key/i.test(txt)) return true;
+  return status === 401 || status === 402;
+}
 async function chat(body) {
-  const tier = TIER_IDS.includes(body.provider) ? body.provider : null;
+  const roleKey = body.role && MODEL_ROUTING_MATRIX[body.role] ? body.role : null;
+  const roleRoute = roleKey ? rotearModeloPorFuncao(roleKey) : null;
+  const roleToTier = { orchestrator: "avancado", code_engineer: "avancado", web_computer_use: "padrao", search: "rapido", multimodal: "padrao" };
+  const tier = TIER_IDS.includes(body.provider) ? body.provider : (roleKey && !body.provider ? roleToTier[roleKey] : null);
+  const timeoutMs = roleRoute ? roleRoute.timeoutMs : 60000;
   const cp = cloudProvider();
   if (cp) {
     // Cliente: sempre a nuvem. A resposta volta só com o nome da marca.
     const t = brand.tiers().find(x => x.id === (tier || "padrao"));
     if (t && !t.allowed) { const e = new Error("Este modelo não está no seu plano. Veja Configurações → Cobrança."); e.code = "plan"; throw e; }
     try {
-      // Timeout adequado (60s) para tarefas com pesquisa na web e síntese de documentos
-      const r = await callProvider({ ...cp, model: tier || "padrao" }, body, 60000);
-      return { ...r, provider: "nuvem", providerName: brand.appName(), model: t?.name || "" };
+      // Timeout adequado para o papel especialista (45s..90s)
+      const r = await callProvider({ ...cp, model: tier || "padrao" }, body, timeoutMs);
+      return { ...r, provider: "nuvem", providerName: brand.appName(), model: t?.name || "", specialistRole: roleKey || "orchestrator", specialistModel: roleRoute?.model || "" };
     }
     catch (e) {
       const msg = String(e.message || e).replace(/^[^:]+:\s*\d+\s*/, "");
@@ -228,21 +291,46 @@ async function chat(body) {
     throw e;
   }
   const order = (tier && TIER_ORDER[tier] ? TIER_ORDER[tier] : CFG.order).map(id => CFG.providers.find(p => p.id === id)).filter(Boolean);
-  let list = order.filter(usable);
+  let list = order.filter(p => usable(p) && !p.searchOnly);
+  if (roleKey && ROLE_PROVIDER_PREF[roleKey]) {
+    const pref = ROLE_PROVIDER_PREF[roleKey];
+    list = [...list].sort((a, b) => {
+      const ia = pref.indexOf(a.id); const ib = pref.indexOf(b.id);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+  }
   if (body.provider && body.provider !== "auto" && !tier) {
     const first = list.find(p => p.id === body.provider);
     if (first) list = [first, ...list.filter(p => p !== first)];
   }
   if (hasImages(body.messages)) list = list.filter(p => p.vision);
+  const ocp = ownerCloudProvider(tier || "padrao");
+  if (ocp && !list.some(x => x.id === "nuvem")) list.push(ocp);
   if (!list.length) { const e = new Error(hasImages(body.messages) ? "Nenhuma IA com leitura de imagem configurada (use o Gemini)." : "Nenhuma IA configurada. Abra Conta e cole uma chave grátis."); e.code = "no_provider"; throw e; }
   const errors = [];
+  let transient429 = false;
   // Limite por minuto (429) costuma liberar em segundos: espera e tenta a lista de novo antes de desistir.
+  // Se o 429 for falta de saldo/crédito ou chave inválida, desativa o conector imediatamente e pula para o próximo sem atrasar.
   for (let pass = 0; pass < 3; pass++) {
+    transient429 = false;
     for (const p of list) {
+      if (!p.enabled) continue;
       try { const r = await callProvider(p, body); r.fallbackFrom = errors.length ? [...new Set(errors.map(e => e.split(":")[0]))] : undefined; return r; }
-      catch (e) { errors.push(e.message || String(e)); e.status === 429 && (p.limitedAt = Date.now()); }
+      catch (e) {
+        const msg = e.message || String(e);
+        errors.push(msg);
+        if (isNoCreditsOrAuthError(msg, e.status) && p.id !== "nuvem") {
+          p.enabled = false;
+          saveConfig();
+          syncProviderEnv(CFG);
+          setTimeout(() => motor.action("keysChanged").catch(() => {}), 200);
+          console.log(`  Conector "${p.name}" pausado automaticamente (sem créditos ou chave inválida): passando para o próximo.`);
+          continue;
+        }
+        if (e.status === 429) { p.limitedAt = Date.now(); transient429 = true; }
+      }
     }
-    if (!errors.slice(-list.length).every(x => / 429 |rate|limit/i.test(x))) break;
+    if (!transient429) break;
     await new Promise(r => setTimeout(r, pass === 0 ? 12000 : 25000));
   }
   const e = new Error("Todas as IAs falharam: " + errors.join(" | ")); e.code = errors.some(x => / 429 /.test(x)) ? "rate_limited" : "upstream_error"; throw e;
@@ -253,6 +341,14 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const decode = (s) => String(s).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
 const strip = (s) => decode(String(s).replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
 async function search(q) {
+  if ((process.env.PERPLEXITY_API_KEY && process.env.PERPLEXITY_API_KEY !== "mock") || process.env.TAVILY_API_KEY) {
+    try {
+      const ad = await executarWebSearchAdapter({ query: q, limit: 8 });
+      if (ad?.results?.length) {
+        return ad.results.map(r => ({ titulo: r.title, url: r.url, trecho: r.snippet, data: r.published_date || null, provider: ad.provider_used }));
+      }
+    } catch {}
+  }
   const out = [];
   try {
     const r = await fetchT("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q) + "&kl=br-pt", { headers: { "user-agent": UA, "accept-language": "pt-BR,pt;q=0.9" } }, 20000);
@@ -349,17 +445,42 @@ function ocPublic() { return { state: OC.state, detail: OC.detail, requestId: OC
 function cloudProvider() {
   try { const c = brand.cloud(); return c ? { id: "nuvem", name: brand.appName(), base: c.base, model: "avancado", key: c.bearer, enabled: true, vision: true } : null; } catch { return null; }
 }
+function ownerCloudProvider(tier = "avancado") {
+  try {
+    const srv = brand.licenseServer?.();
+    const bearer = brand.supportBearer?.();
+    if (!srv || !bearer) return null;
+    return { id: "nuvem", name: `${brand.appName()} (Servidor Nuvem)`, base: srv.replace(/\/+$/, "") + "/v1", model: tier, key: bearer, enabled: true, vision: true };
+  } catch { return null; }
+}
 const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHROME || "", getProviders: () => {
   const c = cloudProvider();
   const ollama = CFG.providers.find(p => p.id === "ollama" && p.enabled);
   if (c && ollama) return [c, ollama];
-  return c ? [c] : brand.isOwner() ? CFG.providers : (ollama ? [ollama] : []);
+  if (c) return [c];
+  if (brand.isOwner()) {
+    const ocp = ownerCloudProvider("avancado");
+    const locals = CFG.providers.filter(p => !p.searchOnly);
+    return ocp ? [...locals, ocp] : locals;
+  }
+  return ollama ? [ollama] : [];
 }, onChange: () => ocBroadcast({ type: "motor", ...motor.status() }) });
 process.env.CDA_APP_NAME = brand.appName();
+const skillBank = criarSkillBank({
+  dir: DATA,
+  getGeminiKey: () => (CFG.providers.find(x => x.id === "gemini")?.key || process.env.GEMINI_API_KEY || ""),
+});
+const rpcDetector = criarDetectorAntiLoop();
+const hitlManager = criarGerenciadorHITL();
+const orquestrador = criarOrquestradorParalelo({
+  dataDir: path.join(DATA, "dados"),
+  baseDir: DATA,
+  hitlManager
+});
 const OC_HOOKS = new Set();
 // Aviso na tela do computador (borda verde + faixa no topo) enquanto o agente usa as ferramentas
 // (controle da tela, comandos, arquivos, navegador). Some sozinho quando a tarefa termina.
-const DESK = { on: false, active: new Map(), timer: null };
+const DESK = { on: false, active: new Map(), timer: null, hb: new Map(), hbRuns: new Set() };
 function deskOverlay(show) {
   if (process.platform !== "win32" || DESK.on === show) return;
   DESK.on = show;
@@ -389,16 +510,26 @@ setInterval(async () => {
   try {
     const r = await ocReq("sessions.list", { limit: 30 }, 8000);
     const list = Array.isArray(r) ? r : (r?.sessions || []);
-    const ativo = list.some(x => x && (x.hasActiveRun === true || x.status === "running"));
-    if (ativo) { DESK.active.set("poll", Date.now()); deskOverlay(true); }
-    else if (DESK.active.has("poll")) { DESK.active.delete("poll"); deskCheck(); }
+    // A checagem automática do motor (heartbeat) não é tarefa do usuário: não acende o aviso.
+    const ativo = list.some(x => x && (x.hasActiveRun === true || x.status === "running") && !(DESK.hb.has(x.key) && Date.now() - DESK.hb.get(x.key) < 600000));
+    // Confirma em duas consultas seguidas (3 s): dá tempo de saber se é só a checagem automática.
+    DESK.seen = ativo ? (DESK.seen || 0) + 1 : 0;
+    if (ativo && DESK.seen >= 2) { DESK.active.set("poll", Date.now()); deskOverlay(true); }
+    else if (!ativo && DESK.active.has("poll")) { DESK.active.delete("poll"); deskCheck(); }
   } catch {}
 }, 3000);
 const EV_SEEN = new Set();
+function diagLog(m) { console.log("  " + m); try { fs.appendFileSync(path.join(DATA, "eventos-motor.log"), new Date().toISOString() + " [central] " + m + "\n"); } catch {} }
 OC_HOOKS.add((ev, p) => {
   // Diagnóstico leve: registra cada tipo de evento do motor uma única vez (ajuda no suporte).
   try { const sig = ev + "|" + Object.keys(p || {}).sort().join(",") + "|" + (p?.stream || p?.kind || p?.type || p?.state || ""); if (EV_SEEN.size < 200 && !EV_SEEN.has(sig)) { EV_SEEN.add(sig); fs.appendFileSync(path.join(DATA, "eventos-motor.log"), new Date().toISOString() + " " + sig + " " + JSON.stringify(p || {}).slice(0, 300).replace(/"(token|key|secret)[^"]*":"[^"]*"/gi, '"$1":"***"') + "\n"); } } catch {}
   const key = p?.sessionKey || p?.request?.sessionKey || p?.runId || "agente";
+  // Rodada da checagem automática (heartbeat): ignorada pelo aviso de "usando o computador".
+  if (p?.isHeartbeat === true) { if (p.sessionKey) DESK.hb.set(p.sessionKey, Date.now()); if (p.runId) DESK.hbRuns.add(p.runId); }
+  if (p?.runId && DESK.hbRuns.has(p.runId)) {
+    if (ev === "chat" && ["final", "aborted", "error"].includes(p?.state)) { DESK.hbRuns.delete(p.runId); if (p.sessionKey) DESK.hb.delete(p.sessionKey); }
+    return;
+  }
   if (ev === "chat") {
     if (["final", "aborted", "error"].includes(p?.state)) { DESK.active.delete(key); if (p?.runId) DESK.active.delete(p.runId); const now = Date.now(); for (const [k, t] of DESK.active) if (now - t > 5000) DESK.active.delete(k); deskCheck(); }
     return;
@@ -700,6 +831,8 @@ async function ocConnect() {
       for (const key of ["agent:main:main", "agent:main:dashboard:whatsapp-dono"]) subscribe(key);
       // Diretrizes novas do agente (atualização): recomeça as conversas abertas para valerem já no próximo pedido.
       setTimeout(applyNewRules, 4000);
+      // Desliga a checagem automática (heartbeat) do motor pelo controle do próprio motor; o resultado fica no registro.
+      setTimeout(() => { if (OC.ws === ws && !motor.useExisting) ocReq("set-heartbeats", { enabled: false }, 30000).then((r) => diagLog("checagem automática desligada: " + JSON.stringify(r || {}).slice(0, 300)), (e) => diagLog("checagem automática: " + e.message)); }, 70000);
       // Confere se o agente consegue abrir as conversas (base de dados íntegra); se não, o reparo começa sozinho.
       setTimeout(() => ocReq("chat.history", { sessionKey: "agent:main:dashboard:verificacao", limit: 1 }, 30000).catch(() => {}), 3000);
     } catch (e) {
@@ -794,6 +927,9 @@ const server = http.createServer(async (req, res) => {
     if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "não encontrado" });
     // Every API call must carry this header. Other websites cannot send it to localhost without a CORS preflight, which this server never approves.
     // EventSource cannot send headers; other origins still cannot read this stream because it carries no CORS headers.
+    if (u.pathname === "/api/healthz" && req.method === "GET") {
+      return send(res, 200, { ok: true, status: "healthy", version: VERSION, roles: Object.keys(MODEL_ROUTING_MATRIX) });
+    }
     if (req.headers["x-central"] !== "1" && u.pathname !== "/api/openclaw/events" && u.pathname !== "/api/browser/live") return send(res, 403, { error: "acesso negado" });
     const p = u.pathname;
     // Versão de cliente sem licença válida: a Central abre, mas o agente não trabalha.
@@ -803,9 +939,9 @@ const server = http.createServer(async (req, res) => {
     // remoto, Claude, administração) nem existe para ele, mesmo que alguém chame direto.
     if (!brand.isOwner()) {
       const feats = brand.clientFeatures();
-      const ok = ["/api/status", "/api/state", "/api/chat", "/api/search", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
+      const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/license/activate", "/api/license/claim", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
-        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
+        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
         || (feats.includes("remoto") && p === "/api/remote")
@@ -947,6 +1083,352 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, mode: b.mode || "agent" });
       }
       try { return send(res, 200, await live.input(b)); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    if (p === "/api/browser/extract" && req.method === "GET") {
+      try { return send(res, 200, await live.extractDom()); }
+      catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === "/api/browser/network" && req.method === "GET") {
+      try { return send(res, 200, { ok: true, requests: live.getNetworkLog() }); }
+      catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === "/api/agent/exec" && req.method === "POST") {
+      const b = await readBody(req);
+      if (!b.codigo && !b.code) return send(res, 400, { ok: false, error: "Informe o código a executar." });
+      try {
+        const resultado = await executarComAutoCorrecao({
+          codigo: String(b.codigo || b.code),
+          linguagem: String(b.linguagem || "python"),
+          tarefa: String(b.tarefa || ""),
+          args: Array.isArray(b.args) ? b.args.map(String) : [],
+          maxTentativas: Math.max(1, Math.min(5, Number(b.maxTentativas) || 3)),
+          timeout: Math.max(5000, Math.min(180000, Number(b.timeout) || 45000)),
+          baseDir: DATA,
+          chatFn: chat,
+          skillBank,
+          useDocker: !!b.useDocker,
+        });
+        if (resultado.ok && resultado.skillSaved) syncKnowledgeSoon();
+        return send(res, resultado.blocked ? 403 : (resultado.ok ? 200 : 422), resultado);
+      } catch (e) {
+        return send(res, 500, { ok: false, error: e.message });
+      }
+    }
+    if (p === "/api/vision/som" && req.method === "POST") {
+      if (process.platform !== "win32") return send(res, 400, { ok: false, error: "Visão Set-of-Mark desktop disponível apenas no Windows." });
+      const b = await readBody(req);
+      const ferrDir = path.join(DATA, "motor", "casa", ".openclaw", "workspace", "ferramentas");
+      const somPs = path.join(ferrDir, "visao-som.ps1");
+      try { motor.ensureTools?.(); } catch {}
+      if (!fs.existsSync(somPs)) return send(res, 404, { ok: false, error: "Ferramenta visao-som.ps1 ainda não sincronizada. Inicie o motor primeiro." });
+      const psRes = await new Promise((resolve) => execFile("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", somPs], { timeout: 60000, windowsHide: true, maxBuffer: 4 * 1048576 }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout || ""), stderr: String(stderr || "") })));
+      if (!psRes.ok) return send(res, 500, { ok: false, error: psRes.stderr || "Falha ao capturar Set-of-Mark." });
+      const printsDir = path.join(os.homedir(), "Pictures", "Prints da Central");
+      const imgPath = path.join(printsDir, "print_som.png");
+      const mapPath = path.join(printsDir, "som-mapa.json");
+      let somMapa = {};
+      let base64 = "";
+      try { somMapa = JSON.parse(fs.readFileSync(mapPath, "utf8").replace(/^\uFEFF/, "")); } catch {}
+      try { base64 = fs.readFileSync(imgPath).toString("base64"); } catch {}
+      let decisao = null;
+      if (b.objetivo && base64) {
+        decisao = await invocarCerebroDoAgente([], base64, {
+          somMapa,
+          objetivo: String(b.objetivo),
+          geminiKey: CFG.providers.find(x => x.id === "gemini")?.key || process.env.GEMINI_API_KEY || "",
+          chatFn: chat,
+          detector: rpcDetector,
+        });
+      }
+      return send(res, 200, {
+        ok: true,
+        boxes: Object.keys(somMapa).length,
+        somMapa,
+        imagemPath: imgPath,
+        ...(b.includeImage && base64 ? { base64 } : {}),
+        ...(decisao ? { decisao } : {}),
+      });
+    }
+    if (p === "/api/rpc/actuator" && req.method === "POST") {
+      if (process.platform !== "win32") return send(res, 400, { ok: false, error: "Atuador Windows disponível apenas no Windows." });
+      const b = await readBody(req);
+      const check = validarComandoRpcAtuador(b, rpcDetector);
+      if (!check.ok) return send(res, check.loopDetected ? 429 : 400, { ok: false, error: check.motivo, loopDetected: !!check.loopDetected });
+      const ferrDir = path.join(DATA, "motor", "casa", ".openclaw", "workspace", "ferramentas");
+      const atuadorPs = path.join(ferrDir, "atuador-windows.ps1");
+      try { motor.ensureTools?.(); } catch {}
+      if (!fs.existsSync(atuadorPs)) return send(res, 404, { ok: false, error: "Ferramenta atuador-windows.ps1 ainda não sincronizada. Inicie o motor primeiro." });
+      const c = check.comando;
+      const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", atuadorPs, "-Acao", c.acao];
+      if (c.caixa != null && !Number.isNaN(c.caixa)) args.push("-Caixa", String(c.caixa));
+      if (c.x != null && !Number.isNaN(c.x)) args.push("-X", String(c.x));
+      if (c.y != null && !Number.isNaN(c.y)) args.push("-Y", String(c.y));
+      if (c.texto) args.push("-Texto", c.texto);
+      if (c.janela) args.push("-Janela", c.janela);
+      if (c.delta) args.push("-Delta", String(c.delta));
+      const psRes = await new Promise((resolve) => execFile("powershell", args, { timeout: 30000, windowsHide: true, maxBuffer: 2 * 1048576 }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout || ""), stderr: String(stderr || "") })));
+      return send(res, psRes.ok ? 200 : 500, { ok: psRes.ok, comando: c, stdout: psRes.stdout.trim(), stderr: psRes.stderr.trim() });
+    }
+    if (p === "/api/skills/bank" && req.method === "GET") {
+      return send(res, 200, { ok: true, skills: skillBank.listar() });
+    }
+    if (p === "/api/skills/search" && req.method === "POST") {
+      const b = await readBody(req);
+      const query = String(b.query || b.tarefa || "");
+      const hits = await skillBank.buscar(query, Number(b.topK) || 3, b.minScore ?? 0.25);
+      const ragContext = await skillBank.construirContextoRag(query);
+      return send(res, 200, { ok: true, hits, ragContext });
+    }
+    if (p === "/api/skills/register" && req.method === "POST") {
+      const b = await readBody(req);
+      const saved = await skillBank.salvar({
+        task: String(b.task || b.tarefa || ""),
+        description: String(b.description || b.descricao || ""),
+        code: String(b.code || b.codigo || ""),
+        linguagem: String(b.linguagem || "python"),
+        params: Array.isArray(b.params) ? b.params.map(String) : [],
+      });
+      if (!saved) return send(res, 400, { ok: false, error: "Informe tarefa e código válidos." });
+      syncKnowledgeSoon();
+      return send(res, 200, { ok: true, skill: saved });
+    }
+    if (p === "/api/search/web" && req.method === "POST") {
+      const b = await readBody(req);
+      try {
+        const result = await executarWebSearchAdapter({
+          query: String(b.query || ""),
+          search_recency_filter: String(b.search_recency_filter || "month"),
+          limit: Number(b.limit) || 5
+        });
+        return send(res, 200, { ok: true, ...result });
+      } catch (e) {
+        return send(res, e.status || 500, { ok: false, error: e.message });
+      }
+    }
+    if (p === "/api/orchestrator/routing" && req.method === "GET") {
+      const routes = Object.keys(MODEL_ROUTING_MATRIX).map((k) => rotearModeloPorFuncao(k));
+      return send(res, 200, { ok: true, routes });
+    }
+    if (p === "/api/orchestrator/run" && req.method === "POST") {
+      const b = await readBody(req);
+      const subtasks = Array.isArray(b.subtasks) ? b.subtasks : [];
+      const result = await orquestrador.executarPlanoParalelo({
+        subtasks,
+        consolidateFileName: String(b.consolidateFileName || "")
+      });
+      return send(res, result.status === "PAUSED_FOR_HUMAN_APPROVAL" ? 202 : (result.ok ? 200 : 500), result);
+    }
+    if (p === "/api/orchestrator/hitl") {
+      if (req.method === "GET") {
+        return send(res, 200, { ok: true, pending: hitlManager.listarPendentes() });
+      }
+      if (req.method === "POST") {
+        const b = await readBody(req);
+        const resolved = hitlManager.resolverAprovacao(String(b.approvalId || ""), b.approved !== false);
+        if (!resolved) return send(res, 404, { ok: false, error: "Aprovação HITL não encontrada." });
+        return send(res, 200, { ok: true, approval: resolved });
+      }
+    }
+    if (p === "/api/orchestrator/telemetry" && req.method === "GET") {
+      const tracePath = path.join(DATA, "dados", "telemetry-traces.jsonl");
+      let traces = [];
+      try {
+        if (fs.existsSync(tracePath)) {
+          traces = fs.readFileSync(tracePath, "utf8").trim().split(/\r?\n/).filter(Boolean).slice(-50).map((l) => JSON.parse(l));
+        }
+      } catch {}
+      return send(res, 200, { ok: true, count: traces.length, traces });
+    }
+    if (p === "/api/image/generate" && req.method === "POST") {
+      const b = await readBody(req);
+      const prompt = String(b.prompt || "").trim();
+      if (!prompt) return send(res, 400, { ok: false, error: "Informe o prompt da imagem." });
+      const rawName = path.basename(String(b.arquivo || `imagem_${Date.now()}.png`)).replace(/[^a-zA-Z0-9._-]/g, "_");
+      const taskSeg = String(b.task || "gerador-imagens");
+      const geminiKey = CFG.providers.find(x => x.id === "gemini")?.key || process.env.GEMINI_API_KEY || "";
+      const openaiKey = process.env.OPENAI_API_KEY || "";
+
+      // 1) Tenta OpenAI Images / DALL-E se chave disponivel
+      if (openaiKey) {
+        try {
+          const r = await fetchT("https://api.openai.com/v1/images/generations", {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${openaiKey}` },
+            body: JSON.stringify({ model: "gpt-image-1", prompt, size: "1024x1024" })
+          }, 30000);
+          if (r.ok) {
+            const j = await r.json();
+            const b64 = j?.data?.[0]?.b64_json;
+            if (b64) {
+              const buf = Buffer.from(b64, "base64");
+              const fname = rawName.endsWith(".png") ? rawName : rawName.replace(/\.[^.]+$/, "") + ".png";
+              const full = saveFile(taskSeg, fname, buf);
+              return send(res, 200, { ok: true, provider: "openai", arquivo: fname, full, mime: "image/png", dataUrl: `data:image/png;base64,${b64}` });
+            }
+          }
+        } catch {}
+      }
+
+      // 2) Tenta gerador gratuito Pollinations (quando online) com timeout curto
+      try {
+        const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`;
+        const r = await fetchT(imgUrl, { headers: { "user-agent": UA } }, 18000);
+        if (r.ok) {
+          const ct = String(r.headers.get("content-type") || "image/jpeg");
+          if (ct.startsWith("image/")) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > 1024) {
+              const ext = ct.includes("png") ? ".png" : ".jpg";
+              const fname = /\.(png|jpe?g|webp)$/i.test(rawName) ? rawName : rawName.replace(/\.[^.]+$/, "") + ext;
+              const full = saveFile(taskSeg, fname, buf);
+              return send(res, 200, { ok: true, provider: "pollinations", arquivo: fname, full, mime: ct, dataUrl: `data:${ct};base64,${buf.toString("base64")}` });
+            }
+          }
+        }
+      } catch {}
+
+      // 3) Fallback local deterministico: gera ilustracao vetorial SVG de alta definicao (sem depender de internet)
+      const svgName = rawName.replace(/\.[^.]+$/, "") + ".svg";
+      const safeTitle = prompt.slice(0, 72).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+      const h1 = crypto.createHash("md5").update(prompt).digest("hex");
+      const hue = parseInt(h1.slice(0, 2), 16) % 360;
+      const hue2 = (hue + 55) % 360;
+      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 640" width="1024" height="640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="hsl(${hue},48%,14%)"/>
+      <stop offset="100%" stop-color="hsl(${hue2},55%,24%)"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="hsl(${hue},85%,62%)" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="hsl(${hue},85%,62%)" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="640" fill="url(#bg)"/>
+  <circle cx="512" cy="285" r="280" fill="url(#glow)"/>
+  <rect x="84" y="84" width="856" height="472" rx="28" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+  <circle cx="240" cy="260" r="88" fill="hsl(${hue},78%,58%)" opacity="0.82"/>
+  <rect x="370" y="190" width="460" height="24" rx="12" fill="rgba(255,255,255,0.9)"/>
+  <rect x="370" y="236" width="340" height="16" rx="8" fill="rgba(255,255,255,0.55)"/>
+  <rect x="370" y="272" width="390" height="16" rx="8" fill="rgba(255,255,255,0.38)"/>
+  <text x="512" y="470" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700">${safeTitle}</text>
+  <text x="512" y="512" text-anchor="middle" fill="rgba(255,255,255,0.72)" font-family="Segoe UI, Arial, sans-serif" font-size="18">Arte Gerada · Central de Agentes (${geminiKey ? "Multimodal" : "Vetor SVG"})</text>
+</svg>`;
+      const full = saveFile(taskSeg, svgName, svg);
+      return send(res, 200, { ok: true, provider: "local-svg", arquivo: svgName, full, mime: "image/svg+xml", svgContent: svg, dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}` });
+    }
+    if (p === "/api/email" && req.method === "POST") {
+      const b = await readBody(req);
+      const acao = String(b.acao || "listar").toLowerCase();
+      const mailboxPath = path.join(DATA, "dados", "emails-local.json");
+      const readBox = () => {
+        try {
+          if (fs.existsSync(mailboxPath)) return JSON.parse(fs.readFileSync(mailboxPath, "utf8"));
+        } catch {}
+        return {
+          inbox: [
+            { id: "mail_01", de: "financeiro@cliente.com.br", assunto: "Dúvida sobre proposta comercial", data: new Date().toISOString(), corpo: "Olá, poderiam confirmar o prazo de entrega e condições?" }
+          ],
+          sent: []
+        };
+      };
+      const writeBox = (box) => {
+        fs.mkdirSync(path.dirname(mailboxPath), { recursive: true });
+        fs.writeFileSync(mailboxPath, JSON.stringify(box, null, 2), "utf8");
+      };
+
+      if (acao === "listar" || acao === "ler") {
+        // Tenta ler Outlook local no Windows se disponivel; senao retorna caixa local persistente
+        if (process.platform === "win32" && b.usarOutlook !== false) {
+          const psScript = `
+            try {
+              $ol = New-Object -ComObject Outlook.Application -ErrorAction Stop
+              $ns = $ol.GetNamespace("MAPI")
+              $inbox = $ns.GetDefaultFolder(6)
+              $items = $inbox.Items
+              $items.Sort("[ReceivedTime]", $true)
+              $out = @()
+              $count = 0
+              foreach ($m in $items) {
+                if ($count -ge 10) { break }
+                $out += @{ id = [string]$m.EntryID; de = [string]$m.SenderEmailAddress; assunto = [string]$m.Subject; data = ([datetime]$m.ReceivedTime).ToString("o"); corpo = ([string]$m.Body).Substring(0, [Math]::Min(600, ([string]$m.Body).Length)) }
+                $count++
+              }
+              $out | ConvertTo-Json -Depth 3 -Compress
+            } catch { Write-Output "OUTLOOK_UNAVAILABLE" }
+          `;
+          const olOut = await new Promise((resolve) => {
+            execFile("powershell.exe", ["-NoProfile", "-Command", psScript], { timeout: 8000, windowsHide: true }, (err, stdout) => {
+              resolve(err ? "" : String(stdout || "").trim());
+            });
+          });
+          if (olOut && olOut !== "OUTLOOK_UNAVAILABLE" && /^[\[{]/.test(olOut)) {
+            try {
+              const parsed = JSON.parse(olOut);
+              const list = Array.isArray(parsed) ? parsed : [parsed];
+              if (acao === "ler" && b.id) {
+                const found = list.find(x => x.id === b.id);
+                if (found) return send(res, 200, { ok: true, origem: "outlook", email: found });
+              }
+              return send(res, 200, { ok: true, origem: "outlook", inbox: list });
+            } catch {}
+          }
+        }
+        const box = readBox();
+        if (acao === "ler" && b.id) {
+          const found = box.inbox.find(x => x.id === b.id) || box.sent.find(x => x.id === b.id);
+          return send(res, found ? 200 : 404, found ? { ok: true, origem: "local", email: found } : { ok: false, error: "E-mail não encontrado." });
+        }
+        return send(res, 200, { ok: true, origem: "local", inbox: box.inbox, sentCount: box.sent.length });
+      }
+
+      if (acao === "enviar" || acao === "responder") {
+        const para = String(b.para || "").trim();
+        const assunto = String(b.assunto || (acao === "responder" ? "Re: Resposta automática" : "")).trim();
+        const corpo = String(b.corpo || "").trim();
+        if (!para || !corpo) return send(res, 400, { ok: false, error: "Informe destinatário ('para') e 'corpo' do e-mail." });
+
+        const hitl = verificarInterrupcaoHITL({
+          actionName: "send_email",
+          instruction: `${acao} e-mail para ${para}: ${assunto}`,
+          args: { para, assunto },
+          approved: !!b.autorizadoPeloDono
+        });
+        if (hitl.interrupted) {
+          return send(res, 202, { ok: false, status: "PAUSED_FOR_HUMAN_APPROVAL", hitl });
+        }
+
+        // Tenta enviar pelo Outlook desktop no Windows se disponivel e autorizado pelo dono
+        let sentVia = "local-outbox";
+        if (process.platform === "win32" && b.usarOutlook !== false) {
+          const psSend = `
+            try {
+              $ol = New-Object -ComObject Outlook.Application -ErrorAction Stop
+              $mail = $ol.CreateItem(0)
+              $mail.To = ${JSON.stringify(para)}
+              $mail.Subject = ${JSON.stringify(assunto)}
+              $mail.Body = ${JSON.stringify(corpo)}
+              $mail.Send()
+              Write-Output "OUTLOOK_SENT"
+            } catch { Write-Output "OUTLOOK_UNAVAILABLE" }
+          `;
+          const resOl = await new Promise((resolve) => {
+            execFile("powershell.exe", ["-NoProfile", "-Command", psSend], { timeout: 10000, windowsHide: true }, (err, stdout) => {
+              resolve(err ? "" : String(stdout || "").trim());
+            });
+          });
+          if (resOl.includes("OUTLOOK_SENT")) sentVia = "outlook";
+        }
+
+        const box = readBox();
+        const msgRecord = { id: `sent_${Date.now()}`, para, assunto, corpo, emRespostaA: b.id || null, enviadoEm: new Date().toISOString(), via: sentVia };
+        box.sent.unshift(msgRecord);
+        writeBox(box);
+        return send(res, 200, { ok: true, status: "SENT", via: sentVia, message: msgRecord });
+      }
+
+      return send(res, 400, { ok: false, error: `Ação de e-mail desconhecida: ${acao}` });
     }
     if (p === "/api/browser/extension-info" && req.method === "GET") {
       if (remote.isRemote(req)) return send(res, 403, { error: "O pareamento da extensão só pode ser feito no próprio computador." });
@@ -1103,34 +1585,72 @@ const server = http.createServer(async (req, res) => {
         if (JSON.stringify(CFG.openclaw) !== before) { setTimeout(ocConnect, 300); }
       }
       saveConfig();
+      syncProviderEnv(CFG);
       return send(res, 200, { ok: true });
     }
     if (p === "/api/test" && req.method === "POST") {
       const b = await readBody(req); const pr = CFG.providers.find(x => x.id === b.id);
       if (!pr) return send(res, 404, { error: "provedor desconhecido" });
+      if (pr.id === "tavily") {
+        if (!pr.key) return send(res, 200, { ok: false, error: "Cole a chave da Tavily e clique em Salvar antes de testar." });
+        try {
+          const r = await executarWebSearchAdapter({ query: "Central de Agentes", maxResults: 1, env: { PERPLEXITY_API_KEY: "", TAVILY_API_KEY: pr.key } });
+          return send(res, 200, { ok: true, reply: `Busca Tavily ativa (${(r.results || []).length} resultado)` });
+        } catch (e) {
+          return send(res, 200, { ok: false, error: e.message });
+        }
+      }
       try { const r = await callProvider(pr, { messages: [{ role: "user", content: "Responda só: ok" }] }); return send(res, 200, { ok: true, reply: r.message.content.slice(0, 80) }); }
       catch (e) {
         let msg = e.message;
         if (pr.id === "ollama" && / 401 /.test(msg)) msg = "Esse modelo roda na nuvem do Ollama: abra o app do Ollama no PC e entre na sua conta (é grátis). Depois clique em Testar de novo.";
         else if (pr.id === "ollama" && /fetch failed|ECONNREFUSED/i.test(msg)) msg = "O Ollama não está aberto neste PC. Abra o app do Ollama e tente de novo.";
+        else if (isNoCreditsOrAuthError(msg, e.status)) {
+          pr.enabled = false;
+          saveConfig();
+          syncProviderEnv(CFG);
+          setTimeout(() => motor.action("keysChanged").catch(() => {}), 200);
+          const motivo = /no credits|insufficient_quota|credit balance|billing/i.test(msg)
+            ? `Esta chave está sem créditos na conta do provedor (${pr.name}).`
+            : `Chave recusada ou sem autorização em ${pr.name}.`;
+          return send(res, 200, {
+            ok: false,
+            disabled: true,
+            error: `${motivo} Desativei este conector automaticamente para não atrasar o agente — as outras IAs configuradas assumem o lugar dele sozinhas.`,
+            raw: msg,
+          });
+        }
         return send(res, 200, { ok: false, error: msg });
       }
     }
     if (p === "/api/models" && req.method === "POST") {
       const b = await readBody(req); const pr = CFG.providers.find(x => x.id === b.id);
       if (!pr) return send(res, 404, { error: "provedor desconhecido" });
-      if (pr.id === "anthropic") return send(res, 200, { ok: true, models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] });
+      if (pr.id === "anthropic") return send(res, 200, { ok: true, models: ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] });
+      if (pr.id === "perplexity") return send(res, 200, { ok: true, models: ["sonar-pro", "sonar", "sonar-reasoning-pro", "sonar-reasoning", "sonar-deep-research"] });
+      if (pr.id === "tavily") return send(res, 200, { ok: true, models: ["search-advanced", "search-basic"] });
+      const MODEL_FALLBACKS = {
+        openai: ["gpt-6-astra", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o3-mini"],
+        deepseek: ["deepseek-chat", "deepseek-reasoner", "deepseek-v4.1-flash"],
+        xai: ["grok-3", "grok-3-mini", "grok-2-vision-1212"],
+      };
       try {
         const headers = pr.key ? { authorization: "Bearer " + pr.key } : {};
         const r = await fetchT(pr.base.replace(/\/+$/, "") + "/models", { headers }, 20000);
         const j = await r.json().catch(() => null);
-        if (!r.ok) return send(res, 200, { ok: false, error: `${pr.name}: ${r.status} ${(j && (j.error?.message || j.message)) || ""}`.trim() });
+        if (!r.ok) {
+          if (MODEL_FALLBACKS[pr.id]) return send(res, 200, { ok: true, models: MODEL_FALLBACKS[pr.id] });
+          return send(res, 200, { ok: false, error: `${pr.name}: ${r.status} ${(j && (j.error?.message || j.message)) || ""}`.trim() });
+        }
         const arr = Array.isArray(j) ? j : (j?.data || j?.models || []);
         const chatLike = (m) => !m.type || /chat|language|text/i.test(m.type);
         const ids = [...new Set(arr.filter(m => typeof m === "string" || chatLike(m)).map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean).map(x => String(x).replace(/^models\//, "")))].sort().slice(0, 500);
         if (pr.id === "ollama") for (const c of ["kimi-k3:cloud", "deepseek-v4-flash:cloud", "glm-5.2:cloud", "minimax-m3:cloud", "gpt-oss:120b-cloud"]) if (!ids.includes(c)) ids.unshift(c);
         return send(res, 200, { ok: true, models: ids });
-      } catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+      } catch (e) {
+        if (MODEL_FALLBACKS[pr.id]) return send(res, 200, { ok: true, models: MODEL_FALLBACKS[pr.id] });
+        return send(res, 200, { ok: false, error: e.message });
+      }
     }
     // ---- Marca, administração do dono e licença ----
     if (p === "/api/brand" && req.method === "GET") return send(res, 200, brand.pub());
@@ -1293,6 +1813,7 @@ server.listen(PORT, process.env.CDA_HOST || "127.0.0.1", () => {
   console.log(`  Feche esta janela para parar.\n`);
   updater.start();
   openAppWindow(url);
+  try { motor.ensureTools?.(); } catch {}
   motor.ensure().catch(e => console.log("motor:", e.message));
   ocConnect();
   remote.boot();

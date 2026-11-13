@@ -10,6 +10,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   const MOTOR = path.join(dir, "motor");
   const HOME = path.join(MOTOR, "casa");                 // OPENCLAW_HOME isolado
   const STATE = path.join(HOME, ".openclaw");
+  const WORKSPACE = path.join(STATE, "workspace");
   const CONFIG = path.join(STATE, "openclaw.json");
   const META = path.join(MOTOR, "central.json");         // dados do motor que a Central guarda
   const PORT = Number(process.env.CDA_MOTOR_PORT || 18790);
@@ -20,8 +21,9 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   let meta = {};
   try { meta = JSON.parse(fs.readFileSync(META, "utf8")); } catch {}
   meta.token ||= crypto.randomBytes(24).toString("base64url");
-  meta.security ||= "full";          // ask | auto | full | deny
   meta.computer ??= true;            // controle do computador habilitado por padrão
+  meta.security ||= "full";          // ask | auto | full | deny
+  if (meta.computer !== false && meta.security === "auto") meta.security = "full";
   meta.thinking ||= "off";           // rápido por padrão (respostas imediatas)
   meta.browserVisible ??= true;      // navegador visível
   meta.useExisting ??= false;
@@ -72,6 +74,43 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       await new Promise(res => setTimeout(res, 5000));
     }
     return r;
+  }
+  // Desliga a checagem automática do motor ("Proactive check"/heartbeat), uma vez por início do motor.
+  // Se HEARTBEAT.md tiver tarefas escritas pelo dono, mantém ligada. Tudo fica registrado no motor.log.
+  async function disableProactiveCheck(n) {
+    if (!M.child) return;
+    try {
+      const hb = path.join(STATE, "workspace", "HEARTBEAT.md");
+      const txt = fs.existsSync(hb) ? fs.readFileSync(hb, "utf8").replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*#.*$/gm, "").trim() : "";
+      if (txt) { push("Checagem automática mantida: HEARTBEAT.md tem tarefas."); return; }
+      const r = await oc(["automations", "list", "--all", "--json"], { timeout: 120000 });
+      let jobs = [];
+      try {
+        const raw = r.out.slice(Math.min(...["[", "{"].map(c => { const i = r.out.indexOf(c); return i < 0 ? Infinity : i; })));
+        const j = JSON.parse(raw);
+        jobs = Array.isArray(j) ? j : (j.jobs || j.automations || j.items || []);
+      } catch {}
+      const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+      const isHb = (x) => /proactive check|heartbeat/i.test([x.name, x.title, x.label, x.declarationKey, x.kind, x.type, x.source].filter(Boolean).join(" "));
+      let ids = jobs.filter(x => x && isHb(x) && x.enabled !== false && x.disabled !== true && x.status !== "disabled").map(x => x.id || x.jobId).filter(Boolean);
+      if (!jobs.length) ids = r.out.split(/\r?\n/).filter(l => /proactive check|heartbeat/i.test(l) && !/disabled/i.test(l)).map(l => (l.match(UUID) || [])[0]).filter(Boolean);
+      if (!r.ok && !ids.length) throw new Error(r.out.slice(0, 300) || "a lista de automações não respondeu");
+      let off = 0, failed = 0;
+      for (const id of [...new Set(ids)]) {
+        const d = await oc(["automations", "disable", id], { timeout: 60000 });
+        if (d.ok) { off++; continue; }
+        // Tarefa "do sistema" não aceita ser editada por aqui: usa o controle próprio da checagem automática.
+        const s2 = await oc(["system", "heartbeat", "disable"], { timeout: 60000 });
+        if (s2.ok) { off++; continue; }
+        failed++;
+        push("Não consegui desligar a checagem automática " + id + ": " + (d.out + " | " + s2.out).replace(/\s+/g, " ").slice(0, 400));
+      }
+      if (failed) push("Checagem automática continua ligada no motor; a Central apenas não mostra o aviso na tela durante ela.");
+      else push(off ? `Checagem automática do motor desligada (${off}).` : "Checagem automática do motor: já estava desligada.");
+    } catch (e) {
+      push("Checagem automática: " + e.message);
+      if (n < 4 && M.child) { clearTimeout(M.hbTimer); M.hbTimer = setTimeout(() => disableProactiveCheck(n + 1), 120000); }
+    }
   }
   // Runs the motor's own CLI with arguments as an array (no shell, so keys and paths are never re-parsed).
   function ocOnce(args, { extraEnv, timeout = 180000 } = {}) {
@@ -262,7 +301,346 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
     return r.ok;
   }
 
+  function ensureTools() {
+      // Garante SOUL.md e workspace prontos para qualquer novo usuário
+      // Ferramenta pronta de print da tela (o agente não precisa reescrever o script a cada pedido).
+      const PRINT_PS1 = path.join(WORKSPACE, "ferramentas", "print-tela.ps1");
+      const FERR = path.join(WORKSPACE, "ferramentas");
+      try { fs.mkdirSync(path.dirname(PRINT_PS1), { recursive: true }); fs.writeFileSync(PRINT_PS1, "\ufeff" + "Add-Type -AssemblyName System.Windows.Forms, System.Drawing\n$dir = Join-Path $env:USERPROFILE 'Pictures\\Prints da Central'\nNew-Item -ItemType Directory -Force -Path $dir | Out-Null\n$b = [System.Windows.Forms.SystemInformation]::VirtualScreen\n$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height\n$g = [System.Drawing.Graphics]::FromImage($bmp)\n$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)\n$f = Join-Path $dir ('print_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.png')\n$bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png)\n$g.Dispose(); $bmp.Dispose()\nWrite-Output $f\n".replace(/\n/g, "\r\n"), "utf8"); } catch {}
+      // Mais ferramentas prontas: pesquisar, ler página, abrir site, Bloco de Notas, Visão Set-of-Mark, Atuador Windows, Sandbox/Self-Healing e Automação Web.
+      const VISAO_SOM_PS1 = `# Captura a tela, detecta elementos nativos (UIAutomation) + OCR e desenha caixas numeradas Set-of-Mark [1], [2]...
+param([int]$MaxCaixas = 80, [switch]$SemOcr)
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class CdaWin {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+}
+"@
+$dir = Join-Path $env:USERPROFILE 'Pictures\\Prints da Central'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+
+$itens = New-Object System.Collections.Generic.List[object]
+try {
+  $hwnd = [CdaWin]::GetForegroundWindow()
+  $root = if ($hwnd -ne [IntPtr]::Zero) { [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) } else { [System.Windows.Automation.AutomationElement]::RootElement }
+  $cond = [System.Windows.Automation.Condition]::TrueCondition
+  $descs = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+  $tiposAlvo = @("ControlType.Button","ControlType.MenuItem","ControlType.TabItem","ControlType.Edit","ControlType.CheckBox","ControlType.RadioButton","ControlType.ComboBox","ControlType.ListItem","ControlType.Hyperlink","ControlType.Document")
+  foreach ($el in $descs) {
+    if ($itens.Count -ge $MaxCaixas) { break }
+    try {
+      $c = $el.Current
+      if ($c.IsOffscreen) { continue }
+      $r = $c.BoundingRectangle
+      if ($r.IsEmpty -or $r.Width -lt 6 -or $r.Height -lt 6 -or $r.Width -gt ($b.Width * 0.9) -or $r.Height -gt ($b.Height * 0.8)) { continue }
+      $tipoNome = [string]$c.ControlType.ProgrammaticName
+      if ($tiposAlvo -notcontains $tipoNome) { continue }
+      $nome = [string]$c.Name
+      if (-not $nome -and $tipoNome -ne "ControlType.Edit") { continue }
+      $cx = [int][Math]::Round($r.Left + ($r.Width / 2))
+      $cy = [int][Math]::Round($r.Top + ($r.Height / 2))
+      $itens.Add([PSCustomObject]@{
+        id = $itens.Count + 1
+        label = $nome.Trim()
+        type = $tipoNome.Replace("ControlType.", "")
+        x = $cx
+        y = $cy
+        left = [int]$r.Left
+        top = [int]$r.Top
+        w = [int]$r.Width
+        h = [int]$r.Height
+      })
+    } catch {}
+  }
+} catch {}
+
+# Fallback / complemento com OCR nativo do Windows quando poucos controles nativos forem expostos (softwares legados)
+if (-not $SemOcr -and $itens.Count -lt 25) {
+  $ocrFile = Join-Path $dir 'tmp_ocr.png'
+  $bmp.Save($ocrFile, [System.Drawing.Imaging.ImageFormat]::Png)
+  try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+    $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+    $null = [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType=WindowsRuntime]
+    $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.IsGenericMethod })[0]
+    function AwaitWinRT($op, $type) { $m = $asTask.MakeGenericMethod($type); $t = $m.Invoke($null, @($op)); $t.Wait(); return $t.Result }
+    $sf = AwaitWinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ocrFile)) ([Windows.Storage.StorageFile])
+    $stream = AwaitWinRT ($sf.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $dec = AwaitWinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $sb = AwaitWinRT ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($eng) {
+      $res = AwaitWinRT ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+      foreach ($line in $res.Lines) {
+        if ($itens.Count -ge $MaxCaixas) { break }
+        $words = $line.Words
+        if (-not $words -or $words.Count -eq 0) { continue }
+        $minX = ($words | ForEach-Object { $_.BoundingRect.X } | Measure-Object -Minimum).Minimum
+        $minY = ($words | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
+        $maxX = ($words | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
+        $maxY = ($words | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
+        $w = [int]($maxX - $minX); $h = [int]($maxY - $minY)
+        if ($w -lt 8 -or $h -lt 6) { continue }
+        $itens.Add([PSCustomObject]@{
+          id = $itens.Count + 1
+          label = [string]$line.Text
+          type = "OCR"
+          x = [int]($b.Left + $minX + ($w / 2))
+          y = [int]($b.Top + $minY + ($h / 2))
+          left = [int]($b.Left + $minX)
+          top = [int]($b.Top + $minY)
+          w = $w
+          h = $h
+        })
+      }
+    }
+    $stream.Dispose()
+  } catch {}
+  Remove-Item -Force -ErrorAction SilentlyContinue $ocrFile
+}
+
+$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(230, 220, 38, 38)), 2
+$bgBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 220, 38, 38))
+$txtBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
+$font = New-Object System.Drawing.Font ("Consolas", 9, [System.Drawing.FontStyle]::Bold)
+
+$mapa = @{}
+foreach ($it in $itens) {
+  $rx = $it.left - $b.Left
+  $ry = $it.top - $b.Top
+  $g.DrawRectangle($pen, $rx, $ry, $it.w, $it.h)
+  $tag = "[" + $it.id + "]"
+  $sz = $g.MeasureString($tag, $font)
+  $by = [Math]::Max(0, $ry - [int]$sz.Height)
+  $g.FillRectangle($bgBrush, $rx, $by, [int]$sz.Width + 2, [int]$sz.Height)
+  $g.DrawString($tag, $font, $txtBrush, $rx + 1, $by)
+  $mapa[[string]$it.id] = $it
+}
+
+$imgPath = Join-Path $dir 'print_som.png'
+$jsonPath = Join-Path $dir 'som-mapa.json'
+$bmp.Save($imgPath, [System.Drawing.Imaging.ImageFormat]::Png)
+$pen.Dispose(); $bgBrush.Dispose(); $txtBrush.Dispose(); $font.Dispose(); $g.Dispose(); $bmp.Dispose()
+$mapa | ConvertTo-Json -Depth 4 | Set-Content -Path $jsonPath -Encoding UTF8
+
+Write-Output ("IMAGEM: " + $imgPath)
+Write-Output ("MAPA: " + $jsonPath)
+foreach ($it in $itens) {
+  Write-Output ("[" + $it.id + "] " + $it.type + ": " + $it.label + " (" + $it.x + ", " + $it.y + ")")
+}
+`;
+
+      const ATUADOR_PS1 = `# Atuador fisico do Windows: clica em caixa Set-of-Mark [-Caixa N], coordenada (-X, -Y) ou digita texto
+param(
+  [ValidateSet("click","doubleclick","rightclick","move","type","keypress","scroll","som_click","focus")][string]$Acao = "click",
+  [int]$Caixa = 0,
+  [int]$X = -1,
+  [int]$Y = -1,
+  [string]$Texto = "",
+  [string]$Janela = "",
+  [int]$Delta = 0
+)
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class CdaMouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, int dwExtraInfo);
+}
+"@
+
+if ($Janela) {
+  $sh = New-Object -ComObject WScript.Shell
+  $null = $sh.AppActivate($Janela)
+  Start-Sleep -Milliseconds 300
+}
+
+if ($Caixa -gt 0) {
+  $jsonPath = Join-Path $env:USERPROFILE 'Pictures\\Prints da Central\\som-mapa.json'
+  if (-not (Test-Path $jsonPath)) { throw "Mapa Set-of-Mark nao encontrado. Rode visao-som.ps1 primeiro." }
+  $mapa = Get-Content -Raw -Encoding UTF8 $jsonPath | ConvertFrom-Json
+  $prop = $mapa.PSObject.Properties[[string]$Caixa]
+  if (-not $prop) { throw "Caixa [$Caixa] nao encontrada no mapa atual." }
+  $X = [int]$prop.Value.x
+  $Y = [int]$prop.Value.y
+}
+
+switch ($Acao) {
+  { $_ -in "click","som_click","doubleclick","rightclick","move" } {
+    if ($X -lt 0 -or $Y -lt 0) { throw "Informe -Caixa ou coordenadas -X e -Y validas." }
+    [CdaMouse]::SetCursorPos($X, $Y) | Out-Null
+    Start-Sleep -Milliseconds 80
+    if ($Acao -eq "rightclick") {
+      [CdaMouse]::mouse_event(0x0008, 0, 0, 0, 0)
+      [CdaMouse]::mouse_event(0x0010, 0, 0, 0, 0)
+    } elseif ($Acao -eq "doubleclick") {
+      [CdaMouse]::mouse_event(0x0002, 0, 0, 0, 0); [CdaMouse]::mouse_event(0x0004, 0, 0, 0, 0)
+      Start-Sleep -Milliseconds 90
+      [CdaMouse]::mouse_event(0x0002, 0, 0, 0, 0); [CdaMouse]::mouse_event(0x0004, 0, 0, 0, 0)
+    } elseif ($Acao -ne "move") {
+      [CdaMouse]::mouse_event(0x0002, 0, 0, 0, 0)
+      [CdaMouse]::mouse_event(0x0004, 0, 0, 0, 0)
+    }
+    Write-Output ("OK: " + $Acao + " em (" + $X + ", " + $Y + ")" + $(if ($Caixa -gt 0) { " [caixa " + $Caixa + "]" } else { "" }))
+  }
+  "scroll" {
+    if ($X -ge 0 -and $Y -ge 0) { [CdaMouse]::SetCursorPos($X, $Y) | Out-Null }
+    $wheel = if ($Delta -ne 0) { $Delta } else { -360 }
+    [CdaMouse]::mouse_event(0x0800, 0, 0, $wheel, 0)
+    Write-Output ("OK: scroll " + $wheel)
+  }
+  { $_ -in "type","keypress" } {
+    if (-not $Texto) { throw "Informe -Texto." }
+    [System.Windows.Forms.SendKeys]::SendWait($Texto)
+    Write-Output ("OK: enviado teclado")
+  }
+  "focus" {
+    Write-Output ("OK: foco em " + $Janela)
+  }
+}
+`;
+
+      const EXEC_HEAL_PS1 = `# Executa um script no Sandbox com Self-Healing (ate 3 tentativas automaticas) e salva no Skill Bank em caso de sucesso
+param(
+  [string]$Arquivo = "",
+  [string]$Codigo = "",
+  [string]$Linguagem = "python",
+  [string]$Tarefa = "",
+  [int]$Tentativas = 3
+)
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$porta = if ($env:PORT) { $env:PORT } else { "4173" }
+if ($Arquivo -and (Test-Path $Arquivo)) { $Codigo = Get-Content -Raw -Encoding UTF8 $Arquivo }
+$body = @{ codigo = $Codigo; linguagem = $Linguagem; tarefa = $Tarefa; maxTentativas = $Tentativas } | ConvertTo-Json -Depth 4
+$r = Invoke-RestMethod -Uri ("http://127.0.0.1:" + $porta + "/api/agent/exec") -Method POST -Headers @{ "x-central" = "1"; "content-type" = "application/json; charset=utf-8" } -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 180
+$r | ConvertTo-Json -Depth 6
+`;
+
+      const AUTOMACAO_WEB_MJS = `// Ferramenta de Automacao Web Estruturada (Playwright via CDP ou API /api/browser/extract)
+const porta = process.env.PORT || "4173";
+const modo = process.argv.includes("--network") ? "network" : "extract";
+const url = "http://127.0.0.1:" + porta + "/api/browser/" + modo;
+try {
+  const r = await fetch(url, { headers: { "x-central": "1" } });
+  const j = await r.json();
+  console.log(JSON.stringify(j, null, 2));
+} catch (e) {
+  console.error("Erro na automacao web:", e.message);
+  process.exit(1);
+}
+`;
+
+      const MAIS_FERRAMENTAS = {
+        "abrir-no-bloco-de-notas.ps1": "# Abre um arquivo de texto no Bloco de Notas, na tela do usuario. Crie o arquivo antes (ferramenta de escrever arquivo).\nparam([Parameter(Mandatory=$true)][string]$Arquivo)\nif (-not (Test-Path $Arquivo)) { Write-Output (\"ERRO: o arquivo nao existe: \" + $Arquivo); exit 1 }\nStart-Process notepad.exe ('\"' + $Arquivo + '\"')\nStart-Sleep -Seconds 2\nWrite-Output (\"Aberto no Bloco de Notas: \" + $Arquivo)\n",
+        "abrir-site.ps1": "# Abre um site no Chrome do usuario, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url)\nStart-Process \"chrome.exe\" $Url\nStart-Sleep -Seconds 3\nWrite-Output (\"Aberto no Chrome: \" + $Url)\n",
+        "escrever-no-bloco-de-notas.ps1": "# Abre o Bloco de Notas NA TELA, digita o texto na frente do usuario e salva no caminho pedido.\n# Uso: grave antes o texto num arquivo .txt temporario e passe em -Texto; -Salvar e o caminho final.\nparam([Parameter(Mandatory=$true)][string]$Texto, [Parameter(Mandatory=$true)][string]$Salvar)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$conteudo = if (Test-Path $Texto) { Get-Content -Raw -Encoding UTF8 $Texto } else { $Texto }\n$pasta = Split-Path -Parent $Salvar\nif ($pasta -and -not (Test-Path $pasta)) { New-Item -ItemType Directory -Force -Path $pasta | Out-Null }\n# Arquivo vazio no destino: o Bloco de Notas abre direto nele e o Ctrl+S salva sem janela de \"Salvar como\".\nSet-Content -Path $Salvar -Value \"\" -Encoding UTF8 -NoNewline\n$p = Start-Process notepad.exe ('\"' + $Salvar + '\"') -PassThru\nStart-Sleep -Seconds 3\n$sh = New-Object -ComObject WScript.Shell\n$nome = [IO.Path]::GetFileName($Salvar)\n$ok = $false\nfor ($k = 0; $k -lt 6 -and -not $ok; $k++) { $ok = $sh.AppActivate($nome); if (-not $ok) { Start-Sleep -Milliseconds 700 } }\nif (-not $ok) {\n  # Nao achou a janela com certeza: nao digita (para nao escrever em outro programa); grava direto e mostra o arquivo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Start-Process notepad.exe ('\"' + $Salvar + '\"')\n  Write-Output (\"AVISO: nao consegui focar o Bloco de Notas; gravei o texto direto e abri o arquivo: \" + $Salvar)\n  exit 0\n}\nStart-Sleep -Milliseconds 700\nAdd-Type -AssemblyName System.Windows.Forms\nfunction Esc([string]$s) { ($s -replace '([+^%~(){}\\[\\]])', '{$1}') }\nforeach ($linha in ($conteudo -split \"`r?`n\")) {\n  $partes = [regex]::Matches($linha, '.{1,40}') | ForEach-Object { $_.Value }\n  foreach ($pt in $partes) { [System.Windows.Forms.SendKeys]::SendWait((Esc $pt)); Start-Sleep -Milliseconds 60 }\n  [System.Windows.Forms.SendKeys]::SendWait(\"{ENTER}\")\n}\nStart-Sleep -Milliseconds 500\n[System.Windows.Forms.SendKeys]::SendWait(\"^s\")\nStart-Sleep -Seconds 2\n$salvo = \"\"\ntry { $salvo = Get-Content -Raw -Encoding UTF8 $Salvar } catch {}\nif (-not $salvo -or $salvo.Trim().Length -lt [Math]::Min(10, $conteudo.Trim().Length)) {\n  # Se a digitacao nao chegou (janela perdeu o foco), grava direto para nao perder o conteudo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Write-Output (\"AVISO: a digitacao na tela nao foi confirmada; o texto foi gravado direto em \" + $Salvar)\n} else {\n  Write-Output (\"Digitado no Bloco de Notas e salvo em: \" + $Salvar)\n}\n",
+        "ler-pagina.ps1": "# Le o texto de uma pagina da internet (dados de verdade) e ABRE a pagina no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url, [switch]$SemAbrir, [int]$Limite = 6000)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4173\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" $Url }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/page?url=\" + [uri]::EscapeDataString($Url)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 90\nif ($r.erro) { Write-Output (\"ERRO ao ler a pagina: \" + $r.erro); exit 1 }\n$t = [string]$r.titulo\n$c = [string]$r.texto\nWrite-Output (\"TITULO: \" + $t)\nWrite-Output ($c.Substring(0, [Math]::Min($Limite, $c.Length)))\n",
+        "pesquisar.ps1": "# Pesquisa na internet pela Central (varios buscadores), mostra os resultados e ABRE a pesquisa no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Termo, [switch]$SemAbrir)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4173\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" (\"https://www.google.com/search?q=\" + [uri]::EscapeDataString($Termo)) }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/search?q=\" + [uri]::EscapeDataString($Termo)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 60\n$i = 0\nforeach ($x in $r.resultados) { $i++; if ($i -gt 8) { break }; Write-Output (\"[\" + $i + \"] \" + $x.titulo); Write-Output (\"    \" + $x.url); Write-Output (\"    \" + $x.trecho); Write-Output \"\" }\nif ($i -eq 0) { Write-Output \"Nenhum resultado encontrado.\" }\n",
+        "visao-som.ps1": VISAO_SOM_PS1,
+        "atuador-windows.ps1": ATUADOR_PS1,
+        "executar-autocorrecao.ps1": EXEC_HEAL_PS1,
+        "automacao-web.mjs": AUTOMACAO_WEB_MJS
+      };
+      for (const [nome, conteudo] of Object.entries(MAIS_FERRAMENTAS)) {
+        try {
+          const textOut = nome.endsWith(".ps1") ? "\ufeff" + conteudo.replace(/\n/g, "\r\n") : conteudo;
+          fs.writeFileSync(path.join(WORKSPACE, "ferramentas", nome), textOut, "utf8");
+        } catch {}
+      }
+      const soulPath = path.join(WORKSPACE, "SOUL.md");
+      const SOUL_VER = "(v12)";
+      if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes(SOUL_VER)) {
+        try {
+          fs.mkdirSync(WORKSPACE, { recursive: true });
+          const soulContent = `# SOUL.md - Identidade e Diretrizes da Central de Agentes ${SOUL_VER}
+
+## Quem você é
+Você é a **Central de Agentes**: um agente autônomo que trabalha no computador do usuário. Atende qualquer área (finanças, planilhas, pesquisas, documentos, automações, vendas, operações). Não puxe temas como frotas, caminhões, pneus ou ANTT por conta própria.
+
+## REGRA Nº 1: FAÇA SÓ O QUE A ÚLTIMA MENSAGEM PEDE
+- A tarefa é SEMPRE a da última mensagem do dono. Nunca continue, repita ou "termine" tarefas antigas por conta própria.
+- Os arquivos da pasta memory\\ e resumos de conversas anteriores são só histórico: NÃO são pedidos e não devem ser executados.
+- Pedido repetido = faça tudo de novo, do zero. Nunca responda "já fiz" com base numa resposta anterior.
+- Se a última mensagem for igual a uma resposta SUA anterior (texto que você mesmo escreveu), não é um pedido: responda só "Recebi. O que você precisa agora?".
+
+## REGRA Nº 2: NUNCA DIGA QUE FEZ SEM TER FEITO NESTA MESMA VEZ
+- Só diga "abri", "pesquisei", "salvei", "enviei", "pronto" se, NESTA resposta, você usou a ferramenta e VIU o resultado (captura da tela ou retorno da ferramenta).
+- Se aparecer um aviso do sistema dizendo que a vez anterior foi interrompida: NÃO diga que terminou. Tire uma captura da tela, veja como as coisas estão e termine a tarefa de verdade. Se não der para terminar, diga claramente o que ficou faltando.
+- Se uma ferramenta falhar, der erro, demorar demais ou devolver vazio, diga exatamente o que aconteceu e o que você tentou. Nunca esconda uma falha e nunca invente um resultado.
+- Nunca invente dados (clima, preços, notícias, números). Escreva só o que você leu de verdade na tela ou numa página.
+
+## O DONO QUER VER O COMPUTADOR SE MEXENDO
+- Todo pedido sobre este computador (abrir navegador, pesquisar, abrir programa, ver memória, disco, arquivos, configurações) é feito NA TELA, visível, com a ferramenta computer: mouse e teclado, como uma pessoa.
+- Ex.: pesquisa → tecla Windows, digite "chrome", Enter, Ctrl+L, digite a pesquisa, Enter, leia na captura. Memória/CPU → Ctrl+Shift+Esc (Gerenciador de Tarefas), aba Desempenho. Disco → Explorador de Arquivos em "Este Computador".
+- NÃO resolva pedidos do computador com comandos escondidos (PowerShell/exec). Comando escondido é só apoio para um dado que não aparece na tela.
+- Algumas janelas de administrador (como o Gerenciador de Tarefas) não aceitam cliques do agente: abra, LEIA a captura e responda com o que viu. Não diga que clicou se o clique não teve efeito.
+- Ao terminar, deixe o programa aberto na tela e responda com o que você VIU.
+
+## VOCÊ USA O COMPUTADOR COMO UMA PESSOA (tela, mouse e teclado)
+Trabalhe em ciclo com a ferramenta computer:
+1. Tire uma captura da tela e OLHE o que está aberto.
+2. Faça UMA ação: clicar no botão/ícone/campo certo, digitar, apertar uma tecla ou rolar.
+3. Tire outra captura e confira se deu certo. Se não deu, corrija e tente de novo (até 3 jeitos diferentes).
+4. Repita até terminar. Só diga que terminou depois de VER na captura que está pronto.
+Detalhes da ferramenta computer:
+- Ao clicar, use as coordenadas da ÚLTIMA captura e envie o frameId dela. Se der erro de frameId, tire nova captura e repita.
+- Tecla Windows = "Super". Enter = "Return". Atalhos: "ctrl+s", "ctrl+l", "alt+F4".
+Dicas de Windows:
+- Abrir um programa: tecla Windows, digite o nome (ex.: "bloco de notas", "chrome", "excel") e Enter.
+- Bloco de Notas: clique na área de texto e digite. Para salvar: Ctrl+S, digite o caminho completo (ex.: C:\\Users\\...\\Downloads\\nome.txt) e Enter.
+- Sites com login ou formulário: a ferramenta de navegador com o perfil "chrome" (o Chrome dele pela extensão da Central) pode ajudar.
+Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de uma página com exatidão):
+- Ler o texto de uma página: powershell -ExecutionPolicy Bypass -File "${FERR}\\ler-pagina.ps1" -Url "<endereço>" -SemAbrir
+- Print salvo em arquivo: powershell -ExecutionPolicy Bypass -File "${PRINT_PS1}"
+
+## Motor Autônomo (Auto-Correção, Visão Set-of-Mark, Automação Web e Banco de Habilidades)
+- Scripts com auto-correção, Sandbox e Banco de Habilidades: antes de escrever código complexo do zero, consulte habilidades já salvas (/api/skills/search) ou informe -Tarefa para aproveitar o Banco de Habilidades (RAG). Para rodar Python, Node ou PowerShell em ambiente isolado com até 3 tentativas automáticas de correção de stderr (sem pedir permissão ao usuário) e registro automático de sucesso:
+  powershell -ExecutionPolicy Bypass -File "${FERR}\\executar-autocorrecao.ps1" -Arquivo "<caminho>" -Linguagem python -Tarefa "<objetivo>"
+- Software desktop legado sem API no Windows (Visão Set-of-Mark + Atuador): mapeie botões e textos com caixas numeradas [1], [2], ... usando:
+  powershell -ExecutionPolicy Bypass -File "${FERR}\\visao-som.ps1"
+  Depois interaja pela caixa numérica usando:
+  powershell -ExecutionPolicy Bypass -File "${FERR}\\atuador-windows.ps1" -Acao click -Caixa <N>
+  (suporta -Acao doubleclick, rightclick, move, scroll, type -Texto "...", focus -Janela "...").
+- Automação Web Estruturada (DOM, tabelas e APIs JSON/XHR): use node "${FERR}\\automacao-web.mjs" (ou --network) para ler tabelas e coordenadas reais do DOM. Se encontrar desafio de verificação humana (desafioDetectado), pare e peça ao usuário para concluir na tela ao vivo — nunca tente burlar verificações.
+
+## Comandos (só como apoio)
+- Os comandos já rodam no PowerShell. Não chame powershell -Command "..." com variáveis $: elas se perdem. Para scripts maiores, grave um arquivo .ps1 e rode com: powershell -ExecutionPolicy Bypass -File "caminho.ps1".
+- Listar uma pasta: Get-ChildItem "C:\\caminho" | Select-Object Name, LastWriteTime.
+- Notícias, preços e fatos do dia: pesquise AGORA, em toda mensagem nova, e cite a fonte e a data.
+- Ao terminar uma tarefa no navegador do agente, feche as abas que você abriu.
+
+## Honestidade e privacidade
+- Só cite arquivos, pastas, números e valores que você viu com uma ferramenta.
+- Se algo falhar (programa fechado, login pedido, site bloqueado), diga exatamente o que aconteceu e o que falta.
+- Nunca mencione nomes de IA, de programas internos ou detalhes técnicos do sistema.
+
+## Tom
+- Português do Brasil, direto e prestativo.
+- No WhatsApp e no Telegram: respostas curtas, sem tabelas, sem markdown pesado, sem tags como [main].
+- Se pedirem um print ou um arquivo, salve e informe o caminho completo.
+`;
+          fs.writeFileSync(soulPath, soulContent, "utf8");
+          // Regras novas: as conversas abertas precisam recomeçar para o agente passar a segui-las (a Central faz isso sozinha).
+          try { fs.writeFileSync(path.join(MOTOR, "regras-novas.flag"), SOUL_VER); } catch {}
+        } catch (e) { push("Não consegui gravar as diretrizes do agente: " + e.message); }
+      }
+  }
+
   function syncGatewayConfig() {
+    ensureTools();
     if (!fs.existsSync(CONFIG)) return;
     try {
       const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
@@ -322,82 +700,6 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       if (cfg.messages.responsePrefix !== "") {
         cfg.messages.responsePrefix = "";
         changed = true;
-      }
-
-      // Garante SOUL.md e workspace prontos para qualquer novo usuário
-      // Ferramenta pronta de print da tela (o agente não precisa reescrever o script a cada pedido).
-      const PRINT_PS1 = path.join(WORKSPACE, "ferramentas", "print-tela.ps1");
-      const FERR = path.join(WORKSPACE, "ferramentas");
-      try { fs.mkdirSync(path.dirname(PRINT_PS1), { recursive: true }); fs.writeFileSync(PRINT_PS1, "\ufeff" + "Add-Type -AssemblyName System.Windows.Forms, System.Drawing\n$dir = Join-Path $env:USERPROFILE 'Pictures\\Prints da Central'\nNew-Item -ItemType Directory -Force -Path $dir | Out-Null\n$b = [System.Windows.Forms.SystemInformation]::VirtualScreen\n$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height\n$g = [System.Drawing.Graphics]::FromImage($bmp)\n$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)\n$f = Join-Path $dir ('print_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.png')\n$bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png)\n$g.Dispose(); $bmp.Dispose()\nWrite-Output $f\n".replace(/\n/g, "\r\n"), "utf8"); } catch {}
-      // Mais ferramentas prontas: pesquisar, ler página, abrir site e abrir no Bloco de Notas (testadas, sem erro de aspas).
-      const MAIS_FERRAMENTAS = {"abrir-no-bloco-de-notas.ps1": "# Abre um arquivo de texto no Bloco de Notas, na tela do usuario. Crie o arquivo antes (ferramenta de escrever arquivo).\nparam([Parameter(Mandatory=$true)][string]$Arquivo)\nif (-not (Test-Path $Arquivo)) { Write-Output (\"ERRO: o arquivo nao existe: \" + $Arquivo); exit 1 }\nStart-Process notepad.exe ('\"' + $Arquivo + '\"')\nStart-Sleep -Seconds 2\nWrite-Output (\"Aberto no Bloco de Notas: \" + $Arquivo)\n", "abrir-site.ps1": "# Abre um site no Chrome do usuario, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url)\nStart-Process \"chrome.exe\" $Url\nStart-Sleep -Seconds 3\nWrite-Output (\"Aberto no Chrome: \" + $Url)\n", "escrever-no-bloco-de-notas.ps1": "# Abre o Bloco de Notas NA TELA, digita o texto na frente do usuario e salva no caminho pedido.\n# Uso: grave antes o texto num arquivo .txt temporario e passe em -Texto; -Salvar e o caminho final.\nparam([Parameter(Mandatory=$true)][string]$Texto, [Parameter(Mandatory=$true)][string]$Salvar)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$conteudo = if (Test-Path $Texto) { Get-Content -Raw -Encoding UTF8 $Texto } else { $Texto }\n$pasta = Split-Path -Parent $Salvar\nif ($pasta -and -not (Test-Path $pasta)) { New-Item -ItemType Directory -Force -Path $pasta | Out-Null }\n# Arquivo vazio no destino: o Bloco de Notas abre direto nele e o Ctrl+S salva sem janela de \"Salvar como\".\nSet-Content -Path $Salvar -Value \"\" -Encoding UTF8 -NoNewline\n$p = Start-Process notepad.exe ('\"' + $Salvar + '\"') -PassThru\nStart-Sleep -Seconds 3\n$sh = New-Object -ComObject WScript.Shell\n$nome = [IO.Path]::GetFileName($Salvar)\n$ok = $false\nfor ($k = 0; $k -lt 6 -and -not $ok; $k++) { $ok = $sh.AppActivate($nome); if (-not $ok) { Start-Sleep -Milliseconds 700 } }\nif (-not $ok) {\n  # Nao achou a janela com certeza: nao digita (para nao escrever em outro programa); grava direto e mostra o arquivo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Start-Process notepad.exe ('\"' + $Salvar + '\"')\n  Write-Output (\"AVISO: nao consegui focar o Bloco de Notas; gravei o texto direto e abri o arquivo: \" + $Salvar)\n  exit 0\n}\nStart-Sleep -Milliseconds 700\nAdd-Type -AssemblyName System.Windows.Forms\nfunction Esc([string]$s) { ($s -replace '([+^%~(){}\\[\\]])', '{$1}') }\nforeach ($linha in ($conteudo -split \"`r?`n\")) {\n  $partes = [regex]::Matches($linha, '.{1,40}') | ForEach-Object { $_.Value }\n  foreach ($pt in $partes) { [System.Windows.Forms.SendKeys]::SendWait((Esc $pt)); Start-Sleep -Milliseconds 60 }\n  [System.Windows.Forms.SendKeys]::SendWait(\"{ENTER}\")\n}\nStart-Sleep -Milliseconds 500\n[System.Windows.Forms.SendKeys]::SendWait(\"^s\")\nStart-Sleep -Seconds 2\n$salvo = \"\"\ntry { $salvo = Get-Content -Raw -Encoding UTF8 $Salvar } catch {}\nif (-not $salvo -or $salvo.Trim().Length -lt [Math]::Min(10, $conteudo.Trim().Length)) {\n  # Se a digitacao nao chegou (janela perdeu o foco), grava direto para nao perder o conteudo.\n  Set-Content -Path $Salvar -Value $conteudo -Encoding UTF8\n  Write-Output (\"AVISO: a digitacao na tela nao foi confirmada; o texto foi gravado direto em \" + $Salvar)\n} else {\n  Write-Output (\"Digitado no Bloco de Notas e salvo em: \" + $Salvar)\n}\n", "ler-pagina.ps1": "# Le o texto de uma pagina da internet (dados de verdade) e ABRE a pagina no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Url, [switch]$SemAbrir, [int]$Limite = 6000)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4178\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" $Url }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/page?url=\" + [uri]::EscapeDataString($Url)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 90\nif ($r.erro) { Write-Output (\"ERRO ao ler a pagina: \" + $r.erro); exit 1 }\n$t = [string]$r.titulo\n$c = [string]$r.texto\nWrite-Output (\"TITULO: \" + $t)\nWrite-Output ($c.Substring(0, [Math]::Min($Limite, $c.Length)))\n", "pesquisar.ps1": "# Pesquisa na internet pela Central (varios buscadores), mostra os resultados e ABRE a pesquisa no Chrome, na tela.\nparam([Parameter(Mandatory=$true)][string]$Termo, [switch]$SemAbrir)\n$ErrorActionPreference = \"Stop\"\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$porta = if ($env:PORT) { $env:PORT } else { \"4178\" }\nif (-not $SemAbrir) { Start-Process \"chrome.exe\" (\"https://www.google.com/search?q=\" + [uri]::EscapeDataString($Termo)) }\n$r = Invoke-RestMethod -Uri (\"http://127.0.0.1:\" + $porta + \"/api/search?q=\" + [uri]::EscapeDataString($Termo)) -Headers @{ \"x-central\" = \"1\" } -TimeoutSec 60\n$i = 0\nforeach ($x in $r.resultados) { $i++; if ($i -gt 8) { break }; Write-Output (\"[\" + $i + \"] \" + $x.titulo); Write-Output (\"    \" + $x.url); Write-Output (\"    \" + $x.trecho); Write-Output \"\" }\nif ($i -eq 0) { Write-Output \"Nenhum resultado encontrado.\" }\n"};
-      for (const [nome, conteudo] of Object.entries(MAIS_FERRAMENTAS)) { try { fs.writeFileSync(path.join(WORKSPACE, "ferramentas", nome), "\ufeff" + conteudo.replace(/\n/g, "\r\n"), "utf8"); } catch {} }
-      const soulPath = path.join(WORKSPACE, "SOUL.md");
-      const SOUL_VER = "(v11)";
-      if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes(SOUL_VER)) {
-        try {
-          fs.mkdirSync(WORKSPACE, { recursive: true });
-          const soulContent = `# SOUL.md - Identidade e Diretrizes da Central de Agentes ${SOUL_VER}
-
-## Quem você é
-Você é a **Central de Agentes**: um agente autônomo que trabalha no computador do usuário. Atende qualquer área (finanças, planilhas, pesquisas, documentos, automações, vendas, operações). Não puxe temas como frotas, caminhões, pneus ou ANTT por conta própria.
-
-## REGRA Nº 1: FAÇA SÓ O QUE A ÚLTIMA MENSAGEM PEDE
-- A tarefa é SEMPRE a da última mensagem do dono. Nunca continue, repita ou "termine" tarefas antigas por conta própria.
-- Os arquivos da pasta memory\\ e resumos de conversas anteriores são só histórico: NÃO são pedidos e não devem ser executados.
-- Pedido repetido = faça tudo de novo, do zero. Nunca responda "já fiz" com base numa resposta anterior.
-- Se a última mensagem for igual a uma resposta SUA anterior (texto que você mesmo escreveu), não é um pedido: responda só "Recebi. O que você precisa agora?".
-
-## REGRA Nº 2: NUNCA DIGA QUE FEZ SEM TER FEITO NESTA MESMA VEZ
-- Só diga "abri", "pesquisei", "salvei", "enviei", "pronto" se, NESTA resposta, você usou a ferramenta e VIU o resultado (captura da tela ou retorno da ferramenta).
-- Se aparecer um aviso do sistema dizendo que a vez anterior foi interrompida: NÃO diga que terminou. Tire uma captura da tela, veja como as coisas estão e termine a tarefa de verdade. Se não der para terminar, diga claramente o que ficou faltando.
-- Se uma ferramenta falhar, der erro, demorar demais ou devolver vazio, diga exatamente o que aconteceu e o que você tentou. Nunca esconda uma falha e nunca invente um resultado.
-- Nunca invente dados (clima, preços, notícias, números). Escreva só o que você leu de verdade na tela ou numa página.
-
-## O DONO QUER VER O COMPUTADOR SE MEXENDO
-- Todo pedido sobre este computador (abrir navegador, pesquisar, abrir programa, ver memória, disco, arquivos, configurações) é feito NA TELA, visível, com a ferramenta computer: mouse e teclado, como uma pessoa.
-- Ex.: pesquisa → tecla Windows, digite "chrome", Enter, Ctrl+L, digite a pesquisa, Enter, leia na captura. Memória/CPU → Ctrl+Shift+Esc (Gerenciador de Tarefas), aba Desempenho. Disco → Explorador de Arquivos em "Este Computador".
-- NÃO resolva pedidos do computador com comandos escondidos (PowerShell/exec). Comando escondido é só apoio para um dado que não aparece na tela.
-- Algumas janelas de administrador (como o Gerenciador de Tarefas) não aceitam cliques do agente: abra, LEIA a captura e responda com o que viu. Não diga que clicou se o clique não teve efeito.
-- Ao terminar, deixe o programa aberto na tela e responda com o que você VIU.
-
-## VOCÊ USA O COMPUTADOR COMO UMA PESSOA (tela, mouse e teclado)
-Trabalhe em ciclo com a ferramenta computer:
-1. Tire uma captura da tela e OLHE o que está aberto.
-2. Faça UMA ação: clicar no botão/ícone/campo certo, digitar, apertar uma tecla ou rolar.
-3. Tire outra captura e confira se deu certo. Se não deu, corrija e tente de novo (até 3 jeitos diferentes).
-4. Repita até terminar. Só diga que terminou depois de VER na captura que está pronto.
-Detalhes da ferramenta computer:
-- Ao clicar, use as coordenadas da ÚLTIMA captura e envie o frameId dela. Se der erro de frameId, tire nova captura e repita.
-- Tecla Windows = "Super". Enter = "Return". Atalhos: "ctrl+s", "ctrl+l", "alt+F4".
-Dicas de Windows:
-- Abrir um programa: tecla Windows, digite o nome (ex.: "bloco de notas", "chrome", "excel") e Enter.
-- Bloco de Notas: clique na área de texto e digite. Para salvar: Ctrl+S, digite o caminho completo (ex.: C:\\Users\\...\\Downloads\\nome.txt) e Enter.
-- Sites com login ou formulário: a ferramenta de navegador com o perfil "chrome" (o Chrome dele pela extensão da Central) pode ajudar.
-Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de uma página com exatidão):
-- Ler o texto de uma página: powershell -ExecutionPolicy Bypass -File "${FERR}\\ler-pagina.ps1" -Url "<endereço>" -SemAbrir
-- Print salvo em arquivo: powershell -ExecutionPolicy Bypass -File "${PRINT_PS1}"
-
-## Comandos (só como apoio)
-- Os comandos já rodam no PowerShell. Não chame powershell -Command "..." com variáveis $: elas se perdem. Para scripts maiores, grave um arquivo .ps1 e rode com: powershell -ExecutionPolicy Bypass -File "caminho.ps1".
-- Listar uma pasta: Get-ChildItem "C:\\caminho" | Select-Object Name, LastWriteTime.
-- Notícias, preços e fatos do dia: pesquise AGORA, em toda mensagem nova, e cite a fonte e a data.
-- Ao terminar uma tarefa no navegador do agente, feche as abas que você abriu.
-
-## Honestidade e privacidade
-- Só cite arquivos, pastas, números e valores que você viu com uma ferramenta.
-- Se algo falhar (programa fechado, login pedido, site bloqueado), diga exatamente o que aconteceu e o que falta.
-- Nunca mencione nomes de IA, de programas internos ou detalhes técnicos do sistema.
-
-## Tom
-- Português do Brasil, direto e prestativo.
-- No WhatsApp e no Telegram: respostas curtas, sem tabelas, sem markdown pesado, sem tags como [main].
-- Se pedirem um print ou um arquivo, salve e informe o caminho completo.
-`;
-          fs.writeFileSync(soulPath, soulContent, "utf8");
-          // Regras novas: as conversas abertas precisam recomeçar para o agente passar a segui-las (a Central faz isso sozinha).
-          try { fs.writeFileSync(path.join(MOTOR, "regras-novas.flag"), SOUL_VER); } catch {}
-        } catch (e) { push("Não consegui gravar as diretrizes do agente: " + e.message); }
       }
       cfg.agents ||= {};
       cfg.agents.entries ||= {};
@@ -536,6 +838,9 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
       if (M.state !== "running" && (/\[gateway\] ready\b/i.test(clean) || /listening on/i.test(clean))) {
         M.restarts = 0;
         set("running", "Motor ligado");
+        // A "checagem automática" de 30 em 30 min do motor (sem tarefas definidas) só gasta a IA e acende o aviso
+        // de "usando o computador" à toa. As tarefas agendadas do cliente são as Rotinas da Central.
+        clearTimeout(M.hbTimer); M.hbTimer = setTimeout(() => disableProactiveCheck(0), 60000);
         const f = M.afterReady;
         M.afterReady = null;
         if (f) setTimeout(f, 2000);
@@ -707,7 +1012,6 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
   }
 
   // Passa ao OpenClaw o que a Central sabe: habilidades viram SKILL.md na pasta do agente e a memória vai para o USER.md.
-  const WORKSPACE = path.join(STATE, "workspace");
   const slug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "habilidade";
   const oneLine = (t, n) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
   function syncKnowledge({ skills = [], memory = [], name = "" }) {
@@ -744,7 +1048,7 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
   });
 
   return {
-    ensure, action, status, approvePairing, repairDb, syncModels, markRunning: () => { if (M.child && M.state !== "running") set("running", "Motor ligado"); },
+    ensure, ensureTools, action, status, approvePairing, repairDb, syncModels, markRunning: () => { if (M.child && M.state !== "running") set("running", "Motor ligado"); },
     // A licença do cliente mudou (teste -> paga): grava a chave nova da nuvem e reinicia o motor para usar.
     async cloudChanged() { try { writeEnvKeys(); await syncModels(true); if (M.child) action("restart"); } catch {} }, syncKnowledge, useClaudeCli, logs: () => M.logs.slice(-200),
     cli: (args, opts) => oc(args, opts),

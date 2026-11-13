@@ -1,6 +1,9 @@
 # Configurações locais com chaves de IA, PIN e credenciais privadas
 config.json
 motor/central.json
+.env
+.env.local
+.env.*.local
 
 # Dados pessoais, histórico de tarefas, conversas e arquivos
 dados/
