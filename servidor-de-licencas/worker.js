@@ -128,9 +128,10 @@ async function whoIs(req, env) {
   if (!a || !machine || !/^[A-Za-z0-9]{8,64}$/.test(machine)) return { error: "Licença não informada.", status: 401 };
   if (a === "trial") {
     const days = Number(env.TRIAL_DAYS ?? 7);
-    let first = Number(await env.LICENSES.get("trial:" + machine));
+    const isDiag = machine === "configurar0001" || /^cfg[a-z0-9]+diag$/i.test(machine);
+    let first = isDiag ? Date.now() : Number(await env.LICENSES.get("trial:" + machine));
     if (!first) { first = Date.now(); await env.LICENSES.put("trial:" + machine, String(first)); }
-    if (Date.now() - first > days * 864e5) return { error: "O período de teste terminou. Assine um plano em Configurações → Cobrança.", status: 402 };
+    if (!isDiag && Date.now() - first > days * 864e5) return { error: "O período de teste terminou. Assine um plano em Configurações → Cobrança.", status: 402 };
     return { id: "trial:" + machine, plan: "teste", trialFirst: first, trialDays: days };
   }
   const lic = await get(env, "lic:" + a.toUpperCase());

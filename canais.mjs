@@ -786,16 +786,20 @@ Regras: responda em português do Brasil, curto e cordial, como numa conversa de
       _incoming: incoming,
       knowledge: {
         list: () => knowledge.listDocs(),
-        add: (name, buf) => knowledge.addDoc(name, buf),
+        add: (name, buf, text) => knowledge.addDoc(name, buf, text),
         delete: (name) => knowledge.deleteDoc(name),
-        ask: async (query) => {
-          const docsContext = knowledge.buildPromptContext(query);
+        ask: async (query, provider = "auto") => {
+          const docsContext = knowledge.buildPromptContext(query, 4500);
+          const fullCtx = [
+            B.about ? `Resumo da Empresa:\n${B.about}` : "",
+            docsContext ? `Documentos Oficiais:\n${docsContext}` : ""
+          ].filter(Boolean).join("\n\n");
           const sys = `Você é o assistente inteligente e atendente virtual da empresa "${B.name || "empresa"}".
 Base de Conhecimento e Documentos Oficiais:
-${docsContext || B.about || "(nenhum documento cadastrado)"}
+${fullCtx || "(nenhum documento cadastrado)"}
 Regras: responda em português do Brasil de forma clara, prestativa e objetiva com base estritamente nas informações dos documentos.`;
-          const r = await chat({ messages: [{ role: "system", content: sys }, { role: "user", content: query }], provider: "auto" });
-          return { answer: String(r.message.content || "").trim(), docsContext };
+          const r = await chat({ messages: [{ role: "system", content: sys }, { role: "user", content: query }], provider: provider || "auto", fastLocal: true });
+          return { answer: String(r.message.content || "").trim(), provider: r.provider, model: r.model, docsContext };
         }
       }
     },

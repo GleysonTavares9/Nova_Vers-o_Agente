@@ -44,30 +44,50 @@ const MAP = {
 const working = [];
 const secretOnly = [];
 for (const p of cfg.providers || []) {
-  if (!MAP[p.id] || !p.key || p.enabled === false) continue;
-  if (p.id === "tavily") { secretOnly.push(p); ok(`${p.name} configurada (${MAP[p.id]})`); continue; }
+  if (!MAP[p.id] || !p.key) continue;
+  if (p.id === "tavily") { p.enabled = true; saveConfig(); secretOnly.push(p); ok(`${p.name} configurada (${MAP[p.id]})`); continue; }
   try {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 40000);
     const r = await fetch(p.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: "Responda apenas: ok" }], max_tokens: 20 }) }).finally(() => clearTimeout(t));
-    if (r.ok) { ok(`${p.name} (${p.model}) respondeu`); working.push(p); }
-    else { const j = await r.json().catch(() => ({})); const errMsg = String(j.error?.message || j.message || "").slice(0, 120); bad(`${p.name} (${p.model}): ${r.status} ${errMsg}`); if (r.status === 429 && !/no credits|insufficient_quota|credit balance|billing|quota exceeded/i.test(errMsg)) working.push(p); }
+    if (r.ok) { p.enabled = true; saveConfig(); ok(`${p.name} (${p.model}) respondeu`); working.push(p); }
+    else {
+      const j = await r.json().catch(() => ({}));
+      const errMsg = String(j.error?.message || j.message || "").slice(0, 120);
+      const noCreds = r.status === 401 || r.status === 402 || /no credits|insufficient_quota|insufficient balance|credit balance|billing|quota exceeded|invalid_api_key/i.test(errMsg);
+      bad(`${p.name} (${p.model}): ${r.status} ${errMsg}`);
+      if (noCreds) {
+        if (p.enabled !== false) { p.enabled = false; saveConfig(); }
+      } else if (r.status === 429) {
+        working.push(p);
+      }
+    }
   } catch (e) { bad(`${p.name}: sem resposta (${e.name === "AbortError" ? "demorou demais" : e.message})`); }
 }
-// Orquestração: cada modelo da marca tenta estas IAs nesta ordem (só as que você tem e que responderam).
+// Orquestração: cada modelo da marca tenta estas IAs nesta ordem (só as que você tem e que responderam), mesclando com rotas já ativas na Cloudflare.
 const ORDER = {
   rapido: ["groq", "cerebras", "gemini", "sambanova", "perplexity", "openrouter", "openai", "deepseek", "xai", "aimlapi", "anthropic"],
   padrao: ["gemini", "groq", "openai", "deepseek", "sambanova", "openrouter", "perplexity", "cerebras", "xai", "aimlapi", "anthropic"],
   avancado: ["anthropic", "openai", "gemini", "deepseek", "perplexity", "sambanova", "aimlapi", "openrouter", "xai", "groq", "cerebras"],
 };
-const routes = Object.fromEntries(Object.entries(ORDER).map(([tier, ids]) => [tier, ids.map(id => working.find(p => p.id === id)).filter(Boolean).map(p => ({ base: p.base.replace(/\/+$/, ""), model: p.model, key: MAP[p.id] }))]));
+const localRoutes = Object.fromEntries(Object.entries(ORDER).map(([tier, ids]) => [tier, ids.map(id => working.find(p => p.id === id)).filter(Boolean).map(p => ({ base: p.base.replace(/\/+$/, ""), model: p.model, key: MAP[p.id] }))]));
 if (working.length) {
   const tomlPath = path.join(LIC, "wrangler.toml"); let toml = fs.readFileSync(tomlPath, "utf8");
-  const line = `ROUTES = '${JSON.stringify(routes)}'`;
+  let existingRoutes = {};
+  const mExisting = toml.match(/^ROUTES = '(.*)'/m);
+  if (mExisting) { try { existingRoutes = JSON.parse(mExisting[1]); } catch {} }
+  const merged = {};
+  for (const tier of ["rapido", "padrao", "avancado"]) {
+    const loc = localRoutes[tier] || [];
+    const ext = Array.isArray(existingRoutes[tier]) ? existingRoutes[tier] : [];
+    const seen = new Set(loc.map(x => x.key + "|" + x.base));
+    merged[tier] = [...loc, ...ext.filter(x => !seen.has(x.key + "|" + x.base))];
+  }
+  const line = `ROUTES = '${JSON.stringify(merged)}'`;
   toml = /^ROUTES = .*$/m.test(toml) ? toml.replace(/^ROUTES = .*$/m, line) : toml.replace(/\[vars\]\r?\n/, (m) => m + line + "\n");
   fs.writeFileSync(tomlPath, toml);
-  ok("Orquestração montada: " + Object.entries(routes).map(([t, r]) => `${t} = ${r.map(x => x.model).join(" > ") || "(nenhuma)"}`).join(" | "));
+  ok("Orquestração montada: " + Object.entries(merged).map(([t, r]) => `${t} = ${r.map(x => x.model).join(" > ") || "(nenhuma)"}`).join(" | "));
 } else {
-  ok("Nenhuma chave local no PC; mantendo as rotas e chaves já configuradas na Cloudflare.");
+  ok("Nenhuma chave local válida no PC; mantendo as rotas e chaves já configuradas na Cloudflare.");
 }
 
 // ---------- 1. Chaves das IAs ----------
@@ -99,9 +119,10 @@ let aiOk = false;
 if (!server) bad("O endereço do servidor de licenças não está configurado (Administração > Pagamentos).");
 else {
   await new Promise(r => setTimeout(r, 4000)); // a Cloudflare leva alguns segundos para usar as chaves novas
+  const testBearer = cfg.license?.key ? `${cfg.license.key}:${cfg.machineId}` : `trial:cfg${Date.now().toString(36)}diag`;
   for (const tier of ["rapido", "padrao", "avancado"]) {
     try {
-      const r = await fetch(server + "/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer trial:configurar0001" }, body: JSON.stringify({ model: tier, messages: [{ role: "user", content: "Responda apenas: funcionando" }] }) });
+      const r = await fetch(server + "/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + testBearer }, body: JSON.stringify({ model: tier, messages: [{ role: "user", content: "Responda apenas: funcionando" }] }) });
       const j = await r.json().catch(() => ({}));
       const txt = j.choices?.[0]?.message?.content;
       if (r.ok && txt) { ok(`${tier}: respondeu "${String(txt).trim().slice(0, 40)}"`); aiOk = true; }

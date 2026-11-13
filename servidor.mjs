@@ -6,7 +6,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { exec, execFile, spawn } from "node:child_process";
+import { exec, execFile, spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { createMotor } from "./motor.mjs";
@@ -21,6 +21,7 @@ import {
   criarDetectorAntiLoop,
   invocarCerebroDoAgente,
   criarSkillBank,
+  criarBancoVetorialEmpresa,
   executarNoSandbox,
   executarComAutoCorrecao,
   validarComandoRpcAtuador,
@@ -60,7 +61,7 @@ const DEFAULT_PROVIDERS = [
   { id: "sambanova", name: "SambaNova", free: true, vision: false, roleTag: "DeepSeek & Llama Grátis", base: "https://api.sambanova.ai/v1", model: "DeepSeek-V3.1", keyUrl: "https://cloud.sambanova.ai/apis", enabled: true },
   { id: "xai", name: "xAI (Grok)", free: false, vision: true, roleTag: "Raciocínio & Tempo Real", base: "https://api.x.ai/v1", model: "grok-3-mini", keyUrl: "https://console.x.ai", enabled: true },
   { id: "aimlapi", name: "AIML API (300+ modelos)", free: false, vision: true, roleTag: "Hub Multi-Modelo", base: "https://api.aimlapi.com/v1", model: "gpt-4o-mini", keyUrl: "https://aimlapi.com/app/keys", enabled: true },
-  { id: "ollama", name: "Ollama (no seu PC)", free: true, vision: false, local: true, roleTag: "Offline no PC", base: "http://127.0.0.1:11434/v1", model: "llama3.2:latest", keyUrl: "https://ollama.com/download", enabled: true },
+  { id: "ollama", name: "Ollama (no seu PC)", free: true, vision: true, local: true, roleTag: "Inkling 2 Cloud + Offline no PC", base: "http://127.0.0.1:11434/v1", model: "inkling-2-small:cloud", keyUrl: "https://ollama.com/download", enabled: true },
 ];
 const PROVIDER_ENV_MAP = {
   perplexity: "PERPLEXITY_API_KEY",
@@ -133,7 +134,13 @@ async function callProvider(p, body, ms = 120000) {
   if (p.key) headers.authorization = "Bearer " + p.key;
   if (p.id === "openrouter") { headers["HTTP-Referer"] = "http://127.0.0.1"; headers["X-Title"] = "Central de Agentes"; }
   if (p.id === "anthropic") { headers["x-api-key"] = p.key; headers["anthropic-version"] = "2023-06-01"; }
-  const payload = { model: p.model, messages: body.messages, temperature: 0.3 };
+  const payload = { model: p.model, messages: body.messages, temperature: body.temperature ?? 0.3 };
+  if ((p.id === "ollama" || /:11434\b/.test(p.base || "")) && !/[:\-]cloud\b/i.test(p.model || "")) {
+    const temp = body.temperature ?? 0.1;
+    payload.temperature = temp;
+    payload.keep_alive = "30m";
+    payload.options = { num_ctx: 8192, temperature: temp };
+  }
   if (body.tools && body.tools.length) { payload.tools = body.tools; payload.tool_choice = "auto"; }
   const r = await fetchT(p.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", headers, body: JSON.stringify(payload) }, ms);
   const text = await r.text();
@@ -168,55 +175,174 @@ const TIER_IDS = ["rapido", "padrao", "avancado"];
 let CACHED_OLLAMA = null;
 let LAST_OLLAMA_CHECK = 0;
 
-async function getOllamaProvider() {
+function findOllamaBinary() {
+  if (process.platform !== "win32") {
+    const cands = ["/usr/local/bin/ollama", "/opt/homebrew/bin/ollama", "ollama"];
+    return cands.find(c => c === "ollama" || fs.existsSync(c)) || "ollama";
+  }
+  const cands = [
+    path.join(process.env.LOCALAPPDATA || "", "Programs", "Ollama", "ollama.exe"),
+    path.join(process.env.ProgramFiles || "C:\\Program Files", "Ollama", "ollama.exe"),
+    "ollama"
+  ];
+  return cands.find(c => c === "ollama" || (c && fs.existsSync(c))) || "ollama";
+}
+
+async function getOllamaProvider(forceRefresh = false) {
   const now = Date.now();
-  if (CACHED_OLLAMA && (now - LAST_OLLAMA_CHECK < 15000)) {
+  if (!forceRefresh && CACHED_OLLAMA && (now - LAST_OLLAMA_CHECK < 15000)) {
     return CACHED_OLLAMA;
   }
   const cfgOllama = (CFG.providers && CFG.providers.find(p => p.id === "ollama")) || {
     id: "ollama",
     name: "Ollama (no seu PC)",
     base: "http://127.0.0.1:11434/v1",
-    model: "llama3.2:latest",
+    model: "inkling-2-small:cloud",
+    vision: true,
     enabled: true,
     local: true
   };
+  const cfgModel = String(cfgOllama.model || "").trim();
+  const cloudModel = /[:\-]cloud\b/i.test(cfgModel) ? cfgModel : "";
 
   async function queryModels() {
     const res = await fetchT("http://127.0.0.1:11434/api/tags", {}, 3000);
     if (!res.ok) return null;
     const data = await res.json();
-    const models = (data.models || []).map(m => m.name).filter(n => !n.includes("embed"));
-    if (!models.length) return null;
-    let chosen = models.find(m => m === cfgOllama.model || m.startsWith((cfgOllama.model || "").split(":")[0]));
-    if (!chosen) chosen = models.find(m => /llama3/i.test(m)) || models.find(m => /qwen/i.test(m)) || models.find(m => /gemma/i.test(m)) || models[0];
-    return chosen;
+    // Modelos físicos baixados para fallback offline (ignora embeddings e aliases :cloud/-cloud).
+    const models = (data.models || []).map(m => m.name).filter(n => n && !/embed|[:\-]cloud\b/i.test(n));
+    if (!models.length && !cloudModel) return null;
+    let chosen = (!cloudModel && cfgModel)
+      ? models.find(m => m === cfgModel || m.startsWith(cfgModel.split(":")[0] + ":"))
+      : null;
+    if (!chosen && models.length) chosen = models.find(m => /qwen/i.test(m)) || models.find(m => /llama3/i.test(m)) || models.find(m => /gemma/i.test(m)) || models[0];
+    const fastModel = models.find(m => /llama3\.2/i.test(m)) || models.find(m => /gemma:2b/i.test(m)) || chosen || cloudModel;
+    return { model: chosen || cloudModel, fastModel, cloudModel };
   }
 
-  let model = null;
+  let resolved = null;
   try {
-    model = await queryModels();
-  } catch (err) {
+    resolved = await queryModels();
+  } catch {
     try {
-      const { spawn } = await import("child_process");
-      const cp = spawn("ollama", ["serve"], { detached: true, stdio: "ignore", windowsHide: true });
+      const ollamaBin = findOllamaBinary();
+      const cp = spawn(ollamaBin, ["serve"], { detached: true, stdio: "ignore", windowsHide: true });
+      cp.on("error", () => {});
       cp.unref();
-      await new Promise(r => setTimeout(r, 2000));
-      model = await queryModels();
+      for (let i = 0; i < 6 && !resolved; i++) {
+        await new Promise(r => setTimeout(r, 1000));
+        try { resolved = await queryModels(); } catch {}
+      }
     } catch {}
   }
 
-  if (model) {
+  if (resolved?.model) {
     CACHED_OLLAMA = {
       ...cfgOllama,
-      model,
+      base: cfgOllama.base || "http://127.0.0.1:11434/v1",
+      model: resolved.model,
+      fastModel: resolved.fastModel || resolved.model,
+      cloudModel: resolved.cloudModel || "",
+      vision: !!(cfgOllama.vision || resolved.cloudModel),
       enabled: true,
       local: true
     };
-    LAST_OLLAMA_CHECK = now;
+    LAST_OLLAMA_CHECK = Date.now();
     return CACHED_OLLAMA;
   }
   return null;
+}
+
+function isNetworkFailure(errOrMsg, status) {
+  const txt = String(errOrMsg?.message || errOrMsg || "");
+  if (errOrMsg?.name === "AbortError" || errOrMsg?.name === "TimeoutError") return true;
+  if (status === 502 || status === 503 || status === 504) return true;
+  return /fetch failed|failed to fetch|econnrefused|econnreset|enotfound|eai_again|etimedout|timed out|timeout|abort|network|und_err|socket|offline/i.test(txt);
+}
+
+async function injectCompanyRagMessages(rawMessages, defaultSystem = "") {
+  const baseMsgs = Array.isArray(rawMessages) ? rawMessages : [];
+  const lastUser = [...baseMsgs].reverse().find(m => m.role === "user");
+  const userQuery = !lastUser ? "" : (typeof lastUser.content === "string"
+    ? lastUser.content
+    : (Array.isArray(lastUser.content) ? lastUser.content.map(x => x?.text || "").join(" ") : ""));
+  let ragText = "";
+  if (userQuery.trim().length >= 3) {
+    try {
+      const rag = await bancoVetorial.construirContextoRag(userQuery, { topK: 6, minScore: 0.2, maxChars: 5500 });
+      ragText = rag?.text || "";
+    } catch {}
+  }
+
+  const groundingHeader = [
+    "REGRA DE PRECISÃO ABSOLUTA DO MOTOR:",
+    "1. Responda ESTRITAMENTE com base nos dados de \"Conhecimento relevante recuperado do PC/empresa\" abaixo.",
+    "2. Copie valores em R$, percentuais, pesos (kg), placas, CNPJs, códigos, nomes e prazos EXATAMENTE como estão escritos no documento.",
+    "3. Respeite rigorosamente palavras como PROIBIDO, NÃO CUMULATIVO, ISENTO e OBRIGATÓRIO — nunca inverta uma proibição.",
+    "4. Não invente informações fora dos documentos fornecidos."
+  ].join("\n");
+  const ragDirective = ragText ? `${groundingHeader}\n\n${ragText}` : "";
+
+  const hasSys = baseMsgs.some(m => m.role === "system");
+  if (hasSys) {
+    let injected = false;
+    const messages = baseMsgs.map(m => {
+      if (!injected && m.role === "system") {
+        injected = true;
+        const c = String(m.content || "");
+        if (ragDirective && !c.includes("REGRA DE PRECISÃO ABSOLUTA DO MOTOR:") && !c.includes("Conhecimento relevante recuperado do PC/empresa:")) {
+          return { ...m, content: c + "\n\n" + ragDirective };
+        }
+      }
+      return m;
+    });
+    return { messages, ragText };
+  }
+  const sysText = defaultSystem
+    ? (ragDirective ? `${defaultSystem}\n\n${ragDirective}` : defaultSystem)
+    : ragDirective;
+  const messages = sysText ? [{ role: "system", content: sysText }, ...baseMsgs] : baseMsgs;
+  return { messages, ragText };
+}
+
+async function callOllamaOffline(ollama, body) {
+  const fastLocal = !!body.fastLocal;
+  const offlineTools = fastLocal ? [] : (body.tools || []).filter(t => !/pesquisar|search|buscar|pagina|page|web/i.test(t.function?.name || ""));
+  const targetOllama = (fastLocal && ollama.fastModel) ? { ...ollama, model: ollama.fastModel } : ollama;
+  const { messages } = await injectCompanyRagMessages(
+    body.messages,
+    "Você é o assistente inteligente da Central de Agentes. Responda de forma ágil, clara e direta em português do Brasil."
+  );
+
+  const offlineBody = {
+    ...body,
+    messages,
+    tools: offlineTools.length ? offlineTools : undefined
+  };
+
+  let cloudErr = null;
+  if (ollama.cloudModel && !body.forceOfflineOnly) {
+    try {
+      const rCloud = await callProvider({ ...ollama, model: ollama.cloudModel }, offlineBody, 45000);
+      return { ...rCloud, model: ollama.cloudModel, cloud: true };
+    } catch (ce) {
+      cloudErr = ce;
+      if (targetOllama.model === ollama.cloudModel) throw ce;
+      console.log(`  Ollama Cloud (${ollama.cloudModel}) indisponível (${ce.message || ce}): usando fallback offline (${targetOllama.model}).`);
+    }
+  }
+
+  try {
+    const r = await callProvider(targetOllama, offlineBody, 120000);
+    return { ...r, model: targetOllama.model, cloud: false };
+  } catch (e) {
+    // Alguns modelos locais no Ollama não suportam tool calling ou falham no esquema de tools: tenta resposta direta sem tools.
+    if (offlineBody.tools && offlineBody.tools.length) {
+      const r = await callProvider(targetOllama, { ...offlineBody, tools: undefined }, 120000);
+      return { ...r, model: targetOllama.model, cloud: false };
+    }
+    throw cloudErr && isNetworkFailure(e, e.status) ? cloudErr : e;
+  }
 }
 
 function isNoCreditsOrAuthError(msg, status) {
@@ -230,6 +356,13 @@ async function chat(body) {
   const roleToTier = { orchestrator: "avancado", code_engineer: "avancado", web_computer_use: "padrao", search: "rapido", multimodal: "padrao" };
   const tier = TIER_IDS.includes(body.provider) ? body.provider : (roleKey && !body.provider ? roleToTier[roleKey] : null);
   const timeoutMs = roleRoute ? roleRoute.timeoutMs : 60000;
+  if (body.provider === "ollama") {
+    const ollama = await getOllamaProvider();
+    if (ollama) {
+      const r = await callOllamaOffline(ollama, body);
+      return { ...r, provider: "ollama", providerName: `${brand.appName()} (${r.cloud ? "Inkling 2 Cloud" : "Offline"})`, model: r.model || ollama.model };
+    }
+  }
   const cp = cloudProvider();
   if (cp) {
     // Cliente: sempre a nuvem. A resposta volta só com o nome da marca.
@@ -237,28 +370,19 @@ async function chat(body) {
     if (t && !t.allowed) { const e = new Error("Este modelo não está no seu plano. Veja Configurações → Cobrança."); e.code = "plan"; throw e; }
     try {
       // Timeout adequado para o papel especialista (45s..90s)
-      const r = await callProvider({ ...cp, model: tier || "padrao" }, body, timeoutMs);
+      const { messages: ragMsgs } = await injectCompanyRagMessages(body.messages);
+      const cloudBody = { ...body, messages: ragMsgs };
+      const r = await callProvider({ ...cp, model: tier || "padrao" }, cloudBody, timeoutMs);
       return { ...r, provider: "nuvem", providerName: brand.appName(), model: t?.name || "", specialistRole: roleKey || "orchestrator", specialistModel: roleRoute?.model || "" };
     }
     catch (e) {
       const msg = String(e.message || e).replace(/^[^:]+:\s*\d+\s*/, "");
-      const isNetErr = /fetch failed|econnrefused|enotfound|etimedout|abort|network/i.test(msg);
-      if (isNetErr) {
+      if (isNetworkFailure(e, e.status)) {
         const ollama = await getOllamaProvider();
         if (ollama) {
           try {
-            // No modo offline, remove ferramentas de web (busca/páginas) pois não há internet
-            const offlineTools = (body.tools || []).filter(t => !/pesquisar|search|buscar|pagina|page|web/i.test(t.function?.name || ""));
-            const offlineBody = {
-              ...body,
-              tools: offlineTools.length ? offlineTools : undefined
-            };
-            // Instrução clara em português para resposta imediata
-            if (!offlineBody.messages.some(m => m.role === "system")) {
-              offlineBody.messages = [{ role: "system", content: "Você é o assistente inteligente da Central de Agentes. Responda de forma ágil, clara e direta em português do Brasil." }, ...offlineBody.messages];
-            }
-            const r = await callProvider(ollama, offlineBody, 60000);
-            return { ...r, provider: "ollama", providerName: `${brand.appName()} (Offline)`, model: ollama.model };
+            const r = await callOllamaOffline(ollama, { ...body, forceOfflineOnly: true });
+            return { ...r, provider: "ollama", providerName: `${brand.appName()} (Offline)`, model: r.model || ollama.model };
           } catch (oe) {
             console.error("Erro no Ollama offline:", oe.message || oe);
           }
@@ -277,14 +401,11 @@ async function chat(body) {
     const ollama = await getOllamaProvider();
     if (ollama) {
       try {
-        const offlineTools = (body.tools || []).filter(t => !/pesquisar|search|buscar|pagina|page|web/i.test(t.function?.name || ""));
-        const offlineBody = {
-          ...body,
-          tools: offlineTools.length ? offlineTools : undefined
-        };
-        const r = await callProvider(ollama, offlineBody, 60000);
-        return { ...r, provider: "ollama", providerName: `${brand.appName()} (Offline)`, model: ollama.model };
-      } catch {}
+        const r = await callOllamaOffline(ollama, body);
+        return { ...r, provider: "ollama", providerName: `${brand.appName()} (${r.cloud ? "Inkling 2 Cloud" : "Offline"})`, model: r.model || ollama.model };
+      } catch (oe) {
+        console.error("Erro no Ollama offline (cliente):", oe.message || oe);
+      }
     }
     const e = new Error("A IA ainda não está liberada. Ative a sua licença em Configurações → Cobrança ou inicie o Ollama.");
     e.code = "license";
@@ -306,20 +427,39 @@ async function chat(body) {
   if (hasImages(body.messages)) list = list.filter(p => p.vision);
   const ocp = ownerCloudProvider(tier || "padrao");
   if (ocp && !list.some(x => x.id === "nuvem")) list.push(ocp);
-  if (!list.length) { const e = new Error(hasImages(body.messages) ? "Nenhuma IA com leitura de imagem configurada (use o Gemini)." : "Nenhuma IA configurada. Abra Conta e cole uma chave grátis."); e.code = "no_provider"; throw e; }
+  if (!list.length) {
+    const offlineOnly = await getOllamaProvider();
+    if (offlineOnly) {
+      const r = await callOllamaOffline(offlineOnly, body);
+      return { ...r, provider: "ollama", providerName: `${brand.appName()} (${r.cloud ? "Inkling 2 Cloud" : "Offline"})`, model: r.model || offlineOnly.model };
+    }
+    const e = new Error(hasImages(body.messages) ? "Nenhuma IA com leitura de imagem configurada (use o Gemini)." : "Nenhuma IA configurada. Abra Conta e cole uma chave grátis."); e.code = "no_provider"; throw e;
+  }
   const errors = [];
   let transient429 = false;
+  let triedLocalOllama = false;
   // Limite por minuto (429) costuma liberar em segundos: espera e tenta a lista de novo antes de desistir.
   // Se o 429 for falta de saldo/crédito ou chave inválida, desativa o conector imediatamente e pula para o próximo sem atrasar.
   for (let pass = 0; pass < 3; pass++) {
     transient429 = false;
     for (const p of list) {
       if (!p.enabled) continue;
-      try { const r = await callProvider(p, body); r.fallbackFrom = errors.length ? [...new Set(errors.map(e => e.split(":")[0]))] : undefined; return r; }
-      catch (e) {
+      try {
+        let r;
+        if (p.id === "ollama") {
+          const liveOllama = (await getOllamaProvider()) || p;
+          triedLocalOllama = true;
+          r = await callOllamaOffline(liveOllama, body);
+          r.providerName = `${brand.appName()} (${r.cloud ? "Inkling 2 Cloud" : "Offline"})`;
+        } else {
+          r = await callProvider(p, body);
+        }
+        r.fallbackFrom = errors.length ? [...new Set(errors.map(e => e.split(":")[0]))] : undefined;
+        return r;
+      } catch (e) {
         const msg = e.message || String(e);
         errors.push(msg);
-        if (isNoCreditsOrAuthError(msg, e.status) && p.id !== "nuvem") {
+        if (isNoCreditsOrAuthError(msg, e.status) && p.id !== "nuvem" && p.id !== "ollama") {
           p.enabled = false;
           saveConfig();
           syncProviderEnv(CFG);
@@ -333,7 +473,23 @@ async function chat(body) {
     if (!transient429) break;
     await new Promise(r => setTimeout(r, pass === 0 ? 12000 : 25000));
   }
-  const e = new Error("Todas as IAs falharam: " + errors.join(" | ")); e.code = errors.some(x => / 429 /.test(x)) ? "rate_limited" : "upstream_error"; throw e;
+  if (!triedLocalOllama) {
+    const offlineFallback = await getOllamaProvider();
+    if (offlineFallback) {
+      try {
+        const allNetErr = errors.length > 0 && errors.every(x => isNetworkFailure(x));
+        const r = await callOllamaOffline(offlineFallback, allNetErr ? { ...body, forceOfflineOnly: true } : body);
+        r.fallbackFrom = errors.length ? [...new Set(errors.map(e => e.split(":")[0]))] : undefined;
+        return { ...r, provider: "ollama", providerName: `${brand.appName()} (${r.cloud ? "Inkling 2 Cloud" : "Offline"})`, model: r.model || offlineFallback.model };
+      } catch (oe) {
+        errors.push(oe.message || String(oe));
+      }
+    }
+  }
+  const allNet = errors.length > 0 && errors.every(x => isNetworkFailure(x));
+  const e = new Error(allNet ? "Sem conexão com a internet. Verifique sua rede ou inicie o Ollama para rodar offline." : "Todas as IAs falharam: " + errors.join(" | "));
+  e.code = allNet ? "no_internet" : (errors.some(x => / 429 /.test(x)) ? "rate_limited" : "upstream_error");
+  throw e;
 }
 
 /* ---------------- Web ---------------- */
@@ -427,6 +583,43 @@ async function readPage(url) {
 }
 
 /* ---------------- Files ---------------- */
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+function detectImageMime(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return "";
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return "image/jpeg";
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47 && buf[4] === 0x0D && buf[5] === 0x0A && buf[6] === 0x1A && buf[7] === 0x0A) return "image/png";
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return "image/gif";
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  if (buf[0] === 0x42 && buf[1] === 0x4D) return "image/bmp";
+  if (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01 && buf[3] === 0x00) return "image/x-icon";
+  return "";
+}
+function isValidImageBuffer(buf) {
+  return !!detectImageMime(buf);
+}
+function decodeImageBufferIfNeeded(filePath, content) {
+  if (Buffer.isBuffer(content)) return content;
+  const raw = String(content ?? "").trim();
+  if (!raw) return null;
+  let b64 = "";
+  const imgTagMatch = raw.match(/<img[^>]+src=["']data:image\/[^;]+;base64,([^"']+)["']/i);
+  if (imgTagMatch) b64 = imgTagMatch[1];
+  else {
+    const dataUrlMatch = raw.match(/^data:(?:image\/[^;]+|application\/octet-stream);base64,([\s\S]+)$/i);
+    if (dataUrlMatch) b64 = dataUrlMatch[1];
+    else if (IMAGE_EXT_RE.test(String(filePath || "")) && /^[A-Za-z0-9+/=\s]+$/.test(raw) && raw.length >= 64) {
+      b64 = raw;
+    }
+  }
+  if (!b64) return null;
+  try {
+    const buf = Buffer.from(b64.replace(/\s+/g, ""), "base64");
+    if (buf.length >= 16 && (isValidImageBuffer(buf) || IMAGE_EXT_RE.test(String(filePath || "")))) {
+      return buf;
+    }
+  } catch {}
+  return null;
+}
 const safeSeg = (s) => String(s || "tarefa").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.\- ]+/g, "_").trim().slice(0, 80) || "tarefa";
 function saveFile(taskTitle, rel, content) {
   const dir = path.join(FILES_DIR, safeSeg(taskTitle));
@@ -434,8 +627,124 @@ function saveFile(taskTitle, rel, content) {
   const full = path.join(dir, ...parts);
   if (!full.startsWith(dir)) throw new Error("caminho inválido");
   fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, content);
+  const binBuf = Buffer.isBuffer(content) ? content : decodeImageBufferIfNeeded(full, content);
+  fs.writeFileSync(full, binBuf ?? content);
   return full;
+}
+
+const AUDIO_EXT_RE = /\.(mp3|wav|ogg|opus|m4a|webm|aac|flac)$/i;
+const AUDIO_MIME = {
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/ogg",
+  ".m4a": "audio/mp4",
+  ".webm": "audio/webm",
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+};
+
+async function transcribeAudioBuffer(filename, buf) {
+  const ext = path.extname(String(filename || "audio.wav")).toLowerCase() || ".wav";
+  const mime = AUDIO_MIME[ext] || "audio/wav";
+
+  // 1) Provedores online rápidos (Groq Whisper / OpenAI Whisper), se configurados
+  const whisperTargets = [
+    { p: CFG.providers.find(x => x.id === "groq"), url: "https://api.groq.com/openai/v1/audio/transcriptions", model: "whisper-large-v3-turbo" },
+    { p: CFG.providers.find(x => x.id === "openai"), url: "https://api.openai.com/v1/audio/transcriptions", model: "whisper-1" },
+  ];
+  for (const w of whisperTargets) {
+    if (!w.p?.enabled || !w.p?.key) continue;
+    try {
+      const fd = new FormData();
+      fd.append("file", new Blob([buf], { type: mime }), path.basename(filename || `audio${ext}`));
+      fd.append("model", w.model);
+      fd.append("language", "pt");
+      const r = await fetchT(w.url, { method: "POST", headers: { authorization: "Bearer " + w.p.key }, body: fd }, 25000);
+      if (r.ok) {
+        const j = await r.json().catch(() => ({}));
+        if (j?.text && String(j.text).trim()) return { text: String(j.text).trim(), method: w.p.id };
+      }
+    } catch {}
+  }
+
+  // 2) Gemini multimodal (se configurado)
+  const gem = CFG.providers.find(x => x.id === "gemini");
+  if (gem?.enabled && gem?.key) {
+    try {
+      const model = gem.model || "gemini-flash-lite-latest";
+      const r = await fetchT(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(gem.key)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: "Transcreva fielmente todo o áudio em português do Brasil. Retorne apenas a transcrição." },
+                { inline_data: { mime_type: mime, data: buf.toString("base64") } }
+              ]
+            }]
+          })
+        },
+        25000
+      );
+      if (r.ok) {
+        const j = await r.json().catch(() => ({}));
+        const tx = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join(" ").trim();
+        if (tx) return { text: tx, method: "gemini" };
+      }
+    } catch {}
+  }
+
+  // 3) Fallback 100% offline no Windows (System.Speech.Recognition)
+  if (process.platform === "win32") {
+    const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const tmpIn = path.join(os.tmpdir(), `cda_aud_${stamp}${ext}`);
+    const tmpWav = ext === ".wav" ? tmpIn : path.join(os.tmpdir(), `cda_aud_${stamp}.wav`);
+    try {
+      fs.writeFileSync(tmpIn, buf);
+      let wavReady = ext === ".wav";
+      if (!wavReady) {
+        const ff = spawnSync("ffmpeg", ["-y", "-i", tmpIn, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", tmpWav], { timeout: 20000, windowsHide: true });
+        wavReady = ff.status === 0 && fs.existsSync(tmpWav);
+      }
+      if (wavReady) {
+        const psLines = [
+          "Add-Type -AssemblyName System.Speech",
+          "$recs = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()",
+          '$recInfo = $recs | Where-Object { $_.Culture.Name -eq "pt-BR" } | Select-Object -First 1',
+          'if (-not $recInfo) { $recInfo = $recs | Where-Object { $_.Culture.Name -like "pt*" } | Select-Object -First 1 }',
+          "if (-not $recInfo) { $recInfo = $recs | Select-Object -First 1 }",
+          "if ($recInfo) {",
+          "  $sre = New-Object System.Speech.Recognition.SpeechRecognitionEngine($recInfo)",
+          "  $sre.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))",
+          `  $sre.SetInputToWaveFile('${tmpWav.replace(/'/g, "''")}')`,
+          "  $parts = New-Object System.Collections.Generic.List[string]",
+          "  while ($true) {",
+          "    $res = $sre.Recognize()",
+          "    if ($null -eq $res) { break }",
+          "    if ($res.Text) { $parts.Add($res.Text) }",
+          "  }",
+          "  $sre.Dispose()",
+          "  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+          '  Write-Output ($parts -join " ")',
+          "}",
+        ].join("\n");
+        const ps = spawnSync("powershell", ["-NoProfile", "-Command", psLines], { encoding: "utf8", timeout: 25000, windowsHide: true });
+        const tx = String(ps.stdout || "").trim();
+        if (tx) return { text: tx, method: "windows-speech-offline" };
+      }
+    } catch {} finally {
+      try { fs.rmSync(tmpIn, { force: true }); } catch {}
+      if (tmpWav !== tmpIn) { try { fs.rmSync(tmpWav, { force: true }); } catch {} }
+    }
+  }
+
+  return {
+    text: `(Áudio "${path.basename(filename || "audio")}" salvo: ${(buf.length / 1024).toFixed(1)} KB. Transcrição automática indisponível offline sem reconhecedor pt-BR/ffmpeg ou chave Whisper/Gemini.)`,
+    method: "metadata-only"
+  };
 }
 
 /* ---------------- OpenClaw bridge ---------------- */
@@ -455,7 +764,10 @@ function ownerCloudProvider(tier = "avancado") {
 }
 const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHROME || "", getProviders: () => {
   const c = cloudProvider();
-  const ollama = CFG.providers.find(p => p.id === "ollama" && p.enabled);
+  const cfgOllama = CFG.providers.find(p => p.id === "ollama" && p.enabled);
+  const ollama = cfgOllama
+    ? (cfgOllama.model ? cfgOllama : (CACHED_OLLAMA || cfgOllama))
+    : CACHED_OLLAMA;
   if (c && ollama) return [c, ollama];
   if (c) return [c];
   if (brand.isOwner()) {
@@ -468,6 +780,11 @@ const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHR
 process.env.CDA_APP_NAME = brand.appName();
 const skillBank = criarSkillBank({
   dir: DATA,
+  getGeminiKey: () => (CFG.providers.find(x => x.id === "gemini")?.key || process.env.GEMINI_API_KEY || ""),
+});
+const bancoVetorial = criarBancoVetorialEmpresa({
+  dir: path.join(DATA, "dados"),
+  filesDir: FILES_DIR,
   getGeminiKey: () => (CFG.providers.find(x => x.id === "gemini")?.key || process.env.GEMINI_API_KEY || ""),
 });
 const rpcDetector = criarDetectorAntiLoop();
@@ -615,9 +932,29 @@ setInterval(() => {
 
 const CLAUDE = { installing: false, checked: false };
 let knowledgeTimer = null;
+function readKnowledgeDocsForMotor() {
+  try {
+    const raw = fs.readFileSync(path.join(DATA, "canais", "conhecimento", "indice.json"), "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? Object.values(parsed) : [];
+  } catch {
+    return [];
+  }
+}
 function syncKnowledgeSoon() {
   clearTimeout(knowledgeTimer);
-  knowledgeTimer = setTimeout(() => { try { motor.syncKnowledge({ skills: readState("skills") || [], memory: readState("memory") || [], name: (readState("prefs") || {}).name || "" }); } catch (e) { console.log("  conhecimento:", e.message); } }, 800);
+  knowledgeTimer = setTimeout(() => {
+    try {
+      motor.syncKnowledge({
+        skills: readState("skills") || [],
+        memory: readState("memory") || [],
+        name: (readState("prefs") || {}).name || "",
+        business: CFG.business || null,
+        knowledgeDocs: readKnowledgeDocsForMotor(),
+      });
+    } catch (e) { console.log("  conhecimento:", e.message); }
+    bancoVetorial.sincronizar().catch(e => console.log("  vetor-empresa:", e.message));
+  }, 800);
 }
 // Endereço fixo do cliente para o celular: o servidor de licenças cria um túnel só deste computador.
 async function clientFixedAddress() {
@@ -941,7 +1278,7 @@ const server = http.createServer(async (req, res) => {
       const feats = brand.clientFeatures();
       const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/license/activate", "/api/license/claim", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
-        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
+        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
         || (feats.includes("remoto") && p === "/api/remote")
@@ -1179,6 +1516,22 @@ const server = http.createServer(async (req, res) => {
       const ragContext = await skillBank.construirContextoRag(query);
       return send(res, 200, { ok: true, hits, ragContext });
     }
+    if (p === "/api/knowledge/search" && req.method === "POST") {
+      const b = await readBody(req);
+      if (b.sync || b.forceSync) await bancoVetorial.sincronizar({ force: !!(b.force || b.forceSync) });
+      const query = String(b.query || b.tarefa || "").trim();
+      const rag = query
+        ? await bancoVetorial.construirContextoRag(query, { topK: Number(b.topK) || 6, minScore: b.minScore ?? 0.2, maxChars: Number(b.maxChars) || 5500 })
+        : { text: "", hits: [], elapsedMs: 0 };
+      return send(res, 200, { ok: true, ...rag, stats: bancoVetorial.stats() });
+    }
+    if (p === "/api/audio/transcribe" && req.method === "POST") {
+      const b = await readBody(req);
+      if (!b.contentBase64) return send(res, 400, { ok: false, error: "áudio ausente" });
+      const buf = Buffer.from(String(b.contentBase64), "base64");
+      const tr = await transcribeAudioBuffer(b.filename || "audio.wav", buf);
+      return send(res, 200, { ok: true, text: tr.text, method: tr.method });
+    }
     if (p === "/api/skills/register" && req.method === "POST") {
       const b = await readBody(req);
       const saved = await skillBank.salvar({
@@ -1247,6 +1600,14 @@ const server = http.createServer(async (req, res) => {
       const taskSeg = String(b.task || "gerador-imagens");
       const geminiKey = CFG.providers.find(x => x.id === "gemini")?.key || process.env.GEMINI_API_KEY || "";
       const openaiKey = process.env.OPENAI_API_KEY || "";
+      const MIME_TO_EXT = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "image/bmp": ".bmp" };
+      const alignExt = (name, mime) => {
+        const wantExt = MIME_TO_EXT[mime] || ".png";
+        const curExt = path.extname(name).toLowerCase();
+        if (mime === "image/jpeg" && (curExt === ".jpg" || curExt === ".jpeg")) return name;
+        if (curExt === wantExt) return name;
+        return name.replace(/\.[^.]+$/, "") + wantExt;
+      };
 
       // 1) Tenta OpenAI Images / DALL-E se chave disponivel
       if (openaiKey) {
@@ -1261,28 +1622,28 @@ const server = http.createServer(async (req, res) => {
             const b64 = j?.data?.[0]?.b64_json;
             if (b64) {
               const buf = Buffer.from(b64, "base64");
-              const fname = rawName.endsWith(".png") ? rawName : rawName.replace(/\.[^.]+$/, "") + ".png";
-              const full = saveFile(taskSeg, fname, buf);
-              return send(res, 200, { ok: true, provider: "openai", arquivo: fname, full, mime: "image/png", dataUrl: `data:image/png;base64,${b64}` });
+              const realMime = detectImageMime(buf);
+              if (realMime) {
+                const fname = alignExt(rawName, realMime);
+                const full = saveFile(taskSeg, fname, buf);
+                return send(res, 200, { ok: true, provider: "openai", arquivo: fname, full, mime: realMime, dataUrl: `data:${realMime};base64,${buf.toString("base64")}` });
+              }
             }
           }
         } catch {}
       }
 
-      // 2) Tenta gerador gratuito Pollinations (quando online) com timeout curto
+      // 2) Tenta gerador gratuito Pollinations (quando online) com validacao de bytes reais da imagem
       try {
         const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`;
         const r = await fetchT(imgUrl, { headers: { "user-agent": UA } }, 18000);
         if (r.ok) {
-          const ct = String(r.headers.get("content-type") || "image/jpeg");
-          if (ct.startsWith("image/")) {
-            const buf = Buffer.from(await r.arrayBuffer());
-            if (buf.length > 1024) {
-              const ext = ct.includes("png") ? ".png" : ".jpg";
-              const fname = /\.(png|jpe?g|webp)$/i.test(rawName) ? rawName : rawName.replace(/\.[^.]+$/, "") + ext;
-              const full = saveFile(taskSeg, fname, buf);
-              return send(res, 200, { ok: true, provider: "pollinations", arquivo: fname, full, mime: ct, dataUrl: `data:${ct};base64,${buf.toString("base64")}` });
-            }
+          const buf = Buffer.from(await r.arrayBuffer());
+          const realMime = detectImageMime(buf);
+          if (realMime && buf.length > 512) {
+            const fname = alignExt(rawName, realMime);
+            const full = saveFile(taskSeg, fname, buf);
+            return send(res, 200, { ok: true, provider: "pollinations", arquivo: fname, full, mime: realMime, dataUrl: `data:${realMime};base64,${buf.toString("base64")}` });
           }
         }
       } catch {}
@@ -1645,7 +2006,7 @@ const server = http.createServer(async (req, res) => {
         const arr = Array.isArray(j) ? j : (j?.data || j?.models || []);
         const chatLike = (m) => !m.type || /chat|language|text/i.test(m.type);
         const ids = [...new Set(arr.filter(m => typeof m === "string" || chatLike(m)).map(m => typeof m === "string" ? m : (m.id || m.name)).filter(Boolean).map(x => String(x).replace(/^models\//, "")))].sort().slice(0, 500);
-        if (pr.id === "ollama") for (const c of ["kimi-k3:cloud", "deepseek-v4-flash:cloud", "glm-5.2:cloud", "minimax-m3:cloud", "gpt-oss:120b-cloud"]) if (!ids.includes(c)) ids.unshift(c);
+        if (pr.id === "ollama") for (const c of ["gpt-oss:120b-cloud", "minimax-m3:cloud", "glm-5.2:cloud", "deepseek-v4-flash:cloud", "kimi-k3:cloud", "inkling-2-small:cloud"]) if (!ids.includes(c)) ids.unshift(c);
         return send(res, 200, { ok: true, models: ids });
       } catch (e) {
         if (MODEL_FALLBACKS[pr.id]) return send(res, 200, { ok: true, models: MODEL_FALLBACKS[pr.id] });
@@ -1682,7 +2043,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/search") { const q = u.searchParams.get("q") || ""; return send(res, 200, { resultados: await search(q) }); }
     if (p === "/api/page") { try { return send(res, 200, await readPage(u.searchParams.get("url") || "")); } catch (e) { return send(res, 200, { erro: e.message }); } }
-    if (p === "/api/save" && req.method === "POST") { const b = await readBody(req); const full = saveFile(b.task, b.path, String(b.content ?? "")); return send(res, 200, { ok: true, full }); }
+    if (p === "/api/save" && req.method === "POST") { const b = await readBody(req); const full = saveFile(b.task, b.path, String(b.content ?? "")); if (/\.(md|txt|csv|json|html?)$/i.test(String(b.path || ""))) syncKnowledgeSoon(); return send(res, 200, { ok: true, full }); }
     if (p === "/api/remove" && req.method === "POST") {
       const b = await readBody(req);
       const dir = path.join(FILES_DIR, safeSeg(b.task)); const parts = String(b.path || "").split(/[\\/]+/).filter(x => x && x !== ".." && x !== ".").map(safeSeg);
@@ -1717,7 +2078,7 @@ const server = http.createServer(async (req, res) => {
         "POST /api/channels/remove": () => P.remove(b.channel),
         "POST /api/channels/approve": () => P.approve(b.channel, b.code),
         "GET /api/business": () => ({ ...B.status(), inbox: B.inbox(), knowledge: B.knowledge.list() }),
-        "POST /api/business/config": () => { B.setConfig(b); return B.status(); },
+        "POST /api/business/config": () => { B.setConfig(b); syncKnowledgeSoon(); return B.status(); },
         "POST /api/business/tunnel": () => b.on ? B.startTunnel() : (B.stopTunnel(), B.status()),
         "POST /api/business/register": () => B.registerWebhooks(),
         "POST /api/business/test": () => B.test(),
@@ -1725,17 +2086,27 @@ const server = http.createServer(async (req, res) => {
         "POST /api/business/reply": () => B.humanReply(b.id, b.text),
         "POST /api/business/takeover": () => B.takeover(b.id, b.on),
         "GET /api/business/knowledge": () => B.knowledge.list(),
-        "POST /api/business/knowledge/upload": () => {
+        "POST /api/business/knowledge/upload": async () => {
           if (!b.filename || !b.contentBase64) throw new Error("arquivo ou conteúdo ausente");
-          return B.knowledge.add(b.filename, Buffer.from(b.contentBase64, "base64"));
+          const buf = Buffer.from(b.contentBase64, "base64");
+          let preText = "";
+          if (AUDIO_EXT_RE.test(b.filename)) {
+            const tr = await transcribeAudioBuffer(b.filename, buf);
+            preText = tr.text || "";
+          }
+          const r = B.knowledge.add(b.filename, buf, preText);
+          syncKnowledgeSoon();
+          return r;
         },
         "POST /api/business/knowledge/delete": () => {
           if (!b.filename) throw new Error("nome do arquivo ausente");
-          return B.knowledge.delete(b.filename);
+          const r = B.knowledge.delete(b.filename);
+          syncKnowledgeSoon();
+          return r;
         },
         "POST /api/business/knowledge/ask": () => {
           if (!b.query) throw new Error("pergunta vazia");
-          return B.knowledge.ask(b.query);
+          return B.knowledge.ask(b.query, b.provider);
         },
       };
       const fn = routes[req.method + " " + p];

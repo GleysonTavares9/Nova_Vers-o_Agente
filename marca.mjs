@@ -420,7 +420,7 @@ class Program {
     // Abre sem janela preta: o serviço roda escondido e a tela abre como aplicativo (janela própria, sem barra do navegador).
     fs.writeFileSync(path.join(app, "servico.cmd"), crlf(`@echo off
 cd /d "%~dp0"
-set "PATH=%~dp0runtime;%PATH%"
+set "PATH=%~dp0runtime;%LOCALAPPDATA%\\Programs\\Ollama;%ProgramFiles%\\Ollama;%PATH%"
 set NO_OPEN=1
 rem Portas próprias da versão de cliente: convive com outra Central no mesmo computador.
 set PORT=4178
@@ -466,19 +466,47 @@ End If
 `));
     fs.writeFileSync(path.join(app, "preparar-ollama.cmd"), crlf(`@echo off
 chcp 65001 >nul
-where ollama >nul 2>nul
-if errorlevel 1 (
-  winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements --silent
-  timeout /t 3 /nobreak >nul
+set "PATH=%LOCALAPPDATA%\\Programs\\Ollama;%ProgramFiles%\\Ollama;%PATH%"
+set "OLLAMA_EXE="
+if exist "%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe" set "OLLAMA_EXE=%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe"
+if not defined OLLAMA_EXE if exist "%ProgramFiles%\\Ollama\\ollama.exe" set "OLLAMA_EXE=%ProgramFiles%\\Ollama\\ollama.exe"
+if not defined OLLAMA_EXE (
+  where ollama >nul 2>nul
+  if not errorlevel 1 set "OLLAMA_EXE=ollama"
 )
+if not defined OLLAMA_EXE (
+  winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements --silent >nul 2>nul
+  timeout /t 3 /nobreak >nul
+  if exist "%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe" set "OLLAMA_EXE=%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe"
+  if not defined OLLAMA_EXE if exist "%ProgramFiles%\\Ollama\\ollama.exe" set "OLLAMA_EXE=%ProgramFiles%\\Ollama\\ollama.exe"
+)
+if not defined OLLAMA_EXE (
+  curl.exe -fSL --connect-timeout 20 --max-time 600 "https://ollama.com/download/OllamaSetup.exe" -o "%TEMP%\\OllamaSetup.exe"
+  if exist "%TEMP%\\OllamaSetup.exe" (
+    start /wait "" "%TEMP%\\OllamaSetup.exe" /VERYSILENT /NORESTART
+    del /q "%TEMP%\\OllamaSetup.exe" >nul 2>nul
+    timeout /t 3 /nobreak >nul
+  )
+  if exist "%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe" set "OLLAMA_EXE=%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe"
+  if not defined OLLAMA_EXE if exist "%ProgramFiles%\\Ollama\\ollama.exe" set "OLLAMA_EXE=%ProgramFiles%\\Ollama\\ollama.exe"
+)
+if not defined OLLAMA_EXE (
+  where ollama >nul 2>nul
+  if not errorlevel 1 set "OLLAMA_EXE=ollama"
+)
+if not defined OLLAMA_EXE exit /b 0
 tasklist /fi "imagename eq ollama.exe" 2>nul | findstr /i "ollama.exe" >nul
 if errorlevel 1 (
-  start "" /b ollama serve
+  start "" /b "%OLLAMA_EXE%" serve
   timeout /t 3 /nobreak >nul
 )
-ollama list 2>nul | findstr /i "llama3.2" >nul
+"%OLLAMA_EXE%" list 2>nul | findstr /i "llama3.2" >nul
 if errorlevel 1 (
-  ollama pull llama3.2:1b
+  "%OLLAMA_EXE%" pull llama3.2:1b
+)
+"%OLLAMA_EXE%" list 2>nul | findstr /i "nomic-embed-text" >nul
+if errorlevel 1 (
+  "%OLLAMA_EXE%" pull nomic-embed-text
 )
 exit /b 0
 `));

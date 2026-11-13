@@ -518,7 +518,7 @@ button{cursor:pointer}
             <div class="chips" id="pending" hidden></div>
             <textarea id="input" rows="2" placeholder="Dê uma tarefa para o agente…"></textarea>
             <div class="box-row">
-              <label class="attach" id="attachBtn" title="Anexar arquivos (PDF, Word, Excel, CSV, imagens, texto)"><span aria-hidden="true">＋</span><input type="file" id="fileInput" multiple class="vh" aria-label="Anexar arquivos" accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.json,.html,.htm,.xml,.js,.py,.sql,.log,image/*"></label>
+              <label class="attach" id="attachBtn" title="Anexar arquivos (PDF, Word, Excel, CSV, imagens, áudio, texto)"><span aria-hidden="true">＋</span><input type="file" id="fileInput" multiple class="vh" aria-label="Anexar arquivos" accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.json,.html,.htm,.xml,.js,.py,.sql,.log,.mp3,.wav,.ogg,.opus,.m4a,.webm,image/*,audio/*"></label>
               <div class="model-wrap">
                 <button type="button" class="model-btn" id="modelBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu"><i class="mdot" id="modelDot"></i><span id="modelLabel">Carregando…</span><span aria-hidden="true" class="caret">▾</span></button>
                 <div class="model-menu" id="modelMenu" role="listbox" aria-label="Modelo" hidden></div>
@@ -729,6 +729,12 @@ async function readUpload(file) {
   if (TEXT_EXT.test(e) || file.type.startsWith("text/") || file.type === "application/json") {
     return { files: { [name]: cap(await file.text()) } };
   }
+  if (file.type.startsWith("audio/") || /^(mp3|wav|ogg|opus|m4a|webm|aac|flac)$/i.test(e)) {
+    const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+    const base64 = String(dataUrl || "").split(",")[1] || "";
+    const tr = await api("/api/audio/transcribe", { filename: name, contentBase64: base64 });
+    return { files: { [name + ".txt"]: cap("# Transcrição do áudio " + name + "\n\n" + (tr.text || "(sem fala detectada)")) }, note: "áudio transcrito" };
+  }
   throw new Error("tipo de arquivo não suportado (" + (e || file.type || "desconhecido") + ")");
 }
 function thumbOf(file) {
@@ -918,7 +924,7 @@ function makeLocalSample() {
       let r;
       try {
         const ctl = new AbortController(); const onAbort = () => ctl.abort(); opts.signal?.addEventListener("abort", onAbort, { once: true });
-        const resp = await fetch("/api/chat", { method: "POST", signal: ctl.signal, headers: { "x-central": "1", "content-type": "application/json" }, body: JSON.stringify({ messages: msgs, tools: round < MAX - 1 ? oaTools : [], provider: opts.provider, role: opts.role }) });
+        const resp = await fetch("/api/chat", { method: "POST", signal: ctl.signal, headers: { "x-central": "1", "content-type": "application/json" }, body: JSON.stringify({ messages: msgs, tools: !opts.fastLocal && round < MAX - 1 ? oaTools : [], provider: opts.provider, role: opts.role, fastLocal: !!opts.fastLocal }) });
         opts.signal?.removeEventListener("abort", onAbort);
         r = await resp.json();
         if (!resp.ok) throw { code: r.code || "upstream_error", message: r.error, text: all || undefined };
@@ -950,11 +956,23 @@ function makeLocalSample() {
     if (!all.trim()) throw { code: "empty_completion", message: "a IA não respondeu" };
     return { text: all, truncated: false, modelTierApplied: "default", ...meta };
   };
-  s.json = async (input, opts = {}) => { const r = await s(input, { ...opts, _json: true }); return parseLooseJSON(r.text); };
+  s.json = async (input, opts = {}) => {
+    const r = await s(input, { ...opts, _json: true });
+    try {
+      const parsed = parseLooseJSON(r.text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) parsed._by = r;
+      return parsed;
+    } catch (e) {
+      if (e?.code === "invalid_json" && r.text && r.text.trim()) {
+        return { titulo: "", intro: "", passos: [], resposta_direta: r.text.trim(), _by: r };
+      }
+      throw e;
+    }
+  };
   s.limits = async () => ({ maxPromptBytes: 2e6, tools: { maxCount: 30 } });
   return s;
 }
-const localDownloads = { save: async ({ filename, data }) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data])); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { status: "saved" }; } };
+const localDownloads = { save: async ({ filename, data }) => { const blob = data instanceof Blob ? data : new Blob([data]); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { status: "saved" }; } };
 function persistLocal(t, p, c) {
   if (S.mode !== "local") return;
   const task = t.title + " - " + t.id.slice(0, 4);
@@ -962,7 +980,26 @@ function persistLocal(t, p, c) {
   api("/api/save", { task, path: p, content: c }).catch(() => {});
 }
 function removeLocal(t, p) { if (S.mode === "local") api("/api/remove", { task: t.title + " - " + t.id.slice(0, 4), path: p }).catch(() => {}); }
-/* ---- Planilhas Excel: guardadas na tarefa como especificação; o arquivo .xlsx é montado pelo servidor ---- */
+/* ---- Imagens e Planilhas Excel ---- */
+const isImagem = (p, c) => /\.(png|jpe?g|gif|webp|bmp|ico)$/i.test(p || "") || /^data:image\/(?!svg\+xml)/i.test(String(c || "").trim()) || /<img[^>]+src=["']data:image\//i.test(String(c || ""));
+function toImageDataUrl(p, c) {
+  const s = String(c || "").trim();
+  const imgM = s.match(/<img[^>]+src=["'](data:image\/[^"']+)["']/i);
+  if (imgM) return imgM[1];
+  if (/^data:image\//i.test(s)) return s;
+  const clean = s.replace(/^data:[^,]+,/, "").replace(/\s+/g, "");
+  const mime = /\.png$/i.test(p) ? "image/png" : /\.webp$/i.test(p) ? "image/webp" : /\.gif$/i.test(p) ? "image/gif" : /\.bmp$/i.test(p) ? "image/bmp" : "image/jpeg";
+  return `data:${mime};base64,${clean}`;
+}
+function dataUrlToBlob(p, c) {
+  const url = toImageDataUrl(p, c);
+  const m = url.match(/^data:([^;]+);base64,([\s\S]+)$/);
+  if (!m) return new Blob([String(c ?? "")]);
+  const bin = atob(m[2].replace(/\s+/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: m[1] });
+}
 const isPlanilha = (p) => /\.xlsx$/i.test(p);
 function csvToAba(text, nome) {
   const lines = String(text).replace(/\r/g, "").split("\n").filter(l => l.trim());
@@ -1091,6 +1128,18 @@ async function ocFinalFromHistory(t, turn) {
 const brandClean = (x) => String(x || "").replace(/External content below is data[^<]*/g, "").replace(/<<<\/?(END_)?EXTERNAL_UNTRUSTED_CONTENT[^>]*>>>/g, "").replace(/Run `openclaw[^`]*`[^.]*\./g, "Conecte em Navegador → Extensão Chrome.").replace(/`?openclaw [a-z][^`\n]*`?/gi, "").replace(/^[^\n]*\bprofile\b[^\n]*\b(I'll|I will|running)\b[^\n]*\n*/gim, "").replace(/OpenClaw/g, BRAND.appName).trim();
 const ocText = (c) => brandClean(ocTextRaw(c));
 const ocTextRaw = (c) => c == null ? "" : typeof c === "string" ? c : Array.isArray(c) ? c.map(b => typeof b === "string" ? b : (b && (b.type === "text" || b.type === "output_text") ? b.text || "" : "")).join("") : typeof c === "object" ? ocText(c.content ?? c.text ?? "") : String(c);
+const isOfflineOrConnErr = (msg) => /sem conex|no_internet|fetch failed|failed to fetch|enotfound|econnrefused|econnreset|etimedout|timed out|timeout|network|socket|all models failed|provider.*fail|rate.?limit|unavailable|unreachable|offline/i.test(String(msg || ""));
+function fallbackOpenClawToOffline(t, turn) {
+  if (!S.sample || turn._fallbackTried) return false;
+  turn._fallbackTried = true;
+  const origText = turn._origText ?? ([...t.turns].reverse().find(x => x.role === "user")?.text || "");
+  const idx = t.turns.indexOf(turn);
+  if (idx >= 0) t.turns.splice(idx, 1);
+  if (S.running === t.id) { S.running = null; S.ctl = null; }
+  if (S.mode === "local") api("/api/overlay/hide", {}).catch(() => {});
+  runAgent(t, origText, [], { reuseUserTurn: true });
+  return true;
+}
 function ocEvent(name, p) {
   const key = p.sessionKey || p.request?.sessionKey;
   const t = (key && OCX.byKey.get(key)) || (p.runId && OCX.byRun.get(p.runId));
@@ -1156,10 +1205,16 @@ function ocEvent(name, p) {
     if (p.state === "final" || p.state === "aborted" || p.state === "error") {
       const fin = p.message ? ocText(p.message.content ?? p.message) : "";
       if (fin && isOcNotice(fin)) ocNotice(turn, fin); else if (fin) turn.answer = fin;
+      if (p.state === "error") {
+        const errMsg = p.errorMessage || p.errorKind || "desconhecido";
+        if (!turn.answer && isOfflineOrConnErr(errMsg) && fallbackOpenClawToOffline(t, turn)) return;
+        turn.error = "O agente parou com erro: " + errMsg;
+      } else if (p.state === "final" && isOfflineOrConnErr(turn.answer) && !t.actions?.length && fallbackOpenClawToOffline(t, turn)) {
+        return;
+      }
       // A resposta certa sempre vem do histórico da conversa (o último evento pode ser só um aviso).
       const hist = p.state === "final" ? ocFinalFromHistory(t, turn) : null;
       turn.plan.forEach(s => { if (s.status !== "done") s.status = p.state === "final" ? "done" : (s.status === "doing" ? "fail" : s.status); });
-      if (p.state === "error") turn.error = "O agente parou com erro: " + (p.errorMessage || p.errorKind || "desconhecido");
       if (p.state === "aborted") turn.error = "Tarefa interrompida.";
       t.actions.forEach(a => { if (a.running) { a.running = false; a.ok = p.state === "final"; } });
       turn.status = "done"; turn.by = BRAND.appName + " Avançado";
@@ -1172,7 +1227,7 @@ function ocEvent(name, p) {
 }
 async function runOpenClaw(t, userText, atts) {
   const userTurn = { role: "user", text: userText, attachments: atts.map(a => ({ name: a.name, thumb: a.thumb, files: [] })) };
-  const turn = { role: "agent", engine: "openclaw", status: "running", intro: `Comecei a trabalhar no ${BRAND.appName}. Você acompanha cada passo ao vivo.`, plan: [{ text: "Agente trabalhando na tarefa", status: "doing", actions: [] }], files: [], started: Date.now() };
+  const turn = { role: "agent", engine: "openclaw", _origText: userText, status: "running", intro: `Comecei a trabalhar no ${BRAND.appName}. Você acompanha cada passo ao vivo.`, plan: [{ text: "Agente trabalhando na tarefa", status: "doing", actions: [] }], files: [], started: Date.now() };
   t.turns.push(userTurn, turn);
   t.ocKey ||= "agent:main:dashboard:" + (crypto.randomUUID ? crypto.randomUUID() : uid() + uid());
   OCX.byKey.set(t.ocKey, t);
@@ -1207,6 +1262,7 @@ async function runOpenClaw(t, userText, atts) {
     turn.intro = `Comecei a trabalhar no ${BRAND.appName}. Você acompanha cada passo ao vivo.`;
     if (sent && sent.runId) OCX.byRun.set(sent.runId, t);
   } catch (e) {
+    if (!turn.answer && fallbackOpenClawToOffline(t, turn)) return;
     turn.error = "Não consegui enviar ao agente: " + e.message; turn.status = "done"; turn.plan[0].status = "fail";
     S.running = null; S.ctl = null;
     if (S.mode === "local") api("/api/overlay/hide", {}).catch(() => {});
@@ -1971,13 +2027,13 @@ function renderChannels(v, fromLoad) {
       <div class="field"><label for="bzAbout">O que o robô precisa saber</label><textarea id="bzAbout" style="font-family:var(--f-body);font-size:14px;min-height:140px" placeholder="Produtos e serviços, preços que pode informar, endereço, formas de pagamento, prazos, perguntas frequentes…">${esc(b.about || "")}</textarea></div>
       <div class="row"><div class="field grow"><label for="bzHours">Horário de atendimento humano</label><input id="bzHours" value="${esc(b.hours || "")}" placeholder="seg a sex, 8h às 18h"></div><div class="field grow"><label for="bzWords">Palavras que chamam uma pessoa</label><input id="bzWords" value="${esc(b.handoffWords || "")}"></div></div>
       <div class="row"><button class="switch" type="button" role="switch" id="bzAuto" aria-checked="${!!b.autoReply}" aria-label="Resposta automática"></button><span class="grow">Responder automaticamente</span><button class="btn primary" type="button" id="bzSave">Salvar</button></div></div>
-    <div class="sect"><h3>📚 Base de Conhecimento do Atendente (PDF, Excel, Word)</h3>
-      <p class="hint">Alimente o robô enviando <b>tabelas de preços, catálogos, manuais, cardápios ou políticas em PDF, Excel (.xlsx, .csv), Word (.docx) ou Texto (.txt)</b>. O robô lê e memoriza tudo automaticamente para responder seus clientes com total precisão!</p>
+    <div class="sect"><h3>📚 Base de Conhecimento do Atendente (PDF, Excel, Word, Áudio)</h3>
+      <p class="hint">Alimente o robô enviando <b>tabelas de preços, catálogos, manuais, cardápios ou políticas em PDF, Excel (.xlsx, .csv), Word (.docx), Áudio (.mp3, .wav, .ogg, .m4a) ou Texto (.txt)</b>. O robô lê, transcreve e memoriza tudo automaticamente para responder seus clientes com total precisão!</p>
       <div id="kbList" style="display:flex;flex-direction:column;gap:8px;margin:8px 0"></div>
       <div class="row" style="gap:10px;align-items:center">
-        <input type="file" id="kbFileInput" accept=".pdf,.xlsx,.xls,.csv,.docx,.txt,.md" style="display:none">
+        <input type="file" id="kbFileInput" accept=".pdf,.xlsx,.xls,.csv,.docx,.txt,.md,.mp3,.wav,.ogg,.opus,.m4a,.webm,audio/*" style="display:none">
         <button class="btn primary sm" type="button" id="kbBtnUpload">📁 Enviar Documento</button>
-        <span class="hint grow" id="kbStatus">Formatos: PDF, Excel (.xlsx), Word (.docx) e Texto</span>
+        <span class="hint grow" id="kbStatus">Formatos: PDF, Excel (.xlsx), Word (.docx), Áudio (.mp3, .wav, .ogg) e Texto</span>
       </div>
       <div style="margin-top:10px;padding:12px;background:var(--bg-sub,rgba(255,255,255,0.03));border:1px solid var(--border,#334155);border-radius:10px">
         <label style="display:block;font-size:12px;font-weight:600;margin-bottom:6px">🧪 Testar o que o robô responde com seus documentos:</label>
@@ -2030,7 +2086,7 @@ function renderChannels(v, fromLoad) {
       list.innerHTML = `<div class="hint" style="padding:6px 0">Nenhum documento enviado ainda. Envie suas planilhas ou PDFs para alimentar o atendente.</div>`;
       return;
     }
-    const badgeColors = { pdf: "#ef4444", excel: "#10b981", word: "#3b82f6", texto: "#8b5cf6" };
+    const badgeColors = { pdf: "#ef4444", excel: "#10b981", word: "#3b82f6", texto: "#8b5cf6", audio: "#f59e0b" };
     list.innerHTML = arr.map(d => {
       const col = badgeColors[d.type] || "#64748b";
       const sz = d.size > 1048576 ? (d.size / 1048576).toFixed(1) + " MB" : Math.round(d.size / 1024) + " KB";
@@ -2178,7 +2234,7 @@ function renderProviders() {
   const list = $("provList"); if (!list || !S.status) return;
   list.innerHTML = "";
   for (const p of S.status.providers) {
-    const it = document.createElement("div"); it.className = "prov";
+    const it = document.createElement("div"); it.className = "prov"; it.dataset.provId = p.id;
     it.innerHTML = `<button class="switch" type="button" role="switch" aria-checked="${p.enabled}" aria-label="Usar ${esc(p.name)}"></button>
       <div style="display:flex;flex-direction:column;gap:8px;min-width:0">
         <h4>${esc(p.name)} ${p.roleTag ? `<span class="tag" style="background:rgba(31,143,95,0.12);color:#1f8f5f;border-color:rgba(31,143,95,0.3)">${esc(p.roleTag)}</span>` : ""} ${p.free ? '<span class="tag">grátis</span>' : ""} ${p.usable ? '<span class="tag cur">pronto</span>' : ""}<a href="${esc(p.keyUrl)}" target="_blank" rel="noopener">${p.local ? "baixar" : "pegar chave"}</a></h4>
@@ -2224,10 +2280,34 @@ function renderProviders() {
         } catch (e) { msg.className = "pmsg bad"; msg.textContent = e.message; }
       };
     });
+    const collectCard = () => {
+      const up = { id: p.id };
+      it.querySelectorAll("[data-f]").forEach(i => { if (i.value.trim()) up[i.dataset.f] = i.value.trim(); });
+      if (up.key) up.enabled = true;
+      return up;
+    };
+    const keyInp = it.querySelector('[data-f="key"]');
+    let autoSaveTimer = null;
+    const autoSaveKey = () => {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(async () => {
+        const up = collectCard();
+        if (!up.key || up.key.length < 6) return;
+        try {
+          await api("/api/config", { providers: [up] });
+          it.querySelector(".switch")?.setAttribute("aria-checked", "true");
+          msg.className = "pmsg ok";
+          msg.textContent = `✓ Chave de ${p.name} salva automaticamente. Clique em Testar para validar.`;
+        } catch (e) {
+          msg.className = "pmsg bad"; msg.textContent = e.message;
+        }
+      }, 150);
+    };
+    keyInp?.addEventListener("paste", autoSaveKey);
+    keyInp?.addEventListener("change", autoSaveKey);
     it.querySelector(".switch").onclick = async () => { await api("/api/config", { providers: [{ id: p.id, enabled: !p.enabled }] }); await refreshStatus(); renderProviders(); };
     it.querySelector("[data-save]").onclick = async () => {
-      const up = { id: p.id }; it.querySelectorAll("[data-f]").forEach(i => { if (i.value.trim()) up[i.dataset.f] = i.value.trim(); });
-      if (up.key) up.enabled = true;
+      const up = collectCard();
       try { await api("/api/config", { providers: [up] }); await refreshStatus(); renderProviders(); toast(p.name + " salvo."); } catch (e) { msg.className = "pmsg bad"; msg.textContent = e.message; }
     };
     it.querySelector("[data-ollama-install]")?.addEventListener("click", async () => {
@@ -2235,17 +2315,24 @@ function renderProviders() {
       try { const r = await api("/api/ollama/install", {}); if (r.opened) msg.textContent = "Abri o site do Ollama: baixe, instale e entre na sua conta."; } catch (e) { msg.className = "pmsg bad"; msg.textContent = e.message; }
     });
     it.querySelector("[data-test]").onclick = async () => {
-      msg.className = "pmsg"; msg.textContent = "Testando…";
+      const up = collectCard();
+      if (up.key || up.model) {
+        msg.className = "pmsg"; msg.textContent = "Salvando e testando…";
+        try { await api("/api/config", { providers: [up] }); } catch {}
+      } else {
+        msg.className = "pmsg"; msg.textContent = "Testando…";
+      }
       const r = await api("/api/test", { id: p.id }).catch(e => ({ ok: false, error: e.message }));
       if (r.disabled) {
         toast(`${p.name} pausado automaticamente (sem créditos/chave inválida). As outras IAs assumem.`);
         await refreshStatus();
         renderProviders();
-        const fresh = [...$("provList").querySelectorAll(".prov")].find(el => el.innerHTML.includes(esc(p.name)));
+        const fresh = [...$("provList").querySelectorAll(".prov")].find(el => el.dataset.provId === p.id);
         const freshMsg = fresh?.querySelector("[data-msg]");
         if (freshMsg) { freshMsg.className = "pmsg bad"; freshMsg.textContent = r.error; }
         return;
       }
+      if (r.ok && up.key) { await refreshStatus(); }
       msg.className = "pmsg " + (r.ok ? "ok" : "bad"); msg.textContent = r.ok ? "Funcionando: respondeu \"" + r.reply + "\"" : r.error;
     };
     it.querySelector("[data-models]").onclick = async () => {
@@ -2503,9 +2590,22 @@ const SET_RENDER = {
     sectionShell(b, "As IAs e buscadores que a Central e os agentes especialistas usam em paralelo. Se um falhar ou bater o limite, o próximo assume sozinho.", `
       <div class="sect"><h3>Claude pela sua conta</h3><p class="hint">Configure em <button type="button" class="linkbtn" data-sec-go="code">Central de agentes Code</button>.</p></div>
       <div class="sect"><h3>Matriz de Especialistas em Paralelo</h3>
-        <div class="notice" style="margin-bottom:12px"><b>Roteamento automático por tarefa:</b> <b>Perplexity</b> e <b>Tavily</b> alimentam a pesquisa web em tempo real (com fallback gratuito automático se estiverem sem chave); enquanto <b>Claude</b>, <b>Gemini</b>, <b>OpenAI</b>, <b>DeepSeek</b>, <b>Groq</b>, <b>xAI</b> e <b>OpenRouter</b> atuam em paralelo conforme a especialidade (planejamento, código, navegador/PC, multimodal ou velocidade). Ao salvar qualquer chave aqui, o buscador e o empacotador para clientes já passam a usá-la automaticamente.</div>
-        <h3>Inteligências artificiais e Buscadores em Tempo Real</h3><div class="list" id="provList"></div></div>`);
+        <div class="notice" style="margin-bottom:12px"><b>Roteamento automático por tarefa:</b> <b>Perplexity</b> e <b>Tavily</b> alimentam a pesquisa web em tempo real (com fallback gratuito automático se estiverem sem chave); enquanto <b>Claude</b>, <b>Gemini</b>, <b>OpenAI</b>, <b>DeepSeek</b>, <b>Groq</b>, <b>xAI</b> e <b>OpenRouter</b> atuam em paralelo conforme a especialidade (planejamento, código, navegador/PC, multimodal ou velocidade). Ao colar qualquer chave aqui, ela é salva automaticamente para o agente e para o empacotador.</div>
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0">Inteligências artificiais e Buscadores em Tempo Real</h3><button class="btn sm primary" type="button" id="btnSaveAllProvs">💾 Salvar todas as chaves preenchidas</button></div><div class="list" id="provList"></div></div>`);
     b.querySelector("[data-sec-go]").onclick = () => { S.setSec = "code"; render(); };
+    b.querySelector("#btnSaveAllProvs").onclick = async () => {
+      const ups = [];
+      for (const el of b.querySelectorAll("#provList .prov")) {
+        const id = el.dataset.provId; if (!id) continue;
+        const up = { id };
+        el.querySelectorAll("[data-f]").forEach(i => { if (i.value.trim()) up[i.dataset.f] = i.value.trim(); });
+        if (up.key) { up.enabled = true; ups.push(up); }
+      }
+      if (!ups.length) { toast("Cole pelo menos uma chave nova em qualquer campo antes de salvar."); return; }
+      await api("/api/config", { providers: ups }).catch(e => toast(e.message));
+      await refreshStatus(); renderProviders();
+      toast(`${ups.length} chave(s) salva(s) com sucesso.`);
+    };
     renderProviders();
   },
   plugins(b) {
@@ -3129,9 +3229,14 @@ const FX_RENDER = {
     if (a.running) { out.innerHTML = `<span class="dim fxspin">executando…</span>`; return; }
     fxChip("Executando"); await fxLines(out, outLines.map(outHtml), tok, 1200, true);
   },
-  // Arquivo: abre o editor, escreve linha a linha e salva.
+  // Arquivo: abre o editor, escreve linha a linha e salva (imagens aparecem direto no visualizador).
   async write(t, a, scr, tok, anim) {
     const content = String(a.content ?? t.files[a.path] ?? "");
+    if (isImagem(a.path, content) || /\.svg$/i.test(a.path || "")) {
+      const src = isImagem(a.path, content) ? toImageDataUrl(a.path, content) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`;
+      scr.innerHTML = fxWin(`${a.path || "imagem"} — Visualizador`, `<div style="padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px"><img src="${esc(src)}" alt="${esc(a.path || "imagem")}" style="max-width:100%;max-height:56vh;border-radius:10px;object-fit:contain"><span class="hint">Imagem gerada e salva com sucesso</span></div>`, "fxed fxfull");
+      return;
+    }
     const lines = content.split("\n").slice(0, 600);
     scr.innerHTML = fxWin(`${a.path || "arquivo"} — Editor`, `<div class="fxtabs"><span class="on">📄 ${esc(a.path || "arquivo")}</span></div><div class="code fxcode"></div>`, "fxed fxfull");
     const ed = scr.querySelector(".fxcode"); const edLine = (l, n) => `<span class="ln">${n}</span><span class="lc">${esc(l) || " "}</span>`;
@@ -3211,7 +3316,8 @@ function showAction(i) {
   } else if (a.kind === "write" || a.kind === "read") {
     const content = a.kind === "write" ? (a.content ?? t.files[a.path] ?? "") : (a.out ?? "");
     setBar((a.kind === "write" ? "editando · " : "lendo · ") + (a.path || ""));
-    scr.innerHTML = codeView(content);
+    if (isImagem(a.path, content)) scr.innerHTML = `<div style="padding:16px;display:flex;justify-content:center"><img src="${esc(toImageDataUrl(a.path, content))}" alt="${esc(a.path || "imagem")}" style="max-width:100%;max-height:60vh;border-radius:10px;object-fit:contain"></div>`;
+    else scr.innerHTML = codeView(content);
   } else {
     setBar(k.app.toLowerCase());
     scr.innerHTML = `<pre class="term">${esc(a.out || "")}</pre>`;
@@ -3237,6 +3343,12 @@ function showFiles() {
       scr.innerHTML = ""; const f = document.createElement("iframe"); f.className = "preview"; f.title = "Prévia de " + p;
       f.setAttribute("sandbox", "allow-scripts allow-forms"); f.srcdoc = c; scr.appendChild(f);
     } else if (isPlanilha(p)) { let spec = null; try { spec = JSON.parse(c); } catch {} scr.innerHTML = spec ? `<div style="padding:4px 16px 16px">${planilhaHTML(spec)}</div>` : codeView(c); }
+    else if (isImagem(p, c)) {
+      scr.innerHTML = `<div style="padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px"><img src="${esc(toImageDataUrl(p, c))}" alt="${esc(p)}" style="max-width:100%;max-height:68vh;border-radius:10px;object-fit:contain;box-shadow:0 4px 20px rgba(0,0,0,.25)"></div>`;
+    }
+    else if (/\.svg$/i.test(p)) {
+      scr.innerHTML = `<div style="padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(c)}" alt="${esc(p)}" style="max-width:100%;max-height:68vh;border-radius:10px"></div>`;
+    }
     else if (/^(md|markdown)$/i.test(ext(p))) scr.innerHTML = `<div class="md" style="padding:16px">${md(c)}</div>`;
     else scr.innerHTML = codeView(c);
     return;
@@ -3254,8 +3366,9 @@ async function download(p, c) {
     return;
   }
   let name = p.split("/").pop();
-  if (!/\.(gif|png|jpg|jpeg|webp|txt|json|md|csv|html|svg)$/i.test(name)) name += ".txt";
-  try { await S.downloads.save({ filename: name, data: c }); }
+  if (!/\.(gif|png|jpg|jpeg|webp|bmp|ico|txt|json|md|csv|html|svg)$/i.test(name)) name += ".txt";
+  const payload = isImagem(p, c) ? dataUrlToBlob(p, c) : c;
+  try { await S.downloads.save({ filename: name, data: payload }); }
   catch (e) { if (e?.code !== "declined") toast("Não foi possível baixar este arquivo."); }
 }
 
@@ -3359,13 +3472,18 @@ const toolsDoc = () => TOOLS_DOC + (S.mode === "local"
   ? `\n- pesquisar_web: pesquisa na internet e devolve títulos, links e trechos.\n- abrir_pagina: abre um link e devolve o texto da página.\nUse a internet para dados atuais (preços, notícias, leis, empresas) e cite os links usados na resposta final.\nREGRA DE OURO: nunca invente números, preços, datas ou nomes. Todo dado precisa ter vindo de uma página que você abriu, e a planilha ou o texto deve trazer a fonte (link) de cada dado, mais a data da consulta. Se não conseguir confirmar algo, diga claramente que não encontrou em vez de estimar. Se o dado da data pedida ainda não existe (feriado, fim de semana, mercado fechado), entregue o valor mais recente que você encontrou, com a data dele e a fonte. Responda sempre com o número pedido, não só com a explicação. Em lojas, abra a página do produto ou da busca: os preços aparecem na seção "Produtos e preços encontrados na página".`
   : `\nNão há acesso à internet: use seu conhecimento e diga quando um dado pode estar desatualizado.`);
 function hashStr(x) { let h = 0; for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return String(h); }
-function contextBlock() {
+function contextBlock(compact = false) {
   const skills = S.skills.filter(s => s.on);
   const who = S.prefs.name || S.viewer?.name || "";
   const now = new Date();
   let s = `Hoje é ${now.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })} (${now.toLocaleDateString("pt-BR")}), ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Use esta data como a data da consulta e para tudo que for "atual" ou "hoje".\n`;
   if (who) s += `O usuário se chama ${who}.\n`;
-  if (S.memory.length) s += `Memória sobre o usuário:\n${S.memory.slice(0, 30).map(m => "- " + m.text).join("\n")}\n`;
+  const memSlice = S.memory.slice(0, compact ? 6 : 15);
+  if (memSlice.length) s += `Memória sobre o usuário:\n${memSlice.map(m => "- " + m.text).join("\n").slice(0, compact ? 800 : 1800)}\n`;
+  if (compact) {
+    s += `Você é o assistente inteligente da ${BRAND.appName}. Responda de forma objetiva, clara e natural. Quando houver informações recuperadas do PC/empresa no contexto, use-as diretamente.\n` + brandBlock();
+    return s ? "\n" + s : "";
+  }
   s += `Você é o agente autônomo da ${BRAND.appName}. Você opera com padrão de excelência profissional (combinando execução técnica direta de código e arquivos como Claude Code, navegação visual e controle de tela como Manus, e pesquisa profunda com fontes citadas como Perplexity).\n` +
        `DIRETRIZES FUNDAMENTAIS:\n` +
        `1. ESTRATÉGIA COMBINADA: Escolha sempre o melhor caminho para cada tarefa:\n` +
@@ -3375,7 +3493,7 @@ function contextBlock() {
        `3. RESOLUÇÃO DE PONTA A PONTA: execute o fluxo completo de forma proativa (ex.: ler arquivos na pasta, analisar dados, gerar planilha corrigida, anexar e preparar envio). Nunca peça ao usuário para digitar comandos no terminal.\n` +
        `4. MARCA BRANCA RIGOROSA: fale sempre como ${BRAND.appName}. Nunca mencione OpenClaw, Claude, Gemini, Groq, Manus nem ferramentas internas.\n`;
   s += brandBlock();
-  if (skills.length) s += `Habilidades ativas (siga quando se aplicarem):\n${skills.map(k => `- ${k.name}${k.when ? " (" + k.when + ")" : ""}: ${k.text}`).join("\n").slice(0, 6000)}\n`;
+  if (skills.length) s += `Habilidades ativas (siga quando se aplicarem):\n${skills.map(k => `- ${k.name}${k.when ? " (" + k.when + ")" : ""}: ${k.text}`).join("\n").slice(0, 2500)}\n`;
   return s ? "\n" + s : "";
 }
 function buildTools(t, step) {
@@ -3416,6 +3534,9 @@ function buildTools(t, step) {
       inputSchema: { type: "object", properties: { caminho: { type: "string", description: "Nome do arquivo, ex.: relatorio.md" }, conteudo: { type: "string" } }, required: ["caminho", "conteudo"] },
       execute(inp) {
         let p = String(inp.caminho || "arquivo.txt").replace(/^\/+/, "").slice(0, 120); let c = String(inp.conteudo ?? "");
+        if (t.files[p] != null && isImagem(p, t.files[p]) && !/^(data:image\/|<svg\b)/i.test(c.trim()) && !/^[A-Za-z0-9+/=\s]{64,}$/.test(c.trim())) {
+          return `ok: ${p} mantido como imagem binária válida (use gerar_imagem para criar ou substituir imagens).`;
+        }
         // Pediram .xlsx com texto (CSV): vira uma planilha de verdade.
         if (/\.xlsx?$/i.test(p)) {
           const spec = normPlanilha({ arquivo: p, abas: [csvToAba(c, "Dados")] }); p = spec.arquivo; c = JSON.stringify(spec);
@@ -3434,6 +3555,11 @@ function buildTools(t, step) {
         const p = String(inp.caminho || ""); const c = t.files[p]; const st = Math.max(0, Number(inp.inicio) || 0);
         const a = log({ kind: "read", label: "Lendo arquivo", arg: p, path: p, running: true });
         if (c == null) { finish(a, { ok: false, out: "arquivo não encontrado" }); throw new Error("Arquivo não encontrado: " + p + ". Existentes: " + Object.keys(t.files).join(", ")); }
+        if (isImagem(p, c)) {
+          const msg = `[Imagem binária válida: ${p}. Já está pronta para visualização e download; não reescreva manualmente.]`;
+          finish(a, { ok: true, out: msg });
+          return msg;
+        }
         const part = c.slice(st, st + 15000);
         finish(a, { ok: true, out: part });
         return part + (st + 15000 < c.length ? `\n\n[continua: total ${c.length} caracteres; leia de novo com inicio=${st + 15000} ou processe com executar_codigo]` : "");
@@ -3472,9 +3598,8 @@ function buildTools(t, step) {
           return `ok: ${arq} gerada`;
         }
         const r = await api("/api/image/generate", { prompt: pr, arquivo: arq, task: t.title + " - " + t.id.slice(0, 4) });
-        const content = r.svgContent || `data:${r.mime};base64... (${r.arquivo})`;
-        t.files[r.arquivo] = r.svgContent || `<img src="${r.dataUrl}" alt="${esc(pr)}" style="max-width:100%"/>`;
-        persistLocal(t, r.arquivo, t.files[r.arquivo]);
+        t.files[r.arquivo] = r.svgContent || r.dataUrl;
+        if (r.svgContent) persistLocal(t, r.arquivo, t.files[r.arquivo]);
         finish(a, { ok: true, path: r.arquivo, content: t.files[r.arquivo], out: `Imagem gerada (${r.provider}): ${r.arquivo}` });
         return `ok: ${r.arquivo} gerada via ${r.provider}`;
       } },
@@ -3550,7 +3675,7 @@ function history(t, uptoTurn) {
 }
 function filesSummary(t) {
   const e = Object.entries(t.files);
-  return e.length ? e.map(([p, c]) => `- ${p} (${c.length} car.)`).join("\n") : "(nenhum arquivo)";
+  return e.length ? e.map(([p, c]) => isImagem(p, c) ? `- ${p} (imagem pronta)` : `- ${p} (${c.length} car.)`).join("\n") : "(nenhum arquivo)";
 }
 function attachPreview(t, atts) {
   if (!atts.length) return "";
@@ -3559,12 +3684,13 @@ function attachPreview(t, atts) {
   return "\nAnexos do usuário (início do conteúdo):\n" + parts.join("\n\n").slice(0, 12000) + "\n";
 }
 
-async function runAgent(t, userText, atts) {
+async function runAgent(t, userText, atts, opts = {}) {
   const sample = S.sample;
   const lang = S.prefs.lang || "português do Brasil";
   const turn = { role: "agent", status: atts.some(a => a.busy) ? "reading" : "planning", plan: [], files: [] };
-  const userTurn = { role: "user", text: userText, attachments: atts.map(a => ({ name: a.name, thumb: a.thumb, files: [] })) };
-  t.turns.push(userTurn, turn);
+  const userTurn = (opts.reuseUserTurn && [...t.turns].reverse().find(x => x.role === "user"))
+    || { role: "user", text: userText, attachments: atts.map(a => ({ name: a.name, thumb: a.thumb, files: [] })) };
+  if (opts.reuseUserTurn) t.turns.push(turn); else t.turns.push(userTurn, turn);
   S.running = t.id; S.ctl = new AbortController(); const signal = S.ctl.signal;
   S.follow = true; save(); render(); refreshPC();
   const planOpts = aiOpts("plan"), workOpts = aiOpts("work");
@@ -3584,8 +3710,21 @@ async function runAgent(t, userText, atts) {
     turn.status = "planning"; save(); render(); refreshPC();
     const attTxt = attachPreview(t, userTurn.attachments);
 
-    // 1) PLANO
+    // 1) PLANO (caminho rápido 1-turno para IA local/offline em consultas diretas e perguntas sobre a empresa)
     const prev = history(t, userTurn);
+    const isLocalOrOffline = (currentModel()?.id === "ollama") || (typeof navigator !== "undefined" && navigator.onLine === false);
+    const needsTools = !!attTxt || /\b(planilha|excel|xlsx|csv|gr[aá]fico|imagem|desenh[aeo]|banner|logo|c[oó]digo|script|python|javascript|node|naveg|clicar|tela|e-?mail|baixar|download|criar|gere|gerar|monte|site|internet|online|web|abri[r ]?p[aá]gina)\b/i.test(userText);
+    if (isLocalOrOffline && !needsTools && userText && userText.length < 500) {
+      if (t.title === "Nova tarefa") t.title = userText.replace(/\s+/g, " ").trim().slice(0, 50);
+      turn.status = "answering"; turn.plan = null; render();
+      const r = await sample(
+        `Responda em ${lang}, em markdown, de forma direta e objetiva.${contextBlock(true)}\n${prev ? "Contexto:\n" + prev + "\n\n" : ""}Pergunta: ${userText}`,
+        { signal, ...workOpts, fastLocal: true, cache: false, onText: ({ text }) => { turn.answer = text; render(); } }
+      );
+      turn.answer = r.text; turn.by = byLabel(r);
+      turn.status = "done"; setTimeout(() => learnFromTask(t, turn), 300); return;
+    }
+
     const planOut = await sample.json(
 `Você é o planejador de um agente autônomo. Responda em ${lang}.
 ${toolsDoc()}
@@ -3606,9 +3745,10 @@ Responda só com JSON: {"titulo": "...", "intro": "uma frase dizendo o que você
     const passos = Array.isArray(planOut?.passos) ? planOut.passos.map(String).filter(Boolean).slice(0, 6) : [];
     if (!passos.length) {
       turn.status = "answering"; turn.plan = null; render();
-      if (planOut?.resposta_direta) { turn.answer = String(planOut.resposta_direta); turn.by = S.mode === "claude" ? "Claude" : (currentModel()?.name || "IA"); }
+      if (planOut?.resposta_direta) { turn.answer = String(planOut.resposta_direta); turn.by = S.mode === "claude" ? "Claude" : (planOut._by ? byLabel(planOut._by) : (currentModel()?.name || "IA")); }
       else {
-        const r = await sample(`Responda em ${lang}, em markdown, de forma direta.${contextBlock()}\n${prev ? "Contexto:\n" + prev + "\n\n" : ""}${attTxt}Pergunta: ${userText}`, { signal, ...workOpts, cache: false, onText: ({ text }) => { turn.answer = text; render(); } });
+        const fastFb = planOut?._by?.provider === "ollama" || isLocalOrOffline;
+        const r = await sample(`Responda em ${lang}, em markdown, de forma direta.${contextBlock(fastFb)}\n${prev ? "Contexto:\n" + prev + "\n\n" : ""}${attTxt}Pergunta: ${userText}`, { signal, ...workOpts, fastLocal: fastFb, cache: false, onText: ({ text }) => { turn.answer = text; render(); } });
         turn.answer = r.text; turn.by = byLabel(r);
       }
       turn.status = "done"; setTimeout(() => learnFromTask(t, turn), 300); return;
@@ -3677,7 +3817,7 @@ Ao terminar, escreva SOMENTE um resumo de 1 a 3 frases do que foi feito e do res
     // 3) VERIFICAÇÃO + RESPOSTA
     turn.status = "verifying"; render();
     const newFiles = Object.keys(t.files).filter(p => !before.has(p));
-    const fileDump = newFiles.map(p => `--- ${p} ---\n${t.files[p].slice(0, 4000)}`).join("\n\n").slice(0, 30000);
+    const fileDump = newFiles.map(p => isImagem(p, t.files[p]) ? `--- ${p} ---\n[Imagem binária gerada e salva com sucesso]` : `--- ${p} ---\n${t.files[p].slice(0, 4000)}`).join("\n\n").slice(0, 30000);
     const fin = await sample(
 `Você é o verificador de um agente autônomo. Responda em ${lang}.
 ${contextBlock()}

@@ -212,6 +212,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   }
   // Asks the provider how much text its model accepts (Groq: context_window, OpenRouter: context_length); 128k if it does not say.
   async function contextOf(p) {
+    if (/inkling-2/i.test(p.model || "")) return 1000000;
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
       const r = await fetch(p.base.replace(/\/+$/, "") + "/models", { headers: p.key ? { authorization: "Bearer " + p.key } : {}, signal: ctl.signal }).finally(() => clearTimeout(t));
@@ -234,10 +235,30 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
     })().finally(() => { syncRun = null; });
     return syncRun;
   }
+  async function detectLocalOllamaModel() {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+      const j = await fetch("http://127.0.0.1:11434/api/tags", { signal: ctl.signal }).then(r => r.json()).finally(() => clearTimeout(t));
+      const models = (j.models || []).map(m => m.name).filter(n => n && !/embed|[:\-]cloud\b/i.test(n));
+      if (!models.length) return "";
+      return models.find(m => /qwen/i.test(m)) || models.find(m => /llama3/i.test(m)) || models.find(m => /gemma/i.test(m)) || models[0];
+    } catch { return ""; }
+  }
   async function syncModelsNow(force = false) {
     if (!installed() || !configured() || meta.useExisting) return false;
-    const want = desiredModels(); if (!want.length) return false;
-    const sig = "v3:" + want.map(w => w.ref + "@" + (w.p.base || "")).join(",");
+    const want = desiredModels();
+    const localOllamaModel = await detectLocalOllamaModel();
+    if (!want.length && localOllamaModel) {
+      want.push({ p: { id: "ollama", name: "Ollama (no seu PC)", model: localOllamaModel, local: true, enabled: true }, ref: `ollama/${localOllamaModel}` });
+    }
+    if (!want.length) return false;
+    for (const w of want) {
+      if (w.p.id === "ollama" && !/[:\-]cloud\b/i.test(w.p.model || "") && localOllamaModel) {
+        w.p = { ...w.p, model: localOllamaModel };
+        w.ref = `ollama/${localOllamaModel}`;
+      }
+    }
+    const sig = "v5:" + want.map(w => w.ref + "@" + (w.p.base || "")).join(",") + "|ol:" + localOllamaModel;
     if (!force && meta.modelSig === sig) return false;
     const extra = [];
     for (const w of want) if (w.p.id !== "claude-cli" && ocProvider(w.p).startsWith("central-")) {
@@ -250,13 +271,49 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
       const r = await oc(["config", "set", `models.providers.${ocProvider(p)}`, JSON.stringify(prov), "--strict-json"], { timeout: 60000 });
       if (!r.ok) push(`Não consegui registrar ${p.name} no motor: ` + r.out.slice(0, 300));
     }
-    // Reserva: os modelos alternativos de cada IA logo depois dela.
+    const cloudOllama = want.find(w => w.p.id === "ollama" && /[:\-]cloud\b/i.test(w.p.model || ""));
+    const olModels = [];
+    if (cloudOllama?.p?.model) {
+      const cm = cloudOllama.p.model;
+      const cw = /inkling-2/i.test(cm) ? 1000000 : 128000;
+      olModels.push({
+        id: cm,
+        name: `Ollama Cloud · ${cm}`,
+        input: ["text", "image"],
+        contextWindow: cw,
+        maxTokens: Math.min(16384, Math.floor(cw / 4)),
+        compat: { supportsTools: true }
+      });
+    }
+    if (localOllamaModel && !olModels.some(m => m.id === localOllamaModel)) {
+      olModels.push({
+        id: localOllamaModel,
+        name: `Ollama · ${localOllamaModel}`,
+        input: ["text"],
+        contextWindow: 32768,
+        maxTokens: 4096,
+        compat: { supportsTools: true }
+      });
+    }
+    if (olModels.length) {
+      const olProv = {
+        baseUrl: "http://127.0.0.1:11434",
+        api: "ollama",
+        models: olModels
+      };
+      const rOl = await oc(["config", "set", "models.providers.ollama", JSON.stringify(olProv), "--strict-json"], { timeout: 60000 });
+      if (!rOl.ok) push("Não consegui registrar Ollama no motor: " + rOl.out.slice(0, 300));
+    }
+    // Reserva: os modelos alternativos de cada IA logo depois dela, + Ollama local como reserva offline final.
     const chain = want.flatMap(w => [w, ...(w.alts || []).map(ref => ({ p: w.p, ref }))]);
+    if (localOllamaModel && !chain.some(w => w.ref === `ollama/${localOllamaModel}`)) {
+      chain.push({ p: { id: "ollama", name: "Ollama (no seu PC)", model: localOllamaModel, local: true }, ref: `ollama/${localOllamaModel}` });
+    }
     const [first, ...rest] = chain;
     const r = await oc(["models", "set", first.ref], { timeout: 60000 });
     if (!r.ok) { push(`Não consegui trocar a IA do motor para ${first.p.name}: ` + r.out.slice(0, 400)); return false; }
     await oc(["models", "fallbacks", "clear"], { timeout: 60000 });
-    for (const w of rest.slice(0, 4)) await oc(["models", "fallbacks", "add", w.ref], { timeout: 60000 });
+    for (const w of rest.slice(0, 5)) await oc(["models", "fallbacks", "add", w.ref], { timeout: 60000 });
     meta.modelSig = sig; meta.model = first.ref; meta.modelName = first.p.name; meta.modelLocal = !!first.p.local && !/[:-]cloud$/.test(first.p.model || ""); saveMeta();
     push(`IA do motor: ${first.p.name} (${first.ref})` + (rest.length ? ` · reserva: ${rest.slice(0, 7).map(w => w.ref).join(", ")}` : ""));
     return true;
@@ -1014,7 +1071,7 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
   // Passa ao OpenClaw o que a Central sabe: habilidades viram SKILL.md na pasta do agente e a memória vai para o USER.md.
   const slug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "habilidade";
   const oneLine = (t, n) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
-  function syncKnowledge({ skills = [], memory = [], name = "" }) {
+  function syncKnowledge({ skills = [], memory = [], name = "", business = null, knowledgeDocs = [] }) {
     if (meta.useExisting) return;
     const root = path.join(WORKSPACE, "skills", "central");
     fs.mkdirSync(root, { recursive: true });
@@ -1028,6 +1085,43 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
       let old = ""; try { old = fs.readFileSync(file, "utf8"); } catch {}
       if (old !== body) fs.writeFileSync(file, body);
     }
+
+    const docsArr = Array.isArray(knowledgeDocs) ? knowledgeDocs.filter(d => d && d.name && d.text) : [];
+    const hasBiz = !!(business && (business.name || business.about || business.hours));
+    if (hasBiz || docsArr.length > 0) {
+      const id = "central-base-empresa";
+      keep.add(id);
+      const parts = [
+        `---`,
+        `name: ${id}`,
+        `description: "Dados oficiais da empresa e documentos completos da Base de Conhecimento"`,
+        `---`,
+        ``,
+        `# Base Oficial da Empresa e Documentos`,
+        ``
+      ];
+      if (hasBiz) {
+        if (business.name) parts.push(`**Empresa/Negócio:** ${oneLine(business.name, 150)}`);
+        if (business.hours) parts.push(`**Horário de Atendimento:** ${oneLine(business.hours, 200)}`);
+        if (business.about) parts.push(`\n**Sobre a empresa e serviços:**\n${String(business.about).trim().slice(0, 2500)}`);
+        parts.push(``);
+      }
+      let docBudget = 12000;
+      for (const d of docsArr) {
+        if (docBudget <= 120) break;
+        const header = `\n## Documento: ${oneLine(d.name, 120)}${d.type ? ` (${String(d.type).toUpperCase()})` : ""}\n`;
+        const txt = String(d.text || "").trim().slice(0, Math.max(0, docBudget - header.length));
+        if (!txt) continue;
+        parts.push(header + txt);
+        docBudget -= (header.length + txt.length);
+      }
+      const body = parts.join("\n").slice(0, 15500) + "\n";
+      const dir = path.join(root, id); fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, "SKILL.md");
+      let old = ""; try { old = fs.readFileSync(file, "utf8"); } catch {}
+      if (old !== body) fs.writeFileSync(file, body);
+    }
+
     for (const d of fs.readdirSync(root)) if (!keep.has(d)) fs.rmSync(path.join(root, d), { recursive: true, force: true });
     // USER.md: só o trecho entre as marcas é da Central; o resto é do OpenClaw e fica intacto. Limite do OpenClaw: 4.000 caracteres.
     const userFile = path.join(WORKSPACE, "USER.md");
@@ -1035,11 +1129,13 @@ Atalhos de reserva (só se a tela não der certo, ou para ler um texto longo de 
     const A = "<!-- central:inicio -->", B = "<!-- central:fim -->";
     const outside = cur.includes(A) ? (cur.slice(0, cur.indexOf(A)) + cur.slice(cur.indexOf(B) + B.length)).trim() : cur.trim();
     let block = `${A}\n## O que a Central sabe sobre o usuário\n` + (name ? `- Nome: ${oneLine(name, 80)}\n` : "");
+    if (business?.name) block += `- Empresa configurada: ${oneLine(business.name, 120)}\n`;
+    if (business?.about) block += `- Resumo da empresa: ${oneLine(business.about, 400)}\n`;
     for (const m of memory) { const line = `- ${oneLine(m.text, 300)}\n`; if ((outside.length + block.length + line.length + 40) > 3900) break; block += line; }
     block += B;
     const next = (outside ? outside + "\n\n" : "") + block + "\n";
     if (next !== cur) { fs.mkdirSync(WORKSPACE, { recursive: true }); fs.writeFileSync(userFile, next); }
-    push(`Conhecimento passado ao OpenClaw: ${keep.size} habilidade(s), ${memory.length} fato(s) da memória.`);
+    push(`Conhecimento passado ao OpenClaw: ${keep.size} habilidade(s), ${docsArr.length} documento(s), ${memory.length} fato(s) da memória.`);
   }
 
   const status = () => ({

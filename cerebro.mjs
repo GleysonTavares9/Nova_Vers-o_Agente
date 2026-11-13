@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { extractTextFromFile } from "./conhecimento.mjs";
 
 export function criarDetectorAntiLoop() {
   let ultimaCoordenada = { x: 0, y: 0, caixa: null };
@@ -1652,6 +1653,551 @@ export function criarOrquestradorParalelo({
   return {
     executarPlanoParalelo,
     hitlManager
+  };
+}
+
+let ollamaEmbedCooldownUntil = 0;
+
+/**
+ * Gera embedding semântico priorizando o Ollama local (100% offline),
+ * com fallback para Gemini embeddings (quando online com chave) e vetor local determinístico.
+ */
+export async function gerarEmbeddingSemantico(texto, apiKey = "") {
+  const limpo = String(texto || "").trim().slice(0, 3500);
+  if (!limpo) return { vector: gerarVetorLocal(""), model: "local-hash" };
+
+  if (Date.now() >= ollamaEmbedCooldownUntil) {
+    const endpoints = [
+      {
+        url: "http://127.0.0.1:11434/api/embeddings",
+        body: { model: "nomic-embed-text:latest", prompt: limpo },
+        pick: (d) => d?.embedding,
+      },
+      {
+        url: "http://127.0.0.1:11434/api/embed",
+        body: { model: "nomic-embed-text:latest", input: limpo },
+        pick: (d) => d?.embeddings?.[0],
+      },
+    ];
+    for (const ep of endpoints) {
+      try {
+        const resp = await fetch(ep.url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(ep.body),
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        const vec = ep.pick(data);
+        if (Array.isArray(vec) && vec.length > 0) {
+          return { vector: vec, model: "nomic-embed-text:latest" };
+        }
+      } catch {
+        // segue para próximo endpoint/fallback
+      }
+    }
+    ollamaEmbedCooldownUntil = Date.now() + 15000;
+  }
+
+  if (apiKey) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "models/gemini-embedding-001",
+            content: { parts: [{ text: limpo }] },
+          }),
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const vec = data?.embedding?.values;
+        if (Array.isArray(vec) && vec.length > 0) {
+          return { vector: vec, model: "gemini-embedding-001" };
+        }
+      }
+    } catch {
+      // fallback determinístico abaixo
+    }
+  }
+
+  return { vector: gerarVetorLocal(limpo), model: "local-hash" };
+}
+
+function limparTextoParaVetor(raw, ext = "") {
+  let s = String(raw || "").replace(/\r\n?/g, "\n");
+  if (ext === ".html" || ext === ".htm") {
+    s = s
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ");
+  }
+  return s
+    .replace(/[ \t]+/g, " ")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function dividirEmChunks(texto, maxChars = 1100, overlap = 150, maxChunks = 8) {
+  const clean = String(texto || "").trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+  const chunks = [];
+  let start = 0;
+  while (start < clean.length && chunks.length < maxChunks) {
+    let end = Math.min(clean.length, start + maxChars);
+    if (end < clean.length) {
+      const nl = clean.lastIndexOf("\n", end);
+      if (nl > start + Math.floor(maxChars * 0.5)) {
+        end = nl;
+      } else {
+        const br = clean.lastIndexOf(" ", end);
+        if (br > start + Math.floor(maxChars * 0.6)) end = br;
+      }
+    }
+    const piece = clean.slice(start, end).trim();
+    if (piece) chunks.push(piece);
+    if (end >= clean.length) break;
+    start = Math.max(end - overlap, start + 1);
+  }
+  return chunks;
+}
+
+function extrairTokensBusca(texto) {
+  const stop = new Set(["para", "como", "qual", "quais", "sobre", "isso", "aqui", "onde", "empresa", "meu", "minha", "seus", "suas", "com", "sem", "uma", "uns", "das", "dos", "que"]);
+  return String(texto || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9_]+/)
+    .filter((t) => t.length >= 2 && !stop.has(t));
+}
+
+/**
+ * Banco vetorial local da empresa (offline-first):
+ * indexa memory.json, skills.json, tasks.json e documentos de meus-arquivos/.
+ */
+export function criarBancoVetorialEmpresa({ dir, filesDir = "", getGeminiKey = () => "" }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const dbPath = path.join(dir, "vetor-empresa.json");
+  const arquivosDir = filesDir || path.join(path.dirname(dir), "meus-arquivos");
+
+  let docs = [];
+  let carregado = false;
+  let syncInFlight = null;
+
+  function carregar() {
+    if (carregado) return;
+    carregado = true;
+    try {
+      if (fs.existsSync(dbPath)) {
+        const parsed = JSON.parse(fs.readFileSync(dbPath, "utf8"));
+        if (Array.isArray(parsed?.docs)) docs = parsed.docs;
+      }
+    } catch {
+      docs = [];
+    }
+  }
+
+  function salvar() {
+    try {
+      fs.writeFileSync(
+        dbPath,
+        JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), docs }, null, 2),
+        "utf8"
+      );
+    } catch {
+      // ignora falha de disco pontual
+    }
+  }
+
+  function lerJsonSeguro(nome, base = dir) {
+    try {
+      const p = path.join(base, nome);
+      if (!fs.existsSync(p)) return null;
+      return JSON.parse(fs.readFileSync(p, "utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  function coletarEntradas() {
+    const entradas = [];
+    const rootDir = path.dirname(dir);
+    const prefs = lerJsonSeguro("prefs.json");
+    const cfg = lerJsonSeguro("config.json", rootDir);
+    const marca = lerJsonSeguro("marca.json", rootDir);
+
+    const idPartes = [];
+    if (marca?.appName) idPartes.push(`Sistema/Marca: ${String(marca.appName).trim()}`);
+    const empresaNome = cfg?.support?.team?.name || cfg?.support?.machine?.teamName || "";
+    if (empresaNome) idPartes.push(`Empresa/Equipe configurada: ${String(empresaNome).trim()}`);
+    const pcNome = cfg?.support?.machine?.name || "";
+    if (pcNome) idPartes.push(`Computador/Máquina: ${String(pcNome).trim()}`);
+    if (prefs?.name) idPartes.push(`Usuário principal: ${String(prefs.name).trim()}`);
+    if (cfg?.business?.waOwner) idPartes.push(`WhatsApp comercial configurado: ${String(cfg.business.waOwner).trim()}`);
+    if (idPartes.length) {
+      entradas.push({
+        id: "empresa:identidade",
+        categoria: "empresa",
+        titulo: "Dados da Empresa e Computador",
+        fonte: "config/empresa",
+        texto: idPartes.join(" | "),
+      });
+    }
+
+    const bz = cfg?.business;
+    if (bz && (bz.name || bz.about || bz.hours)) {
+      const bzPartes = [];
+      if (bz.name) bzPartes.push(`Negócio/Empresa: ${String(bz.name).trim()}`);
+      if (bz.about) bzPartes.push(`Sobre a empresa e serviços: ${String(bz.about).trim()}`);
+      if (bz.hours) bzPartes.push(`Horário de atendimento: ${String(bz.hours).trim()}`);
+      entradas.push({
+        id: "empresa:canais_negocio",
+        categoria: "empresa",
+        titulo: String(bz.name || "Informações do Negócio (Canais)").trim(),
+        fonte: "canais/empresa",
+        texto: bzPartes.join("\n").slice(0, 1500),
+      });
+    }
+
+    const kbIndex = lerJsonSeguro("indice.json", path.join(rootDir, "canais", "conhecimento"));
+    if (kbIndex && typeof kbIndex === "object") {
+      for (const doc of Object.values(kbIndex)) {
+        const docName = String(doc?.name || "").trim();
+        const limpo = limparTextoParaVetor(doc?.text || "");
+        if (!docName || !limpo) continue;
+        const chunks = dividirEmChunks(limpo, 1100, 150, 12);
+        chunks.forEach((chunk, idx) => {
+          entradas.push({
+            id: `kb:${docName}#${idx}`,
+            categoria: "documento_canais",
+            titulo: chunks.length > 1 ? `${docName} (parte ${idx + 1})` : docName,
+            fonte: `canais/conhecimento/${docName}`,
+            texto: `Documento Oficial (${docName}): ${chunk}`,
+          });
+        });
+      }
+    }
+
+    const memory = lerJsonSeguro("memory.json");
+    if (Array.isArray(memory)) {
+      for (const item of memory) {
+        const txt = typeof item === "string" ? item : String(item?.text || item?.texto || "").trim();
+        if (!txt) continue;
+        const h = crypto.createHash("sha1").update("mem:" + txt).digest("hex").slice(0, 16);
+        entradas.push({
+          id: `mem:${h}`,
+          categoria: "memoria",
+          titulo: "Memória da empresa",
+          fonte: "dados/memory.json",
+          texto: txt.slice(0, 1200),
+        });
+      }
+    }
+
+    const skills = lerJsonSeguro("skills.json");
+    if (Array.isArray(skills)) {
+      for (const sk of skills) {
+        if (!sk?.name && !sk?.do) continue;
+        const nome = String(sk.name || "Habilidade").trim();
+        const txt = `${nome}${sk.when ? `\nQuando usar: ${sk.when}` : ""}${sk.do ? `\nProcedimento: ${sk.do}` : ""}`.trim();
+        entradas.push({
+          id: `skill:${nome.toLowerCase()}`,
+          categoria: "skill",
+          titulo: nome,
+          fonte: "dados/skills.json",
+          texto: txt.slice(0, 1200),
+        });
+      }
+    }
+
+    const tasks = lerJsonSeguro("tasks.json");
+    if (Array.isArray(tasks)) {
+      for (const t of tasks.slice(0, 40)) {
+        const turns = Array.isArray(t?.turns) ? t.turns : [];
+        const partes = [];
+        for (const tr of turns.slice(-2)) {
+          if (tr?.user) partes.push(`Pedido: ${String(tr.user).slice(0, 300)}`);
+          if (tr?.answer) partes.push(`Resposta: ${String(tr.answer).slice(0, 450)}`);
+        }
+        const corpo = partes.join("\n").trim();
+        if (!corpo) continue;
+        const titulo = String(t.title || "Tarefa").trim();
+        entradas.push({
+          id: `task:${t.id || crypto.createHash("sha1").update(titulo + corpo).digest("hex").slice(0, 12)}`,
+          categoria: "tarefa",
+          titulo,
+          fonte: "dados/tasks.json",
+          texto: `${titulo}\n${corpo}`.slice(0, 1200),
+        });
+      }
+    }
+
+    if (fs.existsSync(arquivosDir)) {
+      const textExts = new Set([".md", ".txt", ".csv", ".json", ".html", ".htm"]);
+      const officeExts = new Set([".docx", ".xlsx", ".xls", ".pdf"]);
+      let totalFiles = 0;
+      const walk = (pasta, depth = 0) => {
+        if (depth > 4 || totalFiles >= 80) return;
+        let items = [];
+        try {
+          items = fs.readdirSync(pasta, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const it of items) {
+          if (totalFiles >= 80) break;
+          if (it.name.startsWith(".") || it.name === "node_modules") continue;
+          const full = path.join(pasta, it.name);
+          if (it.isDirectory()) {
+            walk(full, depth + 1);
+          } else if (it.isFile()) {
+            const ext = path.extname(it.name).toLowerCase();
+            const isText = textExts.has(ext);
+            const isOffice = officeExts.has(ext);
+            if (!isText && !isOffice) continue;
+            try {
+              const st = fs.statSync(full);
+              const maxBytes = isOffice ? 2097152 : 262144;
+              if (st.size === 0 || st.size > maxBytes) continue;
+              const rel = path.relative(arquivosDir, full).replace(/\\/g, "/");
+              const raw = isOffice ? extractTextFromFile(it.name, fs.readFileSync(full)) : fs.readFileSync(full, "utf8");
+              const limpo = limparTextoParaVetor(raw, ext);
+              if (!limpo) continue;
+              totalFiles++;
+              const chunks = dividirEmChunks(limpo, 1100, 150, 8);
+              chunks.forEach((chunk, idx) => {
+                entradas.push({
+                  id: `file:${rel}#${idx}`,
+                  categoria: "arquivo",
+                  titulo: chunks.length > 1 ? `${it.name} (parte ${idx + 1})` : it.name,
+                  fonte: `meus-arquivos/${rel}`,
+                  texto: `Arquivo ${rel}: ${chunk}`,
+                });
+              });
+            } catch {
+              // ignora arquivo ilegível
+            }
+          }
+        }
+      };
+      walk(arquivosDir, 0);
+    }
+
+    return entradas;
+  }
+
+  async function sincronizar({ force = false } = {}) {
+    if (syncInFlight) return syncInFlight;
+    syncInFlight = (async () => {
+      carregar();
+      const startedAt = Date.now();
+      const entradas = coletarEntradas();
+      const existentes = new Map(docs.map((d) => [d.id, d]));
+      const novosDocs = [];
+      let atualizados = 0;
+      let embedModelPrincipal = "local-hash";
+
+      for (const e of entradas) {
+        const hash = crypto.createHash("sha1").update(e.texto).digest("hex");
+        const prev = existentes.get(e.id);
+        const canReuse =
+          !force &&
+          prev &&
+          prev.hash === hash &&
+          Array.isArray(prev.vetor) &&
+          prev.vetor.length > 0 &&
+          (prev.embedModel !== "local-hash" || Date.now() < ollamaEmbedCooldownUntil);
+
+        if (canReuse) {
+          novosDocs.push(prev);
+          if (prev.embedModel && prev.embedModel !== "local-hash") embedModelPrincipal = prev.embedModel;
+          continue;
+        }
+
+        const emb = await gerarEmbeddingSemantico(e.texto, getGeminiKey());
+        if (emb.model !== "local-hash") embedModelPrincipal = emb.model;
+        atualizados++;
+        novosDocs.push({
+          ...e,
+          hash,
+          embedModel: emb.model,
+          vetor: emb.vector,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+
+      docs = novosDocs;
+      salvar();
+      return {
+        ok: true,
+        totalDocs: docs.length,
+        atualizados,
+        embedModel: embedModelPrincipal,
+        elapsedMs: Date.now() - startedAt,
+      };
+    })();
+
+    try {
+      return await syncInFlight;
+    } finally {
+      syncInFlight = null;
+    }
+  }
+
+  async function buscar(query, topK = 4, minScore = 0.2) {
+    carregar();
+    if (!docs.length) {
+      await sincronizar();
+    }
+    const q = String(query || "").trim();
+    if (!q || !docs.length) return [];
+
+    const qEmb = await gerarEmbeddingSemantico(q, getGeminiKey());
+    const qLocal = gerarVetorLocal(q);
+    const tokens = extrairTokensBusca(q);
+
+    const ranqueados = [];
+    for (const d of docs) {
+      const sameSpace =
+        d.embedModel === qEmb.model &&
+        Array.isArray(d.vetor) &&
+        d.vetor.length === qEmb.vector.length;
+      const vecScore = sameSpace
+        ? similaridadeCosseno(qEmb.vector, d.vetor)
+        : similaridadeCosseno(qLocal, gerarVetorLocal(d.texto));
+
+      let lexBonus = 0;
+      if (tokens.length > 0) {
+        const hay = `${d.titulo} ${d.fonte} ${d.texto}`
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        let matched = 0;
+        for (const tk of tokens) {
+          if (hay.includes(tk)) matched++;
+        }
+        lexBonus = (matched / tokens.length) * 0.25;
+      }
+
+      const score = Number((vecScore + lexBonus).toFixed(4));
+      if (score >= minScore) {
+        ranqueados.push({
+          id: d.id,
+          categoria: d.categoria,
+          titulo: d.titulo,
+          fonte: d.fonte,
+          texto: d.texto,
+          embedModel: d.embedModel,
+          score,
+        });
+      }
+    }
+
+    ranqueados.sort((a, b) => b.score - a.score);
+    return ranqueados.slice(0, topK);
+  }
+
+  async function construirContextoRag(query, { topK = 6, minScore = 0.2, maxChars = 5500 } = {}) {
+    const t0 = Date.now();
+    const hits = await buscar(query, topK, minScore);
+    if (!hits.length) {
+      return { text: "", hits: [], elapsedMs: Date.now() - t0 };
+    }
+    let out = "Conhecimento relevante recuperado do PC/empresa:";
+    const seenSources = new Set();
+    const seenIds = new Set();
+
+    const chunkIndexFromId = (id) => {
+      const m = String(id || "").match(/#(\d+)$/);
+      return m ? parseInt(m[1], 10) : 0;
+    };
+    const stripChunkPrefix = (t) => String(t || "")
+      .replace(/^Documento Oficial \([^)]+\):\s*/i, "")
+      .replace(/^Arquivo [^:]+:\s*/i, "")
+      .trim();
+
+    for (const h of hits) {
+      if (out.length >= maxChars) break;
+      const isDoc = h.categoria === "documento_canais" || h.categoria === "arquivo";
+      if (isDoc && h.fonte) {
+        if (seenSources.has(h.fonte)) continue;
+        seenSources.add(h.fonte);
+
+        const siblings = docs
+          .filter((d) => d.fonte === h.fonte)
+          .sort((a, b) => chunkIndexFromId(a.id) - chunkIndexFromId(b.id));
+
+        let merged = "";
+        for (const sib of (siblings.length ? siblings : [h])) {
+          const piece = stripChunkPrefix(sib.texto);
+          if (!piece) continue;
+          if (!merged) {
+            merged = piece;
+          } else {
+            let ov = 0;
+            const probeMax = Math.min(200, merged.length, piece.length);
+            for (let k = probeMax; k >= 20; k--) {
+              if (merged.endsWith(piece.slice(0, k))) {
+                ov = k;
+                break;
+              }
+            }
+            merged += ov > 0 ? piece.slice(ov) : "\n" + piece;
+          }
+        }
+
+        const header = `\n\n=== DOCUMENTO COMPLETO: ${h.fonte} (${h.categoria} | ${(h.score * 100).toFixed(0)}%) ===\n`;
+        const remaining = maxChars - out.length - header.length;
+        if (remaining <= 200) break;
+        const body = merged.length <= remaining ? merged : merged.slice(0, Math.max(0, remaining - 6)).trimEnd() + "\n[...]";
+        out += header + body;
+        continue;
+      }
+
+      if (seenIds.has(h.id)) continue;
+      seenIds.add(h.id);
+      const linha = `\n- [${h.categoria} | ${h.fonte} | ${(h.score * 100).toFixed(0)}%] ${h.texto.slice(0, 1200)}`;
+      if (out.length + linha.length > maxChars) break;
+      out += linha;
+    }
+
+    return {
+      text: out,
+      hits,
+      embedModel: hits[0]?.embedModel || "local-hash",
+      elapsedMs: Date.now() - t0,
+    };
+  }
+
+  function stats() {
+    carregar();
+    const porCategoria = {};
+    const porModelo = {};
+    for (const d of docs) {
+      porCategoria[d.categoria] = (porCategoria[d.categoria] || 0) + 1;
+      porModelo[d.embedModel || "local-hash"] = (porModelo[d.embedModel || "local-hash"] || 0) + 1;
+    }
+    return {
+      dbPath,
+      totalDocs: docs.length,
+      porCategoria,
+      porModelo,
+    };
+  }
+
+  return {
+    sincronizar,
+    buscar,
+    construirContextoRag,
+    stats,
   };
 }
 
