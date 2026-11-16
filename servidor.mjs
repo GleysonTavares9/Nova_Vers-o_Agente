@@ -45,7 +45,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.21";
+const VERSION = "4.1.22";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -856,6 +856,50 @@ OC_HOOKS.add((ev, p) => {
   if (/tool/i.test(ev) || /"(stream|kind|type)":"tool|"toolCall|"tool_call|"name":"(computer|exec|process|browser|write|edit|read)"/i.test(s)) {
     DESK.active.set(key, Date.now()); deskOverlay(true); deskCheck();
   }
+});
+// Agente que anuncia e para ("Estou abrindo… um momento!") sem executar nada: a Central manda continuar sozinha
+// e, se a conversa veio do WhatsApp/Telegram, entrega o resultado lá (a resposta de chat.send não vai para o canal).
+const PROMESSA = { tools: new Map(), cont: new Map(), tent: new Map() };
+const PROMESSA_RE = /(estou (abrindo|acessando|entrando|fazendo|criando|verificando|buscando|procurando|preparando|gerando|enviando|lendo|analisando|pesquisando)|vou (abrir|acessar|entrar|fazer|criar|verificar|buscar|procurar|preparar|gerar|enviar|ler|analisar|checar|pesquisar|conferir)|um momento|s[oó] um instante|aguarde|j[aá] (te )?(volto|retorno|envio|mando)|em instantes|agora mesmo)/i;
+const PROMESSA_MSG = "[Aviso da Central] Sua última resposta anunciou uma ação, mas a rodada terminou sem executar nenhuma ferramenta. Faça AGORA o que foi pedido, de verdade, usando as ferramentas. Não anuncie de novo: execute e responda só com o resultado real. Se faltar uma informação indispensável, pergunte de forma objetiva.";
+const textoMsg = (m) => { const c = m?.content; if (typeof c === "string") return c; return Array.isArray(c) ? c.filter(b => b?.type === "text").map(b => b.text || "").join("\n") : ""; };
+OC_HOOKS.add((ev, p) => {
+  try {
+    if (!p?.runId || p?.isHeartbeat === true || DESK.hbRuns.has(p.runId)) return;
+    if (ev !== "chat") {
+      let s = ""; try { s = JSON.stringify(p).slice(0, 3000); } catch {}
+      if (/tool/i.test(ev) || /"(stream|kind|type)":"tool|"toolCall|"tool_call/i.test(s)) PROMESSA.tools.set(p.runId, Date.now());
+      return;
+    }
+    if (!["final", "aborted", "error"].includes(p.state)) return;
+    const runId = p.runId, key = String(p.sessionKey || ""), fez = PROMESSA.tools.has(runId);
+    PROMESSA.tools.delete(runId);
+    for (const [k, t] of PROMESSA.tools) if (Date.now() - t > 3600000) PROMESSA.tools.delete(k);
+    const texto = p.state === "final" ? textoMsg(p.message).trim() : "";
+    const c = PROMESSA.cont.get(runId);
+    if (c) {
+      PROMESSA.cont.delete(runId);
+      if (c.channel && c.to && texto && !/^NO_REPLY\b/i.test(texto))
+        ocReq("send", { to: c.to, channel: c.channel, message: texto, idempotencyKey: "cont-env-" + crypto.randomUUID() }, 90000).catch(e => diagLog("continuação: não consegui entregar no " + c.channel + ": " + (e.message || e)));
+    }
+    if (p.state !== "final" || fez || !texto || texto.length > 700 || texto.includes("?") || !PROMESSA_RE.test(texto)) return;
+    if (/^(regras-|sup-)/.test(runId) || !key.startsWith("agent:") || key.includes("suporte")) return;
+    const tent = (PROMESSA.tent.get(key) || []).filter(t => Date.now() - t < 600000);
+    if (tent.length >= 2) { diagLog("continuação automática: limite atingido em " + key); return; }
+    tent.push(Date.now()); PROMESSA.tent.set(key, tent);
+    (async () => {
+      let channel = c?.channel || "", to = c?.to || "";
+      if (!channel) {
+        try { const r = await ocReq("sessions.list", { limit: 200 }, 15000); const x = (Array.isArray(r) ? r : (r?.sessions || [])).find(y => y?.key === key); const dc = x?.deliveryContext || {}; channel = dc.channel || x?.lastChannel || ""; to = dc.to || x?.lastTo || ""; } catch {}
+      }
+      if (!["whatsapp", "telegram"].includes(channel)) channel = to = "";
+      const id = "cont-" + crypto.randomUUID();
+      PROMESSA.cont.set(id, { channel, to });
+      diagLog(`continuação automática em ${key}${channel ? " (" + channel + ")" : ""}: o agente anunciou "${texto.slice(0, 80).replace(/\s+/g, " ")}" e parou sem executar`);
+      const r = await ocReq("chat.send", { sessionKey: key, message: PROMESSA_MSG, idempotencyKey: id }, 60000);
+      if (r?.runId && r.runId !== id) { PROMESSA.cont.delete(id); PROMESSA.cont.set(r.runId, { channel, to }); }
+    })().catch(e => diagLog("continuação automática falhou: " + (e.message || e)));
+  } catch {}
 });
 const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, ocOn: (fn) => { OC_HOOKS.add(fn); return () => OC_HOOKS.delete(fn); }, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage });
 // Tarefas, habilidades, memória e preferências ficam no PC (pasta "dados"), para todos os aparelhos verem a mesma Central.
