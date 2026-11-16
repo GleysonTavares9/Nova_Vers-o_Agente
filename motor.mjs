@@ -27,6 +27,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
   meta.thinking ||= "off";           // rápido por padrão (respostas imediatas)
   meta.browserVisible ??= true;      // navegador visível
   meta.useExisting ??= false;
+  const M_FAXINA = {};
   const saveMeta = () => { fs.mkdirSync(MOTOR, { recursive: true }); fs.writeFileSync(META, JSON.stringify(meta, null, 2)); };
   saveMeta();
 
@@ -635,7 +636,7 @@ try {
         } catch {}
       }
       const soulPath = path.join(WORKSPACE, "SOUL.md");
-      const SOUL_VER = "(v26)";
+      const SOUL_VER = "(v27)";
       if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes(SOUL_VER)) {
         try {
           fs.mkdirSync(WORKSPACE, { recursive: true });
@@ -660,6 +661,9 @@ Você é a **Central de Agentes**: um agente autônomo que trabalha no computado
 - Se uma mensagem traz vários pedidos (ex.: uma lista de testes), faça CADA um de verdade e responda item por item com ✅ (feito, com o resultado) ou ❌ (não feito, com o motivo). Não pule nenhum e não junte vários num "pronto".
 
 ## REGRA Nº 3: SCRIPTS SEMPRE EM ARQUIVO
+- Scripts de uso único (testes, tentativas, coisas de uma tarefa só) vão SEMPRE na pasta  ${WORKSPACE}\\temp  (crie se não existir). NUNCA crie arquivos novos na pasta ferramentas: ela é só das ferramentas da Central.
+- Ao terminar a tarefa, apague os arquivos que você criou em temp. Não crie várias versões (script2, script3…): corrija o mesmo arquivo.
+- NUNCA escreva senha, token ou chave em arquivo nenhum.
 - Os comandos já rodam dentro do PowerShell. NUNCA use powershell -Command "..." com variáveis $ (elas somem e dá erro de "elemento pipe vazio" ou "O termo '=' não é reconhecido").
 - Para qualquer script: grave o arquivo com a ferramenta write (.ps1 ou .py) e rode com powershell -ExecutionPolicy Bypass -File "<arquivo>.ps1" (ou python "<arquivo>.py").
 - Planilha de verdade (.xlsx): grave um .json com a ferramenta write no formato { "arquivo": "C:\\...\\nome.xlsx", "abas": [ { "nome": "Aba", "colunas": ["A","B"], "linhas": [["x", 10]], "totais": [], "grafico": { "tipo": "coluna", "titulo": "...", "categorias": 0, "series": [1] } } ] } e rode  node "${FERR}\\criar-planilha.mjs" "<arquivo>.json". Funciona em qualquer PC (não precisa de Python). O grafico é opcional.
@@ -879,6 +883,34 @@ try {
 }
 `;
 
+  // Faxina do agente: tira os scripts de rascunho que ele deixa para trás (tentativas, testes).
+  // ferramentas/ guarda só as ferramentas da Central; o resto vai para temp/ e é apagado depois.
+  const FERR_SISTEMA = new Set(["abrir-chrome.ps1", "abrir-no-bloco-de-notas.ps1", "abrir-site.ps1", "aprender.ps1", "atuador-windows.ps1", "automacao-web.mjs", "caminho.ps1", "criar-planilha.mjs", "enviar-arquivo.ps1", "escrever-no-bloco-de-notas.ps1", "executar-autocorrecao.ps1", "lembrar.ps1", "ler-pagina.ps1", "pesquisar.ps1", "print-tela.ps1", "transcrever-audio.mjs", "visao-som.ps1", "xlsx.mjs"]);
+  function faxinaWorkspace() {
+    try {
+      const ferr = path.join(WORKSPACE, "ferramentas"), temp = path.join(WORKSPACE, "temp"), agora = Date.now();
+      fs.mkdirSync(temp, { recursive: true });
+      // Arquivos citados em rotinas, tarefas ou configurações continuam (podem estar em uso).
+      let usados = "";
+      for (const f of [path.join(dir, "config.json"), ...(() => { try { return fs.readdirSync(path.join(dir, "dados")).filter(n => n.endsWith(".json")).map(n => path.join(dir, "dados", n)); } catch { return []; } })()]) {
+        try { if (fs.statSync(f).size < 20 * 1048576) usados += fs.readFileSync(f, "utf8").toLowerCase(); } catch {}
+      }
+      let apagados = 0;
+      const apagar = (f) => { try { fs.rmSync(f, { recursive: true, force: true }); apagados++; } catch {} };
+      for (const e of fs.readdirSync(ferr, { withFileTypes: true })) {
+        if (FERR_SISTEMA.has(e.name.toLowerCase()) || usados.includes(e.name.toLowerCase())) continue;
+        const f = path.join(ferr, e.name); let st; try { st = fs.statSync(f); } catch { continue; }
+        if (agora - st.mtimeMs > 3 * 86400000) apagar(f);
+      }
+      for (const e of fs.readdirSync(temp, { withFileTypes: true })) {
+        if (usados.includes(e.name.toLowerCase())) continue;
+        const f = path.join(temp, e.name); let st; try { st = fs.statSync(f); } catch { continue; }
+        if (agora - st.mtimeMs > 86400000) apagar(f);
+      }
+      if (apagados) log(`Faxina: ${apagados} arquivo(s) de rascunho do agente apagado(s).`);
+    } catch {}
+  }
+  if (!M_FAXINA.t) { M_FAXINA.t = setInterval(faxinaWorkspace, 6 * 3600000); M_FAXINA.t.unref?.(); }
   function syncGatewayConfig() {
     ensureTools();
     if (!fs.existsSync(CONFIG)) return;
@@ -992,6 +1024,7 @@ try {
         if (!fs.existsSync(ac) || fs.readFileSync(ac, "utf8") !== ABRIR_CHROME_PS1) fs.writeFileSync(ac, ABRIR_CHROME_PS1, "utf8");
         const ea = path.join(ferr, "enviar-arquivo.ps1");
         if (!fs.existsSync(ea) || fs.readFileSync(ea, "utf8") !== ENVIAR_ARQUIVO_PS1) fs.writeFileSync(ea, ENVIAR_ARQUIVO_PS1, "utf8");
+        faxinaWorkspace();
         cfg.tools ||= {};
         const want = { audio: { enabled: true }, models: [{ type: "cli", command: process.execPath, args: [tr, "{{AttachmentPath}}", CONFIG], capabilities: ["audio"], timeoutSeconds: 120 }] };
         if (JSON.stringify({ audio: cfg.tools.media?.audio, models: cfg.tools.media?.models }) !== JSON.stringify(want)) {
