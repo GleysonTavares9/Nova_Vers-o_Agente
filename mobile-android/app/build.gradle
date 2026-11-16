@@ -4,22 +4,19 @@ plugins {
 
 android {
     namespace 'br.com.stockline.agentes'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId "br.com.stockline.agentes"
-        minSdk 23
-        targetSdk 34
-        versionCode 418
-        versionName "4.1.8"
-
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk 24
+        targetSdk 35
+        versionCode 419
+        versionName "4.1.19"
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     compileOptions {
@@ -33,5 +30,5 @@ dependencies {
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     implementation 'androidx.webkit:webkit:1.10.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 }
-

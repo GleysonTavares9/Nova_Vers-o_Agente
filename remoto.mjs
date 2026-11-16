@@ -61,7 +61,7 @@ export function createRemote({ port, cfg, saveConfig, ensureCloudflared, onChang
   const pub = () => ({
     enabled: !!R.enabled, hasPassword: !!R.pass, state: T.state, url: T.url, qrDataUrl: T.qrDataUrl || "", detail: T.detail,
     fixed: R.fixed?.host ? { host: R.fixed.host } : null,
-    devices: Object.values(R.sessions).map(s => ({ id: s.id, ua: s.ua, created: s.created, lastSeen: s.lastSeen })).sort((a, b) => b.lastSeen - a.lastSeen),
+    devices: Object.values(R.sessions).map(s => ({ id: s.id, ua: s.ua, name: s.dev ? "App · " + (s.nome || "celular") : "", created: s.created, lastSeen: s.lastSeen })).sort((a, b) => b.lastSeen - a.lastSeen),
   });
   const changed = () => { try { onChange?.(pub()); } catch {} };
 
@@ -92,6 +92,8 @@ export function createRemote({ port, cfg, saveConfig, ensureCloudflared, onChang
   }
   const clientIp = (req) => String(req.headers["cf-connecting-ip"] || req.socket.remoteAddress || "?");
   const tokenHash = (t) => crypto.createHash("sha256").update(t).digest("hex");
+  // O app do celular se identifica com um código fixo do aparelho e o nome do modelo
+  const appInfo = (ua) => { const m = /CentralMobileApp\/[\d.]+ \(dev=([A-Za-z0-9-]{8,64}); nome=([^)]{0,60})\)/.exec(ua || ""); return m ? { dev: m[1], nome: m[2].trim() } : {}; };
   function readCookie(req) {
     const m = String(req.headers.cookie || "").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([A-Za-z0-9_-]{20,})`));
     return m ? m[1] : null;
@@ -144,7 +146,13 @@ ${msg ? `<div class="err">${msg}</div>` : ""}<button type="submit">Entrar</butto
       fails.delete(ip);
       const t = crypto.randomBytes(32).toString("base64url");
       const id = crypto.randomBytes(6).toString("hex");
-      R.sessions[tokenHash(t)] = { id, ua: String(req.headers["user-agent"] || "").slice(0, 160), ip, created: Date.now(), lastSeen: Date.now() };
+      const fullUa = String(req.headers["user-agent"] || ""); const app = appInfo(fullUa);
+      // Mesmo celular entrando de novo: substitui a entrada antiga em vez de criar outro "aparelho".
+      // Aparelhos sem uso há mais de 30 dias também saem da lista.
+      for (const [k, s0] of Object.entries(R.sessions)) {
+        if ((app.dev && s0.dev === app.dev) || Date.now() - (s0.lastSeen || 0) > 30 * 864e5) delete R.sessions[k];
+      }
+      R.sessions[tokenHash(t)] = { id, ua: fullUa.slice(0, 160), ip, created: Date.now(), lastSeen: Date.now(), ...(app.dev ? { dev: app.dev, nome: app.nome } : {}) };
       saveConfig(); changed(); log(`Acesso remoto: novo aparelho conectado (${ip})`);
       res.writeHead(303, { location: "/", "set-cookie": `${COOKIE}=${t}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`, "cache-control": "no-store" });
       res.end(); return true;

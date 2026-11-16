@@ -1295,6 +1295,61 @@ const EXAMPLE = () => ({
 if (!Array.isArray(S.tasks)) S.tasks = [EXAMPLE()];
 setTimeout(() => { if (fixOrphans()) { save(); render(); } }, 0);
 setInterval(() => { if (S.running) save(); else if (fixOrphans()) { save(); render(); } }, 30000);
+/* ===== Conversa do WhatsApp na lista do chat (lida do motor, ao vivo) ===== */
+const WA_KEY = "agent:main:main";
+const WA = { busy: false, last: 0 };
+function waTask() {
+  let t = S.tasks.find(x => x.id === "whatsapp");
+  if (!t) { t = { id: "whatsapp", channel: "whatsapp", title: "WhatsApp", created: Date.now(), ocKey: WA_KEY, files: {}, actions: [], turns: [] }; S.tasks.unshift(t); }
+  return t;
+}
+function waAppend(t, msgs) {
+  // O motor só devolve a sessão atual (depois de /new ela recomeça): a Central guarda e vai acumulando.
+  const last = t._lastTs || 0; let added = 0;
+  let cur = null;
+  const lastTurn = () => t.turns[t.turns.length - 1];
+  const addAgent = (tx) => {
+    const lt = lastTurn();
+    if (cur) { cur.answer += "\n\n" + tx; }
+    else if (lt && lt.role === "agent" && lt._wa) { cur = lt; cur.answer += "\n\n" + tx; }
+    else { cur = { role: "agent", status: "done", plan: [], answer: tx, _wa: true }; t.turns.push(cur); }
+    added++;
+  };
+  for (const m of msgs) {
+    const ts = Number(m.timestamp || 0);
+    if (!ts || ts <= last) continue;
+    t._lastTs = Math.max(t._lastTs || 0, ts);
+    if (m.role === "user") {
+      let tx = ocText(m.content ?? m.text ?? "").trim();
+      if (!tx || /^\/(new|reset)\b/i.test(tx) || /^(Exec completed|Exec failed|Process exited|Background task)/i.test(tx)) continue;
+      tx = tx.replace(/^\[Audio transcript[^\]]*\]:\s*/i, "🎤 ").replace(/^\[Audio attachment[^\]]*\]/i, "🎤 (áudio)");
+      cur = null; t.turns.push({ role: "user", text: tx, _wa: true }); added++;
+    } else if (m.role === "assistant") {
+      const tx = ocText(m.content ?? m.text ?? "").trim();
+      if (!tx || /^NO_REPLY$/i.test(tx) || /^✅ New session started/i.test(tx)) continue;
+      addAgent(tx);
+    } else if (m.role === "toolResult") {
+      const f = ocTextRaw(m.content ?? "").trim().match(/^ENVIADO:\s*(.+)$/m);
+      if (f) addAgent("📎 Arquivo enviado no WhatsApp: " + f[1].split(/[\\/]/).pop());
+    }
+  }
+  if (t.turns.length > 400) t.turns = t.turns.slice(-400);
+  return added;
+}
+async function syncWhatsApp(force) {
+  if (WA.busy || S.running === "whatsapp" || S.status?.openclaw?.state !== "connected") return;
+  if (!force && Date.now() - WA.last < 7000) return;
+  WA.busy = true; WA.last = Date.now();
+  try {
+    const h = await ocRpc("chat.history", { sessionKey: WA_KEY, limit: 200 });
+    const msgs = Array.isArray(h) ? h : (h?.messages || []);
+    const t = waTask();
+    if (waAppend(t, msgs)) { t.updated = Date.now(); save(); render(); }
+    else if (!S.tasks.includes(t)) { save(); render(); }
+  } catch {} finally { WA.busy = false; }
+}
+setTimeout(() => syncWhatsApp(true), 4000);
+setInterval(() => syncWhatsApp(S.page === "task" && S.current === "whatsapp"), 8000);
 // Uma tarefa que ficou "trabalhando" sem ninguém rodando (página recarregada, PC reiniciado) vira "interrompida".
 const BUSY = ["reading", "planning", "running", "verifying", "answering"];
 function fixOrphans() {
@@ -1338,7 +1393,7 @@ function renderSide() {
     const last = [...t.turns].reverse().find(x => x.role === "user");
     li.innerHTML = `<button class="task-btn" type="button" aria-current="${S.page === "task" && t.id === S.current}"><span class="task-ic">${S.running === t.id ? '<span class="spin"></span>' : esc((t.title || "?").trim()[0] || "?")}</span><span class="task-tx"><b>${esc(t.title)}</b><span>${t.example ? "Exemplo · " : ""}${esc(last ? last.text : "")}</span></span></button>`;
     li.firstChild.onclick = () => { openTask(t.id); $("side").classList.remove("open"); };
-    if (!t.example || S.tasks.length > 1) {
+    if (!t.channel && (!t.example || S.tasks.length > 1)) {
       const del = document.createElement("button"); del.type = "button"; del.className = "task-del"; del.setAttribute("aria-label", "Excluir " + t.title); del.title = "Excluir conversa"; del.textContent = "✕";
       del.onclick = (e) => { e.stopPropagation(); confirmDelete(li, t); };
       li.appendChild(del);
@@ -1865,7 +1920,7 @@ function renderRemote() {
   const label = { on: ["ok", "Ligado"], starting: ["warn", "Abrindo…"], downloading: ["warn", "Baixando o conector…"], error: ["bad", "Erro"], off: ["", "Desligado"] }[R.state] || ["", "Desligado"];
   const devs = R.devices || [];
   const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dias`; };
-  const devName = (ua) => /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : "Aparelho";
+  const devName = (ua) => { const os = /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : "Aparelho"; const br = /EdgA?\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox\//.test(ua) ? "Firefox" : /; wv\)/.test(ua) ? "app" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : ""; return br ? os + " · " + br : os; };
   box.innerHTML = `<p class="hint">Use a Central pelo celular ou por outro computador, de qualquer lugar. O endereço é seguro (https) e pede a senha que você criar aqui. O computador precisa ficar ligado com a Central aberta.</p>
     ${R.here ? `<p class="hint"><b>Você está acessando de fora.</b> Para trocar a senha ou ligar o acesso, use o próprio computador.</p>` : `
     <div class="row"><div class="field grow"><label for="rmPass">${R.hasPassword ? "Trocar a senha de acesso" : "Crie uma senha de acesso"}</label><input id="rmPass" type="password" autocomplete="new-password" minlength="8" placeholder="${R.hasPassword ? "senha salva · digite para trocar" : "pelo menos 8 caracteres"}"></div>
@@ -1889,7 +1944,7 @@ function renderRemote() {
         </div>
         <p class="hint" style="margin:4px 0 0">Gerenciado com segurança via Cloudflare da Central. Você não precisa configurar túneis ou chaves.</p>
       </div>` : "")}
-    ${devs.length ? `<div class="field"><label>Aparelhos conectados</label>${devs.map(d => `<div class="row"><span class="grow">${esc(devName(d.ua))} <span class="hint">· último uso ${ago(d.lastSeen)}</span></span><button class="btn sm" type="button" data-rm-forget="${esc(d.id)}">Desconectar</button></div>`).join("")}
+    ${devs.length ? `<div class="field"><label>Aparelhos conectados</label>${devs.map(d => `<div class="row"><span class="grow">${esc(d.name || devName(d.ua))} <span class="hint">· último uso ${ago(d.lastSeen)}</span></span><button class="btn sm" type="button" data-rm-forget="${esc(d.id)}">Desconectar</button></div>`).join("")}
       <div class="row"><button class="btn sm danger" type="button" data-rm="forget">Desconectar todos</button>${R.here ? `<a class="btn sm" href="/sair">Sair deste aparelho</a>` : ""}</div></div>` : ""}`;
   const act = async (body) => { try { const r = await api("/api/remote", body); S.status.remote = { ...S.status.remote, ...r }; renderRemote(); } catch (e) { toast(e.message); } };
   box.querySelector("#rmPassSave")?.addEventListener("click", async () => { const v = $("rmPass").value; if (v.length < 8) { toast("A senha precisa de pelo menos 8 caracteres."); return; } await act({ action: "password", password: v }); toast("Senha salva."); });
@@ -2852,11 +2907,13 @@ function renderCobranca(b) {
   const I = BRAND.info || {}; const L = I.license || {}; const plans = (I.plans || []).filter(p => p.name);
   const st = { dono: "Versão do dono: sem licença.", livre: "Uso liberado.", ativa: `Licença ativa${L.plan ? " · plano " + esc(L.plan) : ""}${L.email ? " · " + esc(L.email) : ""}${L.enrolled ? " · computador autorizado" : ""}.`, offline: `Licença ativa (sem internet; confirmo de novo quando voltar)${L.enrolled ? " · computador autorizado" : ""}.`, teste: `Período de teste: ${L.daysLeft} dia(s) restante(s).`, vencida: "Licença vencida ou cancelada.", "sem licença": "Sem licença." }[L.status] || "";
   sectionShell(b, "Seu plano e a sua licença.", `
-    <div class="sect"><div class="row"><span class="mdot ${L.ok ? "ok" : "bad"}"></span><b class="grow">${st}</b></div></div>
+    <div class="sect"><div class="row"><span class="mdot ${L.ok ? "ok" : "bad"}"></span><b class="grow">${st}</b></div>
+    ${!BRAND.owner && ["ativa", "offline", "vencida"].includes(L.status) ? `<div class="row" style="margin-top:10px"><button class="btn" type="button" id="licPortal">Ver cobranças, trocar cartão ou cancelar</button></div><p class="hint">Abre o portal seguro da Stripe com as suas faturas e a sua assinatura.</p>` : ""}</div>
     ${renderTokenCard(L.quota)}
     ${plans.length ? `<div class="plans">${plans.map(p => `<div class="plan"><h3>${esc(p.name)}</h3><div class="price">${esc(p.price || "")}</div><ul>${String(p.features || "").split("·").map(x => x.trim()).filter(Boolean).map(x => `<li>${esc(x)}</li>`).join("")}</ul>${p.link ? `<a class="btn primary" data-buy="${esc(p.id || "")}" href="${esc(checkoutUrl(p))}" target="_blank" rel="noopener">${L.status === "ativa" && String(L.plan || "").toLowerCase() === String(p.id || "").toLowerCase() ? "Seu plano" : "Assinar"}</a>` : `<span class="hint">${BRAND.owner ? "Cole o link do Stripe em Administração → Pagamentos." : "Em breve."}</span>`}</div>`).join("")}</div>` : ""}
     ${!BRAND.owner ? `<div class="sect"><h3>Ativar licença</h3><p class="hint">Assinou por aqui? A licença ativa sozinha em alguns segundos. Se assinou por outro lugar, cole a chave que apareceu na confirmação do pagamento:</p><div id="claimBox" class="hint"></div><div class="row"><div class="field grow"><label for="licKey" class="sr">Chave</label><input id="licKey" placeholder="CDA-XXXX-XXXX-XXXX" autocomplete="off"></div><button class="btn primary" type="button" id="licGo" style="align-self:flex-end">Ativar</button></div>${I.contact ? `<p class="hint">Suporte: ${esc(I.contact)}</p>` : ""}</div><div class="sect"><h3>Autorizar este computador</h3><p class="hint">Cole o conteúdo do QR de enrollment fornecido pelo administrador. O código é de uso único e expira rapidamente.</p><div class="row"><div class="field grow"><label for="enrollQr" class="sr">QR de enrollment</label><input id="enrollQr" placeholder="cda://enroll?token=…" autocomplete="off"></div><button class="btn primary" type="button" id="enrollGo" style="align-self:flex-end">Autorizar</button></div></div>` : `<div class="sect"><p class="hint">Esta é a sua tela de dono. Configure planos, links do Stripe e licenças em <button type="button" class="linkbtn" id="toAdm">Administração → Pagamentos e licenças</button>.</p></div>`}`);
   bindRefreshTokens(b);
+  $("licPortal")?.addEventListener("click", async () => { try { const r = await api("/api/license/portal", {}); if (r.url) window.open(r.url, "_blank", "noopener"); } catch (e) { toast(e.message); } });
   $("licGo")?.addEventListener("click", async () => { try { await api("/api/license/activate", { key: $("licKey").value }); await refreshBrand(); toast("Licença ativada."); render(); } catch (e) { toast(e.message); } });
   $("enrollGo")?.addEventListener("click", async () => { try { await api("/api/license/enroll", { qr: $("enrollQr").value }); await refreshBrand(); await refreshStatus(); toast("Computador autorizado com sucesso."); render(); } catch (e) { toast(e.message); } });
   $("toAdm")?.addEventListener("click", () => { S.setSec = "adm-pag"; render(); });

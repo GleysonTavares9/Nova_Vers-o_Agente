@@ -45,7 +45,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.18";
+const VERSION = "4.1.21";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -965,7 +965,7 @@ async function clientFixedAddress() {
   return await remote.setFixed({ host: j.host, token: j.token });
 }
 // Atualização automática (só na versão de cliente no Windows). Baixa fora da pasta do programa.
-const updater = createUpdater({ dir: path.join(os.tmpdir(), "central-atualizacao-" + crypto.createHash("md5").update(DIR).digest("hex").slice(0, 8)), version: VERSION, enabled: () => !brand.isOwner() && !NUVEM && process.platform === "win32", server: () => (brand.cloud()?.base || "").replace(/\/v1$/, ""), log: (l) => console.log("  " + l) });
+const updater = createUpdater({ dir: path.join(os.tmpdir(), "central-atualizacao-" + crypto.createHash("md5").update(DIR).digest("hex").slice(0, 8)), version: VERSION, enabled: () => !brand.isOwner() && !NUVEM && process.platform === "win32" && !process.env.CDA_MSIX /* versão da Microsoft Store: quem atualiza é a Store */, server: () => (brand.cloud()?.base || "").replace(/\/v1$/, ""), log: (l) => console.log("  " + l) });
 // Se for versão de cliente e a marca trouxe o domínio fixo pronto da Cloudflare:
 if (!brand.isOwner() && !CFG.remote?.fixed?.host && brand.clientFixed?.()) {
   CFG.remote ||= {};
@@ -1066,7 +1066,7 @@ function writeExtensionPairing() {
     const secret = fs.readFileSync(secretPath, "utf8").trim(); if (!secret) return;
     const port = Number(process.env.CDA_MOTOR_PORT || 18790);
     const f = path.join(DATA, "motor", "extensao-pareamento.txt");
-    const val = `ws://127.0.0.1:${port}/browser/extension#${secret}`;
+    const val = `ws://127.0.0.1:${port}/browser/extension?gateway=${encodeURIComponent("ws://127.0.0.1:" + port)}#${secret}`;
     let cur = ""; try { cur = fs.readFileSync(f, "utf8").trim(); } catch {}
     if (cur !== val) fs.writeFileSync(f, val);
   } catch {}
@@ -1277,7 +1277,7 @@ const server = http.createServer(async (req, res) => {
     if (!brand.isOwner()) {
       const feats = brand.clientFeatures();
       const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
-        "/api/brand", "/api/license/activate", "/api/license/claim", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
+        "/api/brand", "/api/enviar-arquivo", "/api/abrir-chrome", "/api/license/activate", "/api/license/claim", "/api/license/portal", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
         "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
@@ -1798,7 +1798,7 @@ const server = http.createServer(async (req, res) => {
       let secret = "";
       try { secret = fs.readFileSync(secretPath, "utf8").trim(); } catch {}
       const relayPort = Number(process.env.CDA_MOTOR_PORT || 18790);
-      const pairingString = secret ? `ws://127.0.0.1:${relayPort}/browser/extension#${secret}` : "";
+      const pairingString = secret ? `ws://127.0.0.1:${relayPort}/browser/extension?gateway=${encodeURIComponent("ws://127.0.0.1:" + relayPort)}#${secret}` : "";
       writeExtensionPairing();
       return send(res, 200, {
         ok: true,
@@ -2031,6 +2031,21 @@ const server = http.createServer(async (req, res) => {
         /*</ADMIN>*/
         if (p === "/api/license/activate") { const r = await brand.activate(b.key); motor.cloudChanged(); return send(res, 200, r); }
         if (p === "/api/license/enroll") { const r = await brand.enroll(b.qr || b.token); motor.cloudChanged(); return send(res, 200, r); }
+        // Portal de cobrança da Stripe: o cliente vê e baixa as faturas, troca o cartão ou cancela a assinatura.
+        if (p === "/api/license/portal") {
+          const srv = brand.licenseServer();
+          if (!srv) return send(res, 400, { error: "Portal de cobrança indisponível. Fale com o suporte." });
+          const L = brand.licenseState() || {};
+          const base = srv.replace(/\/+$/, "");
+          const fallback = base + "/cobranca" + (L.email ? "?email=" + encodeURIComponent(L.email) : "");
+          // Entrada direta no portal (sem pedir e-mail); se o servidor não puder, cai na tela de login da Stripe.
+          try {
+            const r = await fetch(base + "/portal", { method: "POST", headers: { authorization: "Bearer " + brand.supportBearer() }, signal: AbortSignal.timeout(15000) });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok && j.url) return send(res, 200, { url: j.url, modo: j.modo || "" });
+          } catch {}
+          return send(res, 200, { url: fallback, modo: "login" });
+        }
         if (p === "/api/license/claim") { const r = await brand.claim(); if (r.claimed) motor.cloudChanged(); return send(res, 200, r); }
         if (p === "/api/license/usage") { const quota = await brand.fetchQuota(); return send(res, 200, { ok: true, quota }); }
         return send(res, 404, { error: "rota desconhecida" });
@@ -2123,6 +2138,42 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === "/api/openclaw/reconnect" && req.method === "POST") { setTimeout(ocConnect, 200); return send(res, 200, { ok: true }); }
+    // Abre o Chrome do dono pela própria Central (processo independente): aberto por um comando do agente, ele é
+    // fechado junto quando o comando termina. Só deste computador.
+    if (p === "/api/abrir-chrome" && req.method === "POST") {
+      const ip = String(req.socket.remoteAddress || "");
+      const local = /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(ip) && !req.headers["cf-connecting-ip"] && !req.headers["x-forwarded-for"];
+      if (!local) return send(res, 403, { error: "Só neste computador." });
+      const b = await readBody(req);
+      const url = /^https?:\/\//i.test(String(b.url || "")) ? String(b.url) : "";
+      const cands = process.platform === "win32" ? [path.join(process.env.ProgramFiles || "", "Google", "Chrome", "Application", "chrome.exe"), path.join(process.env["ProgramFiles(x86)"] || "", "Google", "Chrome", "Application", "chrome.exe"), path.join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe")] : [];
+      const exe = cands.find(x => { try { return fs.existsSync(x); } catch { return false; } });
+      if (!exe) return send(res, 404, { error: "O Google Chrome não está instalado neste computador." });
+      // Com vários perfis o Chrome abre na tela "Quem está usando o Chrome?" e nenhum perfil liga (nem a extensão).
+      // Abre direto no último perfil usado (o mesmo onde a extensão foi pareada).
+      // Perfil onde a extensão está pareada: o escolhido em motor/chrome-perfil.txt ou o principal ("Default").
+      // (O "último usado" muda quando a pessoa entra em outro perfil e a extensão lá não está pareada.)
+      let perfil = "Default";
+      try { const f = String(fs.readFileSync(path.join(DATA, "motor", "chrome-perfil.txt"), "utf8")).trim(); if (/^[\w ]{1,40}$/.test(f)) perfil = f; } catch {}
+      if (b.perfil && /^[\w ]{1,40}$/.test(String(b.perfil))) perfil = String(b.perfil);
+      try { spawn(exe, ["--profile-directory=" + perfil, ...(url ? [url] : [])], { detached: true, stdio: "ignore", windowsHide: false }).unref(); return send(res, 200, { ok: true, perfil }); }
+      catch (e) { return send(res, 500, { error: e.message }); }
+    }
+    // Envio de arquivo para o WhatsApp/Telegram pelo agente (script enviar-arquivo.ps1). Só deste computador, nunca pelo acesso remoto.
+    if (p === "/api/enviar-arquivo" && req.method === "POST") {
+      const ip = String(req.socket.remoteAddress || "");
+      const local = /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(ip) && !req.headers["cf-connecting-ip"] && !req.headers["x-forwarded-for"];
+      if (!local) return send(res, 403, { error: "Envio permitido só neste computador." });
+      const b = await readBody(req);
+      const arquivo = String(b.arquivo || ""), para = String(b.para || "").trim(), canal = String(b.canal || "whatsapp").toLowerCase();
+      if (!arquivo || !fs.existsSync(arquivo)) return send(res, 400, { error: "Arquivo não encontrado: " + arquivo });
+      if (!para) return send(res, 400, { error: "Informe para quem enviar." });
+      if (!["whatsapp", "telegram"].includes(canal)) return send(res, 400, { error: "Canal não suportado: " + canal });
+      try {
+        const r = await ocReq("send", { to: para, channel: canal, message: String(b.legenda || ""), mediaUrl: arquivo, idempotencyKey: "arq-" + crypto.randomUUID() }, 90000);
+        return send(res, 200, { ok: true, result: r });
+      } catch (e) { return send(res, 502, { error: e.message || String(e) }); }
+    }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);
       const allowed = ["chat.send", "chat.abort", "chat.history", "exec.approval.resolve", "sessions.messages.subscribe", "sessions.list"];

@@ -8,7 +8,7 @@
 //    Aqui o servidor escolhe a IA, usa as SUAS chaves (que nunca vão para o PC do cliente), troca de IA se uma falhar
 //    e devolve a resposta sem dizer qual IA respondeu. Também conta o uso por dia de cada licença.
 //
-// Segredos (wrangler secret put): STRIPE_WEBHOOK_SECRET, PRIVATE_KEY
+// Segredos (wrangler secret put): STRIPE_WEBHOOK_SECRET, PRIVATE_KEY, STRIPE_SECRET_KEY (chave restrita: só "Portal do cliente")
 //   Chaves de IA (coloque as que tiver): GROQ_KEY, CEREBRAS_KEY, GEMINI_KEY, OPENROUTER_KEY, SAMBANOVA_KEY, ANTHROPIC_KEY, OPENAI_KEY
 // Banco: KV com o nome LICENSES.
 // Opcionais (vars): MAX_MACHINES (padrão 2), APP_NAME, TRIAL_DAYS (padrão 7),
@@ -243,13 +243,35 @@ async function checkQuota(env, who) {
   return { allowed: true, quota, reqKey, reqCount };
 }
 
+function limitReply(text, b = {}) {
+  const id = "cda-limite-" + Date.now(), created = Math.floor(Date.now() / 1000), model = String(b.model || "central");
+  if (b.stream) {
+    const chunk = (delta, finish) => "data: " + JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
+    const sse = chunk({ role: "assistant", content: text }, null) + chunk({}, "stop") + "data: [DONE]\n\n";
+    return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", "x-cda-limite": "1" } });
+  }
+  return new Response(JSON.stringify({ id, object: "chat.completion", created, model, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } }),
+    { status: 200, headers: { "content-type": "application/json; charset=utf-8", "x-cda-limite": "1" } });
+}
+
 async function orchestrate(req, env) {
   const who = await whoIs(req, env);
   if (who.error) return json({ error: { message: who.error } }, who.status);
   
-  const qc = await checkQuota(env, who);
+  // Licenças sem limite (ex.: a do dono, para testes): SEM_LIMITE = chaves ou e-mails separados por vírgula.
+  const semLimite = String(env.SEM_LIMITE || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  const isFree = semLimite.length && (semLimite.includes(String(who.id || "").toLowerCase()) || semLimite.includes(String(who.email || "").toLowerCase()));
+  let qc = await checkQuota(env, who);
+  // Licença sem limite: passa mesmo com a cota cheia, mas a contagem continua (para você ver o consumo).
+  if (!qc.allowed && isFree) {
+    const reqKey = `uso:${who.id}:${today()}`;
+    qc = { allowed: true, quota: qc.quota || await getQuota(env, who), reqKey, reqCount: Number(await env.LICENSES.get(reqKey)) || 0 };
+  }
   if (!qc.allowed) {
-    return json({ error: { message: qc.message, code: qc.code, quota: qc.quota } }, qc.status);
+    // Responde como uma mensagem normal da IA (status 200): o cliente lê o aviso em português na hora,
+    // em vez de o motor tentar de novo 9 vezes e mostrar um erro genérico em inglês.
+    const b = await req.json().catch(() => ({}));
+    return limitReply(qc.message, b);
   }
 
   const body = await req.json().catch(() => ({}));
@@ -287,8 +309,8 @@ async function orchestrate(req, env) {
       const j = await res.json(); const m = j?.choices?.[0]?.message; if (!m) continue;
       const content = Array.isArray(m.content) ? m.content.map(x => x.text || "").join("") : (m.content || "");
       
-      // Incrementa a contagem de requisições diárias
-      await env.LICENSES.put(qc.reqKey, String(qc.reqCount + 1), { expirationTtl: 3 * 86400 });
+      // Contagem de uso: se falhar, a resposta da IA não pode se perder.
+      try { await env.LICENSES.put(qc.reqKey, String(qc.reqCount + 1), { expirationTtl: 3 * 86400 }); } catch {}
 
       // Contabiliza tokens consumidos na chamada
       const promptTokens = j.usage?.prompt_tokens || Math.ceil(JSON.stringify(messages).length / 4);
@@ -298,7 +320,7 @@ async function orchestrate(req, env) {
       // Incrementa os tokens acumulados do ciclo atual no KV
       const tokenKey = `tokens:${who.id}:${qc.quota.cycleId}`;
       const newUsed = qc.quota.used + totalTokensThisCall;
-      await env.LICENSES.put(tokenKey, String(newUsed), { expirationTtl: 60 * 86400 });
+      try { await env.LICENSES.put(tokenKey, String(newUsed), { expirationTtl: 60 * 86400 }); } catch {}
 
       const updatedQuota = {
         total: qc.quota.total,
@@ -447,7 +469,7 @@ footer{padding:36px 0;color:var(--mut);font-size:14px}footer .w{display:flex;fle
 <span class="pill">Agente de IA para Windows</span>
 <h1>Peça em português.<br><span>O agente faz por você.</span></h1>
 <p class="lead">O ${app} é um assistente de inteligência artificial que trabalha no seu computador: monta planilhas, pesquisa na internet, escreve documentos e automatiza tarefas repetitivas.</p>
-<div class="cta"><a class="btn pri" href="${esc(dl)}">Testar grátis por ${trial} dias</a><a class="btn ghost" href="#planos">Ver planos</a></div>
+<div class="cta"><a class="btn pri" href="${esc(dl)}">Testar grátis por ${trial} dias</a><a class="btn ghost" href="/android"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-3px;margin-right:6px"><path d="M17.6 9.48l1.84-3.18a.38.38 0 00-.66-.38l-1.86 3.22A11.4 11.4 0 0012 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 00-.66.38L6.4 9.48A10.8 10.8 0 001 18h22a10.8 10.8 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg>Baixar para Android</a><a class="btn ghost" href="#planos">Ver planos</a></div><p style="margin-top:12px;opacity:.75;font-size:14px">Para Windows e celular Android.</p>
 <p class="small">Sem cartão no teste · Cancele quando quiser · Pagamento seguro pela Stripe</p>
 </div><div class="screen" aria-hidden="true"><div class="bar"><i></i><i></i><i></i></div><div class="body">
 <div class="u">Compare os preços de 3 fornecedores de notebook e monte uma planilha com gráfico.</div>
@@ -455,18 +477,18 @@ footer{padding:36px 0;color:var(--mut);font-size:14px}footer .w{display:flex;fle
 <div class="ok">Pronto: comparativo-notebooks.xlsx</div></div></div></div></div>
 <section id="recursos"><div class="w"><h2>Um assistente que realmente executa</h2><p class="sub">Não é só um chat: o agente planeja, executa e confere o resultado antes de entregar.</p><div class="grid">${feats}</div></div></section>
 <section style="padding-top:0"><div class="w"><h2>Como funciona</h2><p class="sub">Em poucos minutos você já está delegando tarefas.</p><div class="steps">
-<div class="step"><h3>Instale</h3><p>Baixe o instalador para Windows e conclua em cerca de 2 minutos.</p></div>
+<div class="step"><h3>Instale</h3><p>Baixe o instalador para Windows e conclua em cerca de 2 minutos. No celular, <a href="/android">baixe o app para Android</a> e leia o QR code da sua Central.</p></div>
 <div class="step"><h3>Peça</h3><p>Escreva o que precisa, do jeito que você falaria com uma pessoa.</p></div>
 <div class="step"><h3>Receba</h3><p>Acompanhe ao vivo e receba o arquivo ou a resposta pronta.</p></div></div></div></section>
 <section id="planos" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="w"><h2>Planos</h2><p class="sub">Escolha o plano ideal. Todos incluem a IA, as atualizações e o suporte.</p><div class="plans">${plans}</div>
-<p class="trial">Quer conhecer antes? <a href="${esc(dl)}">Teste grátis por ${trial} dias</a>, sem cartão.</p></div></section>
+<p class="trial">Quer conhecer antes? <a href="${esc(dl)}">Teste grátis por ${trial} dias</a>, sem cartão. Também no celular: <a href="/android">baixar o app para Android</a>.</p></div></section>
 <section class="trust"><div class="w"><h2>Seguro e privado</h2><p class="sub">Você mantém o controle do que o agente faz.</p><div class="grid">
 <div class="card"><svg viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></svg><h3>Seus dados no seu PC</h3><p>Tarefas, arquivos e conversas ficam guardados no seu próprio computador.</p></div>
 <div class="card"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg><h3>Você aprova as ações</h3><p>Ações importantes pedem a sua confirmação antes de acontecer.</p></div>
 <div class="card"><svg viewBox="0 0 24 24"><path d="M3 7h18v12H3zM3 11h18"/></svg><h3>Pagamento pela Stripe</h3><p>Cobrança segura e cancelamento simples. Não guardamos dados de cartão.</p></div>
 </div></div></section>
 <section id="perguntas"><div class="w" style="max-width:820px"><h2>Perguntas frequentes</h2><p class="sub">Ficou alguma dúvida? Fale com a gente pelo WhatsApp.</p>${faq}</div></section>
-<section style="padding-top:0"><div class="w"><div class="final"><h2>Comece hoje a delegar o trabalho repetitivo</h2><p>Teste grátis por ${trial} dias. Sem cartão de crédito.</p><div class="cta" style="justify-content:center"><a class="btn pri" href="${esc(dl)}">Testar grátis</a><a class="btn ghost" href="${esc(wa("Olá! Tenho uma dúvida sobre o " + (env.APP_NAME || "Central de Agentes") + "."))}">Falar no WhatsApp</a></div></div></div></section>
+<section style="padding-top:0"><div class="w"><div class="final"><h2>Comece hoje a delegar o trabalho repetitivo</h2><p>Teste grátis por ${trial} dias. Sem cartão de crédito.</p><div class="cta" style="justify-content:center"><a class="btn pri" href="${esc(dl)}">Testar grátis</a><a class="btn ghost" href="/android"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-3px;margin-right:6px"><path d="M17.6 9.48l1.84-3.18a.38.38 0 00-.66-.38l-1.86 3.22A11.4 11.4 0 0012 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 00-.66.38L6.4 9.48A10.8 10.8 0 001 18h22a10.8 10.8 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg>Baixar para Android</a><a class="btn ghost" href="${esc(wa("Olá! Tenho uma dúvida sobre o " + (env.APP_NAME || "Central de Agentes") + "."))}">Falar no WhatsApp</a></div></div></div></section>
 <footer><div class="w"><span>© 2026 ${app}</span><span><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade</a><a href="${esc(wa("Olá!"))}">Contato</a></span></div></footer>
 </body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
 }
@@ -712,6 +734,20 @@ export default {
         (async () => { const w = writable.getWriter(); try { for (let i = 0; i < m.parts; i++) { const buf = await env.LICENSES.get(`dl:${m.version}:${i}`, "arrayBuffer"); if (!buf) throw new Error("parte " + i); await w.write(new Uint8Array(buf)); } await w.close(); } catch (e) { await w.abort(e); } })();
         return new Response(readable, { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${m.file}"`, "cache-control": "no-store" } });
       }
+      // App Android: enquanto não houver PLAY_STORE_URL no wrangler.toml, serve o APK publicado no KV (publicar-apk.cmd).
+      if (url.pathname === "/android" || url.pathname === "/app") {
+        const loja = String(env.PLAY_STORE_URL || "").trim();
+        if (/^https:\/\/play\.google\.com\//.test(loja)) return Response.redirect(loja, 302);
+        const m = await env.LICENSES.get("apk:meta", "json");
+        if (!m) return Response.redirect(`https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent("Olá! Quero o aplicativo de celular do " + (env.APP_NAME || "Central de Agentes") + ".")}`, 302);
+        const { readable, writable } = new FixedLengthStream(m.size);
+        (async () => { const w = writable.getWriter(); try { for (let i = 0; i < m.parts; i++) { const buf = await env.LICENSES.get(`apk:${m.version}:${i}`, "arrayBuffer"); if (!buf) throw new Error("parte " + i); await w.write(new Uint8Array(buf)); } await w.close(); } catch (e) { await w.abort(e); } })();
+        return new Response(readable, { headers: { "content-type": "application/vnd.android.package-archive", "content-disposition": `attachment; filename="${m.file}"`, "cache-control": "no-store" } });
+      }
+      if (url.pathname === "/android/versao") {
+        const m = await env.LICENSES.get("apk:meta", "json");
+        return m ? json({ version: m.version, sha256: m.sha256, size: m.size, loja: String(env.PLAY_STORE_URL || "") || null }) : json({ error: "sem APK publicado" }, 404);
+      }
       if (url.pathname === "/termos" || url.pathname === "/privacidade") return legalPage(env, url.pathname.slice(1));
       if (url.pathname === "/obrigado") {
         const sid = url.searchParams.get("session_id") || "";
@@ -800,10 +836,70 @@ export default {
         const key = await env.LICENSES.get("mach:" + machine);
         return key ? json({ key }) : json({ pending: true });
       }
+      // Transcrição de áudio (mensagens de voz do WhatsApp/Telegram): repassa para o Whisper da Groq com a chave do servidor.
+      if (url.pathname === "/v1/audio/transcriptions" && req.method === "POST") {
+        const who = await whoIs(req, env);
+        if (who.error) return json({ error: { message: who.error } }, who.status || 401);
+        const gk = String(env.GROQ_KEY || "").trim();
+        if (!gk) return json({ error: { message: "Transcrição de áudio indisponível no momento." } }, 503);
+        const inForm = await req.formData();
+        const file = inForm.get("file");
+        if (!file || typeof file === "string") return json({ error: { message: "Envie o áudio no campo file." } }, 400);
+        if (file.size > 25 * 1024 * 1024) return json({ error: { message: "Áudio grande demais (máximo 25 MB)." } }, 413);
+        const out = new FormData();
+        out.append("file", file, file.name || "audio.ogg");
+        out.append("model", "whisper-large-v3-turbo");
+        out.append("language", String(inForm.get("language") || "pt"));
+        out.append("response_format", "json");
+        const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { authorization: "Bearer " + gk }, body: out });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return json({ error: { message: "Não consegui transcrever o áudio agora." } }, 502);
+        return json({ text: String(j.text || "").trim() });
+      }
       if (url.pathname === "/v1/chat/completions" && req.method === "POST") return orchestrate(req, env);
       if (url.pathname === "/v1/models") return json({ object: "list", data: TIERS.map(id => ({ id, object: "model", owned_by: env.APP_NAME || "central", context_length: 128000 })) });
       if (url.pathname === "/" || url.pathname === "/central") return landingPage(env);
       if (url.pathname === "/logo.png") return new Response(Uint8Array.from(atob(LOGO_B64), c => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+      // Portal da Stripe direto, já no cliente certo (sem pedir e-mail): a Central manda a licença + máquina.
+      // Funciona também com a assinatura atrasada ou cancelada, para o cliente conseguir pagar ou reativar.
+      if (url.pathname === "/portal" && req.method === "POST") {
+        const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+        const [k, machine] = auth.split(":");
+        const fallback = String(env.PORTAL_COBRANCA || "").trim();
+        if (!k || k === "trial" || !machine) return json({ url: fallback || null, modo: "login" });
+        const lic = await get(env, "lic:" + k);
+        if (!lic || !(lic.machines || []).includes(machine)) return json({ error: "Licença não encontrada neste computador." }, 401);
+        const sk = String(env.STRIPE_SECRET_KEY || "").trim();
+        const loginUrl = fallback ? fallback + (lic.email ? "?prefilled_email=" + encodeURIComponent(lic.email) : "") : null;
+        // Licença antiga ou criada à mão (sem vínculo): procura o cliente na Stripe pelo e-mail e grava o vínculo.
+        let aviso = "";
+        if (sk && !lic.customer && lic.email) {
+          try {
+            const rc = await fetch("https://api.stripe.com/v1/customers?limit=1&email=" + encodeURIComponent(lic.email), { headers: { authorization: "Bearer " + sk } });
+            const jc = await rc.json().catch(() => ({}));
+            const cus = rc.ok && jc.data && jc.data[0];
+            if (cus && cus.id) { lic.customer = cus.id; try { await put(env, "lic:" + k, lic); } catch {} }
+            else aviso = rc.ok ? "Nenhum cliente na Stripe com o e-mail desta licença." : ((jc.error && jc.error.message) || "Stripe não respondeu");
+          } catch { aviso = "Stripe não respondeu"; }
+        }
+        if (!sk || !lic.customer) return json({ url: loginUrl, modo: "login", ...(aviso ? { aviso } : {}) });
+        const body = new URLSearchParams({ customer: lic.customer, return_url: String(env.PORTAL_RETORNO || "https://agentes.stockline.com.br/obrigado"), locale: "pt-BR" });
+        const r = await fetch("https://api.stripe.com/v1/billing_portal/sessions", { method: "POST", headers: { authorization: "Bearer " + sk, "content-type": "application/x-www-form-urlencoded" }, body });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.url) return json({ url: fallback || null, modo: "login", aviso: (j.error && j.error.message) || "Stripe não respondeu" });
+        return json({ url: j.url, modo: "direto" });
+      }
+      // Portal de cobrança da Stripe (faturas, cartão e cancelamento): o link vem de PORTAL_COBRANCA no wrangler.toml.
+      if (url.pathname === "/cobranca") {
+        const portal = String(env.PORTAL_COBRANCA || "").trim();
+        const email = (url.searchParams.get("email") || "").trim().slice(0, 200);
+        if (/^https:\/\/billing\.stripe\.com\//.test(portal)) {
+          const dest = portal + (email && /^[^@\s]+@[^@\s]+$/.test(email) ? (portal.includes("?") ? "&" : "?") + "prefilled_email=" + encodeURIComponent(email) : "");
+          return Response.redirect(dest, 302);
+        }
+        const contato = String(env.CONTATO_SUPORTE || "").replace(/[<>&"]/g, "");
+        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cobranças</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0F1915;color:#EAF5EF;font-family:system-ui,sans-serif}.c{max-width:420px;padding:28px;text-align:center}p{color:#9BB5A8;line-height:1.5}</style></head><body><div class="c"><h2>Cobranças e assinatura</h2><p>Para ver suas faturas, trocar o cartão ou cancelar, fale com o suporte${contato ? ": <b>" + contato + "</b>" : "."}</p></div></body></html>`, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+      }
       if (url.pathname === "/status") return json({ ok: true, servico: "licencas" });
       return json({ error: "não encontrado" }, 404);
     } catch (e) { return json({ error: String(e.message || e) }, 400); }

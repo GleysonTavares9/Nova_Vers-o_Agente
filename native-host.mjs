@@ -36,7 +36,7 @@ async function handle(msg) {
   const secret = readSecret();
   if (!secret) { log("sem chave ainda (o motor não terminou de ligar)"); return reply({ v: 1, ok: false, nonce, code: "pairing_unavailable" }); }
   log("pareamento ok porta " + port);
-  return reply({ v: 1, ok: true, nonce, pairingString: `ws://127.0.0.1:${port}/browser/extension#${secret}` });
+  return reply({ v: 1, ok: true, nonce, pairingString: `ws://127.0.0.1:${port}/browser/extension?gateway=${encodeURIComponent("ws://127.0.0.1:" + port)}#${secret}` });
 }
 let buf = Buffer.alloc(0);
 process.stdin.on("data", async (chunk) => {

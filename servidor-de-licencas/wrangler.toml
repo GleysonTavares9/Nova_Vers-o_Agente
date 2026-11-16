@@ -21,6 +21,14 @@ TOKEN_LIMITS = '{"teste":500000,"basico":3000000,"iniciante":3000000,"padrao":50
 SUP_LIMITES = '{"teste":2,"pago":3,"pro":3,"pro-anual":3,"empresa":10,"*":3}'
 # Equipes do dono (sem limite e sem cobrança), separadas por vírgula
 SUP_EQUIPES_DONO = "8M3L7EX2AG"
+# Portal de cobrança da Stripe para os clientes (faturas, trocar cartão, cancelar).
+# Stripe → Configurações → Faturamento → Portal do cliente → Ativar link → copie o link (https://billing.stripe.com/p/login/...)
+PORTAL_COBRANCA = "https://billing.stripe.com/p/login/8x2fZg59918Z7TzcTE7EQ00"
+# Contato mostrado se o portal ainda não estiver configurado (ex.: WhatsApp ou e-mail do suporte)
+CONTATO_SUPORTE = "WhatsApp (31) 98620-2852"
+# Link do app na Play Store. Vazio = /android baixa o APK publicado pelo publicar-apk.cmd.
+# Quando o app estiver na loja, cole aqui o link (https://play.google.com/store/apps/details?id=...) e rode publicar-servidor.cmd.
+PLAY_STORE_URL = ""
 
 # Site de vendas no seu domínio (a Cloudflare cria o endereço sozinha ao publicar).
 [[routes]]

@@ -42,3 +42,10 @@ suporte-captura.ps1
 cua-computer-ref.js
 cmp-tela.png
 motor/wa-audio.pack.gz
+
+# Microsoft Store: ferramenta oficial baixada (makeappx) e pacotes gerados
+ferramentas-msix/
+*.msix
+*.appx
+*.nupkg
+motor/chrome-perfil.txt
