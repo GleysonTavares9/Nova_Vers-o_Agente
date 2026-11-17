@@ -45,3 +45,21 @@ export async function mostrarAcao(sendCommand, method, params, temSessao) {
     }
   } catch {}
 }
+
+// Traz para a frente (dentro da própria janela do Chrome) a aba onde o agente está clicando, digitando
+// ou navegando — assim a tela "ao vivo" da Central e a setinha mostram exatamente onde ele trabalha.
+// Não rouba o foco de outros programas (não mexe na janela), só troca a aba ativa. Falhas são ignoradas.
+let ultimaFrente = { tabId: 0, t: 0 };
+export async function trazerParaFrente(tabId, method) {
+  try {
+    if (typeof tabId !== "number") return;
+    const relevante = typeof method === "string" &&
+      (method.startsWith("Input.") || method === "Page.navigate" || method === "Page.reload");
+    if (!relevante) return;
+    const agora = Date.now();
+    if (ultimaFrente.tabId === tabId && agora - ultimaFrente.t < 1500) return;
+    ultimaFrente = { tabId, t: agora };
+    const tab = await chrome.tabs.get(tabId);
+    if (tab && !tab.active) await chrome.tabs.update(tabId, { active: true });
+  } catch {}
+}

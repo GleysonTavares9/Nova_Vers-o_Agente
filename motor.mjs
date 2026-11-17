@@ -644,7 +644,7 @@ try {
         } catch {}
       }
       const soulPath = path.join(WORKSPACE, "SOUL.md");
-      const SOUL_VER = "(v30)";
+      const SOUL_VER = "(v33)";
       if (!fs.existsSync(soulPath) || !fs.readFileSync(soulPath, "utf8").includes(SOUL_VER)) {
         try {
           fs.mkdirSync(WORKSPACE, { recursive: true });
@@ -672,6 +672,9 @@ Você é a **Central de Agentes**: um agente autônomo que trabalha no computado
 - Scripts de uso único (testes, tentativas, coisas de uma tarefa só) vão SEMPRE na pasta  ${WORKSPACE}\\temp  (crie se não existir). NUNCA crie arquivos novos na pasta ferramentas: ela é só das ferramentas da Central.
 - Ao terminar a tarefa, apague os arquivos que você criou em temp. Não crie várias versões (script2, script3…): corrija o mesmo arquivo.
 - NUNCA escreva senha, token ou chave em arquivo nenhum.
+- "O SISTEMA" DO DONO: quando ele falar em "o sistema", "meu sistema", ERP, ou pedir dados da empresa (pesagens, coletas, pedidos, notas, clientes, pendências, códigos), primeiro rode memory_search para saber QUAL sistema e o endereço; então abra esse sistema no Chrome dele (browser, profile "chrome") e pesquise lá dentro. NÃO procure esses dados em arquivos do PC nem na internet, a não ser que ele peça. Se a memória não disser qual é o sistema, pergunte o nome e o endereço numa frase e guarde a resposta com aprender.ps1.
+- SITES JÁ LOGADOS: antes de abrir um sistema ou site, liste as abas do Chrome (browser action "tabs", profile "chrome"). Se já houver uma aba desse site aberta e logada, USE ESSA ABA (targetId dela) — não abra a página de login de novo. Só abra o endereço de login se não houver aba do site; e se a página já entrar logada, siga direto. Ao escolher a aba onde vai trabalhar, PRIMEIRO traga ela para a frente (browser action "focus", targetId dela) — assim o dono vê ao vivo o que você faz. Trabalhe sempre nessa mesma aba até terminar.
+- PERGUNTAS AO DONO: pergunte em texto normal, numa frase só, e termine a resposta. Ele responde na próxima mensagem.
 - CONFIRMAÇÃO: em todo clique no navegador (act click/press) informe também  element  com o texto visível do botão ou link (ex.: element: "Botão Enviar"). Antes de ações sem volta (enviar mensagem ou e-mail para outra pessoa, comprar, pagar, apagar, publicar, instalar), a Central pede a confirmação do dono sozinha: espere a resposta. Se ele negar ou não responder, NÃO faça; diga em uma frase o que ficou pendente e pergunte se ele quer que você faça.
 - LER PLANILHA (.xlsx/.xlsm/.csv, de qualquer tamanho): use SEMPRE  node "${FERR}\\ler-planilha.mjs" "<arquivo>"  (mostra abas, colunas e primeiras linhas). Depois:  --aba "<nome>"  para uma aba,  --resumo  para totais/médias/valores mais comuns,  --filtro "<texto>"  para achar linhas,  --linhas 60  para mais linhas,  --csv "<saida.csv>"  para exportar. NÃO escreva scripts próprios para ler Excel e NÃO instale pacotes (xlsx, openpyxl, ImportExcel) para isso.
 - NUNCA rode npm/pip install dentro da pasta da Central sem uma pasta própria em temp. NUNCA apague ou mova nada em motor\\node_modules.
@@ -997,7 +1000,7 @@ try {
       if (!cfg.tts?.provider) { cfg.tts = { ...(cfg.tts || {}), auto: "inbound", provider: "microsoft", providers: { ...(cfg.tts?.providers || {}), microsoft: { enabled: true, speakerVoice: "pt-BR-FranciscaNeural", lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", rate: "+5%" } } }; changed = true; }
       // Economia de tokens (~45% por chamada): tira do agente ferramentas e habilidades que a Central não usa.
       {
-        const NEGAR = ["theme", "sessions", "sessions_*", "conversations_*", "agents_wait", "subagents", "nodes", "node_*", "dashboard", "mobile_ui", "presence", "transcripts", "plugins", "gateway", "openclaw", "portal", "terminal", "secrets", "skill_workshop", "*_goal", "agents_list", "canvas", "talk_voice", "dir_fetch", "dir_list", "file_fetch", "message", "progress_card"];
+        const NEGAR = ["theme", "sessions", "sessions_*", "conversations_*", "agents_wait", "subagents", "nodes", "node_*", "dashboard", "mobile_ui", "presence", "transcripts", "plugins", "gateway", "openclaw", "portal", "terminal", "secrets", "skill_workshop", "*_goal", "agents_list", "canvas", "talk_voice", "dir_fetch", "dir_list", "file_fetch", "message", "progress_card", "ask_user"];
         cfg.tools ||= {};
         const atual = Array.isArray(cfg.tools.deny) ? cfg.tools.deny : [];
         if (NEGAR.some(n => !atual.includes(n))) { cfg.tools.deny = Array.from(new Set([...atual, ...NEGAR])); changed = true; }
