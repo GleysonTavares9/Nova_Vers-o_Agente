@@ -493,6 +493,7 @@ button{cursor:pointer}
       <button type="button" data-page="skills"><span class="ni">✦</span>Habilidades<span class="badge" id="skillsBadge"></span></button>
       <button type="button" data-page="memory"><span class="ni">◆</span>Memória<span class="badge" id="memBadge"></span></button>
       <button type="button" data-page="channels"><span class="ni">☏</span>Canais</button>
+      <button type="button" data-page="conectores"><span class="ni">🔌</span>Conectores</button>
       <button type="button" data-page="routines" id="navRoutines"><span class="ni">⏱</span>Rotinas automáticas</button>
       <button type="button" id="navSuporte" onclick="window.open('/suporte','_blank')"><span class="ni">🛠</span>Suporte remoto</button>
       <button type="button" data-page="inbox" id="navInbox" hidden><span class="ni">✉</span>Caixa de entrada<span class="badge" id="inboxBadge"></span></button>
@@ -1086,6 +1087,9 @@ const ocRpc = async (method, params) => { const r = await api("/api/openclaw/rpc
 // Nomes das ferramentas do OpenClaw em português, como o usuário entende.
 function ocToolLabel(d, args) {
   const n = String(d.name || "").toLowerCase().replace(/^mcp__[^_]+__/, ""); const act = String(args.action || args.act || args.kind || "").toLowerCase();
+  if (/^agenda__/.test(n)) return ({ agenda_listar: "Vendo a agenda", agenda_criar: "Criando compromisso", contatos_buscar: "Procurando contato" })[n.slice(8)] || "Usando a agenda";
+  if (/^email__email_/.test(n)) return ({ listar: "Vendo os e-mails", buscar: "Procurando e-mails", ler: "Lendo e-mail", enviar: "Enviando e-mail", responder: "Respondendo e-mail", pastas: "Vendo as pastas do e-mail" })[n.slice(13)] || "Usando o e-mail";
+  if (/^[a-z][a-z0-9-]*__./.test(n)) { const i = n.indexOf("__"); return "Usando " + n.slice(0, i).replace(/-/g, " ") + ": " + n.slice(i + 2).replace(/[_-]+/g, " "); }
   if (/browser/.test(n)) return ({ open: "Abrindo página", navigate: "Abrindo página", snapshot: "Lendo a página", screenshot: "Olhando a tela", click: "Clicando", type: "Digitando", fill: "Preenchendo", scroll: "Rolando a página", tabs: "Vendo as abas", close: "Fechando aba", pdf: "Salvando PDF" })[act] || "Usando o navegador";
   if (/^(exec|bash|shell|process)/.test(n)) {
     const cmdStr = String(args.command || args.cmd || "");
@@ -1441,7 +1445,7 @@ function render() {
   const isTask = S.page === "task" && t;
   const isChat = S.page === "home" || isTask;
   $("dock").hidden = !isChat;
-  $("title").textContent = isTask ? t.title : S.page === "home" ? "" : { skills: "Habilidades", memory: "Memória", routines: "Rotinas automáticas", plans: "Planos", account: "Conta", settings: "Configurações", setup: "Configuração", channels: "Canais", inbox: "Caixa de entrada" }[S.page] || "";
+  $("title").textContent = isTask ? t.title : S.page === "home" ? "" : { skills: "Habilidades", memory: "Memória", routines: "Rotinas automáticas", plans: "Planos", account: "Conta", settings: "Configurações", setup: "Configuração", channels: "Canais", conectores: "Conectores", inbox: "Caixa de entrada" }[S.page] || "";
   $("pcBtn").hidden = !isTask || S.pcOpen;
   $("delTask").hidden = !isTask || !!t?.example;
   $("main").classList.toggle("with-pc", !!isTask && S.pcOpen);
@@ -1451,7 +1455,7 @@ function render() {
   if (isClient()) {
     // Cliente: só tarefas, conversas, seletor de modelo e o necessário para pagar.
     const f = S.status?.features || [];
-    const allowed = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), routines: f.includes("rotinas"), inbox: f.includes("canais") };
+    const allowed = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), conectores: f.includes("canais"), routines: f.includes("rotinas"), inbox: f.includes("canais") };
     if (S.page === "plans") { S.page = "settings"; S.setSec = "cobranca"; }
     if (S.page === "setup" || (S.page in allowed && !allowed[S.page])) S.page = "home";
   }
@@ -1464,6 +1468,7 @@ function render() {
   if (S.page === "settings") return renderSettings(v);
   if (S.page === "setup") return renderSetup(v);
   if (S.page === "channels") return renderChannels(v);
+  if (S.page === "conectores") return renderConectores(v);
   if (S.page === "inbox") return renderInbox(v);
   renderThread(v, t);
 }
@@ -2268,6 +2273,140 @@ function renderTunnelBox() {
   box.querySelectorAll("[data-tun]").forEach(x => x.onclick = async () => { x.disabled = true; try { CH.business = { ...CH.business, ...(await api("/api/business/tunnel", { on: x.dataset.tun === "1" })) }; } catch (e) { toast(e.message); } renderTunnelBox(); });
 }
 
+/* ---------- Conectores (e-mail e apps ligados ao agente) ---------- */
+const CX = { dados: null, carregando: false, poll: null, email: null, emailModo: "imap", detect: null };
+async function carregarConectores() {
+  if (CX.carregando) return; CX.carregando = true;
+  try { CX.dados = await api("/api/conectores"); } catch (e) { CX.dados = { ok: false, erro: e.message, conectores: [], outros: [], email: { configurado: false } }; }
+  CX.carregando = false;
+  if (S.page === "conectores") renderConectores($("view"), true);
+  clearTimeout(CX.poll);
+  if (S.page === "conectores" && (CX.dados?.atualizando || (CX.dados?.conectores || []).some(c => (c.entrando && !c.conectado) || c.conectado === null))) CX.poll = setTimeout(carregarConectores, 3000);
+}
+function secAgenda(d) {
+  const ag = d.agenda || {};
+  return `<div class="sect"><h3>📅 Agenda e contatos</h3>
+    <div class="item" style="flex-wrap:wrap;gap:10px"><div class="grow" style="min-width:220px"><b>Outlook do computador</b><p>Ver e criar compromissos e reuniões, e procurar e-mail e telefone de contatos. Usa o Outlook clássico instalado neste PC.</p>
+      <div class="row" style="gap:6px;margin-top:4px">${ag.outlook && ag.configurado ? `<i class="mdot ok"></i><b>Conectado</b>` : `<i class="mdot"></i><span class="hint">Não conectado</span>`}</div></div>
+      <div class="row">${ag.outlook && ag.configurado ? `<button class="btn sm danger" type="button" data-cx-agout="0">Desligar</button>` : `<button class="btn sm primary" type="button" data-cx-agout="1">Conectar</button>`}</div></div>
+    <div class="item" style="flex-wrap:wrap;gap:10px;align-items:flex-start"><div class="grow" style="min-width:220px"><b>Google Agenda e outras agendas</b><p>O agente vê os seus compromissos (só leitura). Para criar compromissos nessas agendas, ele usa o navegador.</p>
+      ${(ag.ics || []).map(x => `<div class="row" style="gap:6px;margin-top:4px"><i class="mdot ok"></i><b>${esc(x.nome)}</b><button class="linkbtn" type="button" data-cx-icsrm="${esc(x.nome)}">remover</button></div>`).join("")}
+      <div class="row" style="margin-top:8px"><div class="field" style="width:150px"><label for="cxIcsNome">Nome</label><input id="cxIcsNome" placeholder="Google Agenda"></div><div class="field grow"><label for="cxIcsUrl">Endereço secreto no formato iCal</label><input id="cxIcsUrl" type="password" autocomplete="off" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></div><button class="btn sm" type="button" id="cxIcsAdd" style="align-self:flex-end">Adicionar</button></div>
+      <details style="margin-top:6px"><summary class="hint">Como pegar esse endereço no Google Agenda</summary><ol class="hint" style="margin:6px 0 0;padding-left:1.2em"><li>No computador, abra o Google Agenda.</li><li>Em "Minhas agendas", passe o mouse na sua agenda, clique nos três pontinhos e em "Configurações e compartilhamento".</li><li>Desça até "Integrar agenda" e copie o <b>"Endereço secreto no formato iCal"</b>.</li><li>Cole aqui. Ele fica guardado criptografado neste computador.</li></ol></details>
+      <p class="hint" id="cxAgMsg"></p></div></div></div>`;
+}
+function secPastas(d) {
+  const ps = d.pastas || [];
+  const temOne = ps.some(x => x.tipo === "onedrive"), temG = ps.some(x => x.tipo === "gdrive");
+  return `<div class="sect"><h3>☁ Arquivos na nuvem</h3><p class="hint">O agente procura, lê, edita e salva arquivos nessas pastas do computador. O que ele salvar nelas sobe sozinho para a nuvem.</p>
+    <div class="list">${ps.map(x => `<div class="item"><div class="grow"><b>${esc(x.nome)}</b><p>${esc(x.caminho)}</p></div><i class="mdot ok"></i><b class="hint">Conectado</b></div>`).join("")}
+    ${temOne ? "" : `<div class="item"><div class="grow"><b>OneDrive</b><p>Entre na sua conta no aplicativo OneDrive do Windows. A pasta aparece aqui sozinha.</p></div><i class="mdot"></i></div>`}
+    ${temG ? "" : `<div class="item"><div class="grow"><b>Google Drive</b><p>Instale o Google Drive para computador e entre na sua conta. A pasta aparece aqui sozinha.</p></div><a class="btn sm primary" href="https://www.google.com/drive/download/" target="_blank" rel="noopener">Baixar</a></div>`}</div>
+    <div class="row"><button class="btn sm" type="button" id="cxPastasAtualizar">Atualizar</button></div></div>`;
+}
+function renderConectores(v, doLoad) {
+  if (S.mode !== "local") { pageShell(v, "Conectores", "Ligue seus apps ao agente.", `<div class="sect"><p class="hint">Disponível na versão para PC.</p></div>`); return; }
+  if (!doLoad) carregarConectores();
+  const d = CX.dados;
+  const em = d?.email || {};
+  const cards = (d?.conectores || []);
+  const cats = [...new Set(cards.map(c => c.cat))];
+  const estado = (c) => c.conectado === null ? `<span class="spin"></span><span class="hint">Verificando…</span>` : c.conectado ? `<i class="mdot ok"></i><b>Conectado</b>` : c.entrando ? `<span class="spin"></span><b>Esperando você aprovar no navegador…</b>` : c.ligado ? `<i class="mdot warn"></i><b>Falta entrar na conta</b>` : `<i class="mdot"></i><span class="hint">Não conectado</span>`;
+  const card = (c) => `<div class="item" style="flex-wrap:wrap;align-items:flex-start;gap:10px">
+      <div class="grow" style="min-width:220px"><b>${esc(c.nome)}</b><p>${esc(c.desc)}</p><div class="row" style="margin-top:4px;gap:6px">${estado(c)}</div>${c.erro ? `<p class="hint" style="color:var(--bad)">${esc(c.erro)}</p>` : ""}
+        ${c.entrando && !c.conectado ? `<details style="margin-top:6px"><summary class="hint">A janela não abriu ou você aprovou pelo celular?</summary>
+          <div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-cx-reabrir="${esc(c.id)}">Abrir a página de login de novo</button></div>
+          <div class="row" style="margin-top:6px"><input class="grow" data-cx-cod="${esc(c.id)}" placeholder="Cole aqui o endereço que apareceu no navegador depois de aprovar"><button class="btn sm" type="button" data-cx-codok="${esc(c.id)}">Concluir</button></div></details>` : ""}</div>
+      <div class="row" style="gap:6px">${c.conectado ? `<button class="btn sm danger" type="button" data-cx-off="${esc(c.id)}">Desconectar</button>` : c.ligado && !c.entrando ? `<button class="btn sm primary" type="button" data-cx-on="${esc(c.id)}" data-cx-acao="entrar">Entrar na conta</button><button class="btn sm" type="button" data-cx-off="${esc(c.id)}">Remover</button>` : c.entrando ? "" : `<button class="btn sm primary" type="button" data-cx-on="${esc(c.id)}">Conectar</button>`}</div></div>`;
+  const emailForm = () => {
+    const det = CX.detect || {};
+    const modo = CX.emailModo;
+    return `<div class="row" style="gap:8px;margin:6px 0"><button class="btn sm ${modo === "imap" ? "primary" : ""}" type="button" data-cx-modo="imap">Conta de e-mail</button><button class="btn sm ${modo === "outlook" ? "primary" : ""}" type="button" data-cx-modo="outlook">Outlook do computador</button></div>
+      ${modo === "outlook" ? `<p class="hint">Usa as contas que já estão no <b>Outlook clássico</b> instalado neste PC (Microsoft 365, Outlook.com, contas da empresa), sem senha. O "novo Outlook" não permite automação — nesse caso o agente usa o Outlook pelo navegador.</p>
+        <div class="row"><div class="field grow"><label for="cxEmail">Seu e-mail (para identificar)</label><input id="cxEmail" value="${esc(em.email || "")}" placeholder="voce@empresa.com.br"></div></div>
+        <div class="row"><button class="btn primary" type="button" id="cxSalvar">Ligar e testar</button><span class="hint grow" id="cxMsg"></span></div>`
+      : `<div class="row"><div class="field grow"><label for="cxEmail">Seu e-mail</label><input id="cxEmail" type="email" autocomplete="off" value="${esc(det.email || em.email || "")}" placeholder="voce@gmail.com ou voce@suaempresa.com.br"></div><button class="btn" type="button" id="cxDetectar" style="align-self:flex-end">Continuar</button></div>
+        ${det.microsoft ? `<div class="notice">${esc(det.aviso)}</div>` : ""}
+        ${det.imapHost ? `${det.aviso ? `<div class="notice">${esc(det.aviso)}${det.link ? ` <a href="${esc(det.link)}" target="_blank" rel="noopener">Abrir a página</a>` : ""}</div>` : ""}
+          <div class="row"><div class="field grow"><label for="cxSenha">${/gmail|google|yahoo|icloud/i.test(det.nome || "") ? "Senha de app" : "Senha do e-mail"}</label><input id="cxSenha" type="password" autocomplete="new-password" placeholder="${em.temSenha && em.email === det.email ? "salva · digite só para trocar" : ""}"></div>
+            <div class="field grow"><label for="cxNome">Nome que aparece para quem recebe</label><input id="cxNome" value="${esc(em.nome || S.prefs?.name || "")}" placeholder="Seu nome ou da empresa"></div></div>
+          <details ${det.palpite ? "open" : ""}><summary class="hint">Servidores${det.nome ? " (" + esc(det.nome) + ")" : ""} — só mexa se souber</summary>
+            <div class="row" style="margin-top:6px"><div class="field grow"><label for="cxImap">Servidor de entrada (IMAP)</label><input id="cxImap" value="${esc(det.imapHost)}"></div><div class="field" style="width:90px"><label for="cxImapP">Porta</label><input id="cxImapP" inputmode="numeric" value="${esc(det.imapPort || 993)}"></div></div>
+            <div class="row"><div class="field grow"><label for="cxSmtp">Servidor de saída (SMTP)</label><input id="cxSmtp" value="${esc(det.smtpHost)}"></div><div class="field" style="width:90px"><label for="cxSmtpP">Porta</label><input id="cxSmtpP" inputmode="numeric" value="${esc(det.smtpPort || 465)}"></div>
+              <div class="field" style="width:130px"><label for="cxTls">Segurança</label><select id="cxTls"><option value="ssl" ${det.smtpTls !== "starttls" ? "selected" : ""}>SSL/TLS</option><option value="starttls" ${det.smtpTls === "starttls" ? "selected" : ""}>STARTTLS</option></select></div></div>
+            <div class="row"><div class="field grow"><label for="cxUser">Usuário (se for diferente do e-mail)</label><input id="cxUser" autocomplete="off" placeholder="normalmente é o próprio e-mail"></div></div></details>
+          <div class="row"><button class="btn primary" type="button" id="cxSalvar">Salvar e testar</button><span class="hint grow" id="cxMsg"></span></div>
+          <p class="hint">A senha fica guardada criptografada pelo Windows neste computador e só o conector de e-mail usa. Ela não vai para a nuvem nem para a IA.</p>` : ""}`}`;
+  };
+  const el = pageShell(v, "Conectores", "Ligue seus apps ao agente. Você entra na sua conta na página oficial de cada serviço — a Central não vê sua senha.",
+    `${d?.erro ? `<div class="notice">${esc(d.erro)}</div>` : ""}${d?.aviso ? `<div class="notice">Não consegui consultar o motor do agente agora (${esc(d.aviso).slice(0, 160)}). Tente de novo em instantes.</div>` : ""}
+    <div class="sect"><h3>✉ E-mail</h3>
+      ${em.configurado && !CX.editarEmail ? `<div class="row" style="gap:6px"><i class="mdot ok"></i><b>Conectado</b><span class="hint">${esc(em.email || "")}${em.modo === "outlook" ? " · Outlook do computador" : ""}</span></div>
+        <p class="hint">Peça ao agente: "veja meus e-mails não lidos", "procure o e-mail da nota fiscal e salve o anexo", "responda dizendo que recebi". Para <b>enviar</b>, ele sempre pede sua confirmação.</p>
+        <div class="row"><button class="btn sm" type="button" id="cxTrocar">Trocar conta</button><button class="btn sm danger" type="button" data-cx-off="email">Desconectar</button></div>`
+      : emailForm()}
+      <p class="hint" style="margin-top:8px">Qualquer site em que você já está logado no navegador (webmail, agenda, sistemas da empresa) o agente também usa direto, sem configurar nada.</p></div>
+    ${d ? secAgenda(d) + secPastas(d) : ""}
+    ${!d ? `<div class="sect"><div class="row"><span class="spin"></span><span class="hint">Carregando conectores…</span></div></div>` : cats.map(cat => `<div class="sect"><h3>${esc(cat)}</h3><div class="list">${cards.filter(c => c.cat === cat).map(card).join("")}</div></div>`).join("")}
+    <div class="sect"><h3>Outro serviço (avançado)</h3><p class="hint">Se um serviço oferece um endereço de conexão para agentes, cole aqui.</p>
+      ${(d?.outros || []).length ? `<div class="list">${d.outros.map(o => `<div class="item"><div class="grow"><b>${esc(o.nome)}</b><p>${esc(o.url)}</p></div>${o.conectado ? `<i class="mdot ok"></i>` : `<button class="btn sm" type="button" data-cx-on="${esc(o.id)}" data-cx-acao="entrar">Entrar</button>`}<button class="btn sm danger" type="button" data-cx-off="${esc(o.id)}">Remover</button></div>`).join("")}</div>` : ""}
+      <div class="row"><div class="field" style="width:160px"><label for="cxONome">Nome</label><input id="cxONome" placeholder="ex.: hubspot"></div><div class="field grow"><label for="cxOUrl">Endereço (https://…)</label><input id="cxOUrl" placeholder="https://mcp.exemplo.com/mcp"></div><button class="btn" type="button" id="cxOAdd" style="align-self:flex-end">Adicionar</button></div></div>`);
+  const ocupado = (b, on) => { if (b) b.disabled = on; };
+  el.querySelectorAll("[data-cx-on]").forEach(b => b.onclick = async () => {
+    ocupado(b, true); toast("Abrindo a página de login do serviço…");
+    try { const r = await api("/api/conectores", { acao: b.dataset.cxAcao || "ligar", id: b.dataset.cxOn }); if (!r.ok) toast(r.error || "Não deu certo."); else { toast("Entre na sua conta e aprove o acesso na janela que abriu."); if (r.url) CX.ultimaUrl = { ...(CX.ultimaUrl || {}), [b.dataset.cxOn]: r.url }; } }
+    catch (e) { toast(e.message); }
+    carregarConectores();
+  });
+  el.querySelectorAll("[data-cx-reabrir]").forEach(b => b.onclick = () => { const u = CX.ultimaUrl?.[b.dataset.cxReabrir]; if (u) window.open(u, "_blank", "noopener"); else api("/api/conectores", { acao: "entrar", id: b.dataset.cxReabrir }).then(r => { if (r.url) window.open(r.url, "_blank", "noopener"); }).catch(e => toast(e.message)); });
+  el.querySelectorAll("[data-cx-codok]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.cxCodok, inp = el.querySelector(`[data-cx-cod="${id}"]`);
+    ocupado(b, true);
+    try { const r = await api("/api/conectores", { acao: "codigo", id, codigo: inp?.value || "" }); toast(r.ok ? "Conectado." : (r.error || "Não deu certo.")); } catch (e) { toast(e.message); }
+    carregarConectores();
+  });
+  el.querySelectorAll("[data-cx-off]").forEach(b => b.onclick = async () => {
+    if (!confirm("Desconectar este serviço do agente?")) return;
+    ocupado(b, true);
+    try { const r = await api("/api/conectores", { acao: "desligar", id: b.dataset.cxOff }); toast(r.ok ? "Desconectado." : (r.error || "Não deu certo.")); } catch (e) { toast(e.message); }
+    if (b.dataset.cxOff === "email") { CX.detect = null; CX.editarEmail = false; }
+    carregarConectores();
+  });
+  const salvarAgenda = async (corpo, btn) => {
+    const msg = $("cxAgMsg"); if (msg) msg.textContent = "Lendo a agenda para testar…"; ocupado(btn, true);
+    try { const r = await api("/api/conectores", { acao: "agenda-salvar", ...corpo }); if (r.ok) { toast(r.desligada ? "Agenda desligada." : "Agenda conectada ao agente."); carregarConectores(); } else { if (msg) msg.textContent = r.error || "Não deu certo."; ocupado(btn, false); } }
+    catch (e) { if (msg) msg.textContent = e.message; ocupado(btn, false); }
+  };
+  el.querySelectorAll("[data-cx-agout]").forEach(b => b.onclick = () => salvarAgenda({ outlook: b.dataset.cxAgout === "1" }, b));
+  el.querySelectorAll("[data-cx-icsrm]").forEach(b => b.onclick = () => { if (confirm("Remover esta agenda do agente?")) salvarAgenda({ remover: b.dataset.cxIcsrm }, b); });
+  $("cxIcsAdd")?.addEventListener("click", (e) => salvarAgenda({ nome: $("cxIcsNome").value, url: $("cxIcsUrl").value }, e.currentTarget));
+  $("cxPastasAtualizar")?.addEventListener("click", () => { CX.dados = null; renderConectores($("view"), true); carregarConectores(); });
+  el.querySelectorAll("[data-cx-modo]").forEach(b => b.onclick = () => { CX.emailModo = b.dataset.cxModo; renderConectores($("view"), true); });
+  $("cxTrocar")?.addEventListener("click", () => { CX.editarEmail = true; CX.emailModo = em.modo || "imap"; CX.detect = em.modo === "imap" ? { email: em.email, nome: "", imapHost: em.imapHost, imapPort: em.imapPort, smtpHost: em.smtpHost, smtpPort: em.smtpPort, smtpTls: em.smtpTls } : null; renderConectores($("view"), true); });
+  $("cxDetectar")?.addEventListener("click", async (e) => {
+    const email = $("cxEmail").value.trim(); ocupado(e.currentTarget, true);
+    try { const r = await api("/api/conectores", { acao: "email-detectar", email }); CX.detect = { ...r, email }; if (r.microsoft) CX.emailModo = "imap"; } catch (err) { toast(err.message); }
+    renderConectores($("view"), true);
+  });
+  $("cxEmail")?.addEventListener("keydown", (e) => { if (e.key === "Enter") $("cxDetectar")?.click(); });
+  $("cxSalvar")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget; ocupado(btn, true);
+    const msg = $("cxMsg"); msg.textContent = "Entrando no e-mail e testando…";
+    const corpo = CX.emailModo === "outlook" ? { acao: "email-salvar", modo: "outlook", email: $("cxEmail").value.trim() }
+      : { acao: "email-salvar", modo: "imap", email: $("cxEmail").value.trim(), nome: $("cxNome")?.value || "", senha: $("cxSenha")?.value || "", usuario: $("cxUser")?.value || "", imapHost: $("cxImap")?.value, imapPort: $("cxImapP")?.value, smtpHost: $("cxSmtp")?.value, smtpPort: $("cxSmtpP")?.value, smtpTls: $("cxTls")?.value };
+    try {
+      const r = await api("/api/conectores", corpo);
+      if (r.ok) { if ($("cxSenha")) $("cxSenha").value = ""; toast(r.agendaLigada ? "E-mail, agenda e contatos conectados ao agente." : "E-mail conectado ao agente."); CX.editarEmail = false; CX.detect = null; carregarConectores(); }
+      else { msg.textContent = r.error || "Não consegui entrar no e-mail."; ocupado(btn, false); }
+    } catch (err) { msg.textContent = err.message; ocupado(btn, false); }
+  });
+  $("cxOAdd")?.addEventListener("click", async (e) => {
+    ocupado(e.currentTarget, true);
+    try { const r = await api("/api/conectores", { acao: "adicionar", nome: $("cxONome").value, url: $("cxOUrl").value }); toast(r.ok ? "Entre na sua conta na janela que abriu." : (r.error || "Não deu certo.")); } catch (err) { toast(err.message); }
+    carregarConectores();
+  });
+}
+
 /* ---------- Caixa de entrada ---------- */
 async function renderInbox(v) {
   if (S.mode !== "local") { pageShell(v, "Caixa de entrada", "Conversas dos clientes pelo WhatsApp e Instagram.", `<div class="sect"><p class="hint">Disponível na versão para PC.</p></div>`); return; }
@@ -2732,7 +2871,7 @@ function isClient() { return S.status?.owner === false; }
 function clientNav() {
   if (!isClient()) return;
   const f = S.status?.features || [];
-  const show = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), routines: f.includes("rotinas"), setup: false };
+  const show = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), conectores: f.includes("canais"), routines: f.includes("rotinas"), setup: false };
   document.querySelectorAll(".nav [data-page]").forEach(b => { if (b.dataset.page in show) b.hidden = !show[b.dataset.page]; });
   const sup = document.getElementById("navSuporte"); if (sup) sup.hidden = !f.includes("suporte");
 }

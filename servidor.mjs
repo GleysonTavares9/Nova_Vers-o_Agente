@@ -45,7 +45,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.24";
+const VERSION = "4.1.25";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -907,6 +907,40 @@ OC_HOOKS.add((ev, p) => {
 const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, ocOn: (fn) => { OC_HOOKS.add(fn); return () => OC_HOOKS.delete(fn); }, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage });
 // Tarefas, habilidades, memória e preferências ficam no PC (pasta "dados"), para todos os aparelhos verem a mesma Central.
 const DATA_DIR = path.join(DATA, "dados");
+// ---------- Conectores: catálogo pronto (serviços oficiais com login próprio — a Central nunca vê senha) ----------
+const CONECTORES_LOGIN = new Map();
+const CONECTORES_STATUS = { t: 0, porNome: {}, rodando: null, erro: "" };
+const CONECTORES_CATALOGO = [
+  { id: "notion", nome: "Notion", url: "https://mcp.notion.com/mcp", cat: "Organização", desc: "Ler e escrever páginas, anotações e bancos de dados do Notion." },
+  { id: "clickup", nome: "ClickUp", url: "https://mcp.clickup.com/mcp", cat: "Organização", desc: "Criar e acompanhar tarefas, listas e prazos." },
+  { id: "monday", nome: "monday.com", url: "https://mcp.monday.com/mcp", cat: "Organização", desc: "Quadros, itens e atualizações da equipe." },
+  { id: "todoist", nome: "Todoist", url: "https://ai.todoist.net/mcp", cat: "Organização", desc: "Sua lista de tarefas e lembretes." },
+  { id: "atlassian", nome: "Jira e Confluence", url: "https://mcp.atlassian.com/v1/mcp", cat: "Organização", desc: "Chamados do Jira e páginas do Confluence." },
+  { id: "linear", nome: "Linear", url: "https://mcp.linear.app/mcp", cat: "Organização", desc: "Tarefas e projetos de equipes de produto." },
+  { id: "airtable", nome: "Airtable", url: "https://mcp.airtable.com/mcp", cat: "Dados e arquivos", desc: "Bases e tabelas do Airtable." },
+  { id: "dropbox", nome: "Dropbox", url: "https://mcp.dropbox.com/mcp", cat: "Dados e arquivos", desc: "Procurar, ler e organizar arquivos do Dropbox." },
+  { id: "canva", nome: "Canva", url: "https://mcp.canva.com/mcp", cat: "Criação", desc: "Criar e editar artes, posts e apresentações no Canva." },
+  { id: "figma", nome: "Figma", url: "https://mcp.figma.com/mcp", cat: "Criação", desc: "Ler telas e componentes dos seus arquivos do Figma." },
+  { id: "miro", nome: "Miro", url: "https://mcp.miro.com/", cat: "Criação", desc: "Quadros, notas e diagramas do Miro." },
+  { id: "intercom", nome: "Intercom", url: "https://mcp.intercom.com/mcp", cat: "Vendas e atendimento", desc: "Conversas e contatos do atendimento." },
+  { id: "mercadopago", nome: "Mercado Pago", url: "https://mcp.mercadopago.com/mcp", cat: "Vendas e atendimento", desc: "Consultar pagamentos e criar links de cobrança (o agente pede sua confirmação antes)." },
+  { id: "stripe", nome: "Stripe", url: "https://mcp.stripe.com", cat: "Vendas e atendimento", desc: "Clientes, cobranças e assinaturas (o agente pede sua confirmação antes)." },
+  { id: "paypal", nome: "PayPal", url: "https://mcp.paypal.com/mcp", cat: "Vendas e atendimento", desc: "Faturas e pagamentos (o agente pede sua confirmação antes)." },
+];
+// Provedores de e-mail mais usados no Brasil (IMAP para ler, SMTP para enviar).
+const EMAIL_PROVEDORES = [
+  { nome: "Gmail", dominios: ["gmail.com", "googlemail.com"], mx: /google(mail)?\.com|googlemail/, imapHost: "imap.gmail.com", imapPort: 993, smtpHost: "smtp.gmail.com", smtpPort: 465, smtpTls: "ssl", aviso: "O Gmail não aceita a senha normal em programas: crie uma SENHA DE APP (precisa da verificação em 2 etapas ligada) e cole aqui.", link: "https://myaccount.google.com/apppasswords" },
+  { nome: "Microsoft (Outlook/Hotmail/365)", dominios: ["outlook.com", "hotmail.com", "live.com", "msn.com", "outlook.com.br", "hotmail.com.br"], mx: /outlook\.com|protection\.outlook/, microsoft: true, aviso: "A Microsoft não deixa programas entrarem com senha. Use \"Outlook do computador\" (se tiver o Outlook clássico instalado) ou peça ao agente para usar o Outlook pelo navegador, que já funciona sem configurar." },
+  { nome: "Yahoo", dominios: ["yahoo.com", "yahoo.com.br", "ymail.com"], mx: /yahoodns|yahoo\.com/, imapHost: "imap.mail.yahoo.com", imapPort: 993, smtpHost: "smtp.mail.yahoo.com", smtpPort: 465, smtpTls: "ssl", aviso: "No Yahoo é preciso gerar uma senha de app em Segurança da conta.", link: "https://login.yahoo.com/account/security" },
+  { nome: "iCloud", dominios: ["icloud.com", "me.com", "mac.com"], imapHost: "imap.mail.me.com", imapPort: 993, smtpHost: "smtp.mail.me.com", smtpPort: 587, smtpTls: "starttls", aviso: "No iCloud use uma senha de app (appleid.apple.com > Senhas de app).", link: "https://appleid.apple.com/" },
+  { nome: "UOL", dominios: ["uol.com.br", "bol.com.br"], imapHost: "imap.uol.com.br", imapPort: 993, smtpHost: "smtps.uol.com.br", smtpPort: 587, smtpTls: "starttls" },
+  { nome: "Terra", dominios: ["terra.com.br"], imapHost: "imap.terra.com.br", imapPort: 993, smtpHost: "smtp.terra.com.br", smtpPort: 587, smtpTls: "starttls" },
+  { nome: "Zoho", dominios: ["zoho.com", "zohomail.com"], mx: /zoho\.com/, imapHost: "imap.zoho.com", imapPort: 993, smtpHost: "smtp.zoho.com", smtpPort: 465, smtpTls: "ssl" },
+  { nome: "Locaweb", dominios: [], mx: /locaweb\.com\.br/, imapHost: "email-ssl.com.br", imapPort: 993, smtpHost: "email-ssl.com.br", smtpPort: 465, smtpTls: "ssl" },
+  { nome: "Hostinger", dominios: [], mx: /hostinger\.com/, imapHost: "imap.hostinger.com", imapPort: 993, smtpHost: "smtp.hostinger.com", smtpPort: 465, smtpTls: "ssl" },
+  { nome: "KingHost", dominios: [], mx: /kinghost\.net/, imapHost: "imap.kinghost.net", imapPort: 993, smtpHost: "smtpi.kinghost.net", smtpPort: 465, smtpTls: "ssl" },
+  { nome: "HostGator", dominios: [], mx: /hostgator|websitewelcome/, imapHost: "mail." , imapPort: 993, smtpHost: "mail.", smtpPort: 465, smtpTls: "ssl", porDominio: true },
+];
 const STATE_KEYS = ["tasks", "skills", "memory", "prefs", "stats", "setupDone"];
 function readState(k) { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, k + ".json"), "utf8")); } catch { return null; } }
 function writeState(k, v) {
@@ -1357,7 +1391,7 @@ const server = http.createServer(async (req, res) => {
       const feats = brand.clientFeatures();
       const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/enviar-arquivo", "/api/abrir-chrome", "/api/license/activate", "/api/license/claim", "/api/license/portal", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
-        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/seguranca", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
+        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/seguranca", "/api/conectores", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
         || (feats.includes("remoto") && p === "/api/remote")
@@ -2265,6 +2299,187 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, nivel });
     }
     // Habilidades prontas do agente (OpenClaw): lista e liga/desliga. A escolha fica em motor/habilidades.json e o motor respeita.
+    // ---------- Conectores (apps ligados ao agente pelo padrão MCP, o mesmo do Claude) ----------
+    if (p === "/api/conectores") {
+      const motorDir = path.join(DATA, "motor");
+      const conDir = path.join(motorDir, "conectores");
+      const emailCfgF = path.join(conDir, "email.json");
+      const lerEmailCfg = () => { try { return JSON.parse(fs.readFileSync(emailCfgF, "utf8")); } catch { return null; } };
+      const agendaCfgF = path.join(conDir, "agenda.json");
+      const lerAgendaCfg = () => { try { return JSON.parse(fs.readFileSync(agendaCfgF, "utf8")); } catch { return { outlook: false, ics: [] }; } };
+      // Guarda um segredo (senha, endereço secreto da agenda) criptografado pelo Windows: só este usuário deste PC abre.
+      const protegerDpapi = (texto) => new Promise((ok) => { if (process.platform !== "win32") return ok(""); const c = execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser')))"], { windowsHide: true, timeout: 30000 }, (e, out) => ok(e ? "" : String(out || "").trim())); c.stdin.end(Buffer.from(String(texto), "utf8").toString("base64")); });
+      const testarConector = (script, cfgF, servico) => new Promise((ok) => execFile(process.execPath, [script, "--config", cfgF, "--servico", servico, "--testar"], { windowsHide: true, timeout: 120000 }, (e, out) => ok(String(out || "") || (e?.message || ""))));
+      // Liga/atualiza/desliga o conector de agenda conforme agenda.json (Outlook do PC e/ou agendas por endereço iCal).
+      const aplicarAgenda = async (cfg) => {
+        if (!cfg.outlook && !(cfg.ics || []).length) { try { fs.rmSync(agendaCfgF, { force: true }); } catch {} try { await ocJson(["mcp", "unset", "agenda"]); } catch {} return { ok: true, desligada: true }; }
+        const script = motor.instalarConectorEmail();
+        if (!script) return { ok: false, error: "Não consegui preparar o conector de agenda." };
+        fs.mkdirSync(conDir, { recursive: true });
+        fs.writeFileSync(agendaCfgF + ".novo", JSON.stringify(cfg, null, 2));
+        const teste = await testarConector(script, agendaCfgF + ".novo", "agenda");
+        if (!/^OK/.test(teste) || /⚠/.test(teste)) { try { fs.rmSync(agendaCfgF + ".novo", { force: true }); } catch {} return { ok: false, error: (teste.replace(/^(OK|ERRO)\s*/, "").split(/\r?\n/).filter(l => /⚠|Erro|Outlook|não/i.test(l)).join(" ") || teste).trim().slice(0, 400) || "Não consegui ler a agenda." }; }
+        fs.renameSync(agendaCfgF + ".novo", agendaCfgF);
+        await ocJson(["mcp", "set", "agenda", JSON.stringify({ command: process.execPath, args: [script, "--servico", "agenda", "--config", agendaCfgF], transport: "stdio", requestTimeoutMs: 120000 })]);
+        return { ok: true, amostra: teste.replace(/^OK\s*/, "").trim().split(/\r?\n/).slice(0, 4).join("\n") };
+      };
+      const ocJson = async (args, timeout = 120000) => {
+        const r = await motor.cli(args, { timeout });
+        if (!r.ok) throw new Error((r.out || "falhou").split(/\r?\n/).filter(l => l.trim() && !/^\s*at /.test(l)).slice(-2).join(" ").slice(0, 300));
+        try { const i = r.out.indexOf("{"); return JSON.parse(r.out.slice(i)); } catch { return r.out; }
+      };
+      const abrirNoNavegador = (url) => { try { if (process.platform === "win32") execFile("rundll32.exe", ["url.dll,FileProtocolHandler", url], { windowsHide: true }); else execFile(process.platform === "darwin" ? "open" : "xdg-open", [url]); } catch {} };
+      const iniciarLogin = (id) => new Promise((resolve) => {
+        const ant = CONECTORES_LOGIN.get(id); if (ant?.proc && !ant.fim) { try { ant.proc.kill(); } catch {} }
+        const proc = motor.spawnCli(["mcp", "login", id]);
+        if (!proc) return resolve({ ok: false, error: "O motor do agente ainda não está instalado." });
+        const st = { proc, url: "", fim: false, ok: false, erro: "", inicio: Date.now() };
+        CONECTORES_LOGIN.set(id, st);
+        let saida = "";
+        const achou = () => { const m = /(https?:\/\/\S+)/.exec(saida.split(/Open this URL[^\n]*\n/i)[1] || ""); return m ? m[1].trim() : ""; };
+        const t = setTimeout(() => resolve({ ok: !!st.url, url: st.url, error: st.url ? "" : "O serviço não respondeu ao pedido de login. Tente de novo." }), 25000);
+        const on = (d) => { saida += String(d); if (!st.url) { const u = achou(); if (u) { st.url = u; clearTimeout(t); resolve({ ok: true, url: u }); } } };
+        proc.stdout.on("data", on); proc.stderr.on("data", on);
+        const limite = setTimeout(() => { try { proc.kill(); } catch {} }, 10 * 60000); // 10 min para o dono aprovar
+        proc.on("exit", (code) => {
+          clearTimeout(limite); clearTimeout(t); st.fim = true; CONECTORES_STATUS.t = 0; st.ok = code === 0 && !/error|failed|falhou/i.test(saida.split(/Waiting for the browser/i)[1] || "");
+          if (!st.ok) st.erro = saida.split(/\r?\n/).filter(l => l.trim() && !/^\s*at /.test(l)).slice(-1).join(" ").slice(0, 300);
+          if (!st.url) resolve({ ok: false, error: st.erro || "O login não começou." });
+        });
+      });
+      // Estado do login de cada conector: a consulta ao motor leva ~10 s, então responde na hora com o último estado conhecido
+      // e atualiza em segundo plano (a tela pergunta de novo enquanto "atualizando").
+      const CS = CONECTORES_STATUS;
+      const atualizar = () => { if (!CS.rodando) CS.rodando = ocJson(["mcp", "status", "--json"], 90000).then(s => { CS.porNome = Object.fromEntries((Array.isArray(s?.servers) ? s.servers : []).map(x => [x.name, x])); CS.t = Date.now(); CS.erro = ""; }).catch(e => { CS.erro = e.message; CS.t = Date.now(); }).finally(() => { CS.rodando = null; }); return CS.rodando; };
+      if (req.method === "GET") {
+        let cfgServ = {}; try { cfgServ = JSON.parse(fs.readFileSync(path.join(motorDir, "casa", ".openclaw", "openclaw.json"), "utf8")).mcp?.servers || {}; } catch {}
+        if (Date.now() - CS.t > 4000) atualizar();
+        const servidores = Object.entries(cfgServ).map(([name, def]) => { const s = CS.porNome[name]; return { name, enabled: def?.enabled !== false, auth: def?.auth, launch: def?.url || "", authStatus: s ? (s.authStatus || {}) : null }; });
+        const aviso = CS.erro || "";
+        const porNome = Object.fromEntries(servidores.map(s => [s.name, s]));
+        const lista = CONECTORES_CATALOGO.map(c => {
+          const s = porNome[c.id];
+          const login = CONECTORES_LOGIN.get(c.id);
+          const auth = s?.authStatus;
+          const conectado = !s || s.enabled === false ? false : auth === null ? null : (auth.hasTokens === true || auth.state === "authenticated");
+          return { ...c, ligado: !!s && s.enabled !== false, conectado, entrando: !!(login && !login.fim && Date.now() - login.inicio < 10 * 60000), erro: login?.fim && !login.ok ? login.erro : "" };
+        });
+        const outros = servidores.filter(s => s.name !== "email" && !CONECTORES_CATALOGO.some(c => c.id === s.name)).map(s => ({ id: s.name, nome: s.name, url: s.launch || "", conectado: s.auth !== "oauth" || s.authStatus?.hasTokens === true || s.authStatus?.state === "authenticated", oauth: s.auth === "oauth" }));
+        const ec = lerEmailCfg();
+        const ag = lerAgendaCfg();
+        const agenda = { configurado: !!porNome.agenda, outlook: !!ag.outlook, ics: (ag.ics || []).map(x => ({ nome: x.nome })) };
+        let pastas = []; try { pastas = motor.pastasNuvem(); } catch {}
+        return send(res, 200, { ok: true, aviso, atualizando: !!CS.rodando, agenda, pastas, conectores: lista, outros, email: ec ? { configurado: !!porNome.email, modo: ec.modo, email: ec.email, nome: ec.nome || "", imapHost: ec.imapHost || "", imapPort: ec.imapPort || 993, smtpHost: ec.smtpHost || "", smtpPort: ec.smtpPort || 465, smtpTls: ec.smtpTls || "", temSenha: !!ec.senhaDpapi } : { configurado: false } });
+      }
+      const b = await readBody(req);
+      const acao = String(b.acao || "");
+      CS.t = 0;
+      const idOk = (x) => /^[a-z][a-z0-9-]{1,40}$/.test(String(x || ""));
+      try {
+        if (acao === "ligar" || acao === "entrar") {
+          const c = CONECTORES_CATALOGO.find(x => x.id === b.id) || (acao === "entrar" && idOk(b.id) ? { id: b.id } : null);
+          if (!c) return send(res, 400, { error: "Conector desconhecido." });
+          if (acao === "ligar") await ocJson(["mcp", "set", c.id, JSON.stringify({ url: c.url, transport: c.transporte || "streamable-http", auth: "oauth", connectionTimeoutMs: 30000, requestTimeoutMs: 60000 })]);
+          const r = await iniciarLogin(c.id);
+          if (!r.ok) return send(res, 200, { ok: false, error: r.error });
+          if (b.abrir !== false) abrirNoNavegador(r.url);
+          return send(res, 200, { ok: true, url: r.url });
+        }
+        if (acao === "codigo") { // o navegador não conseguiu voltar para a Central (ex.: aprovou pelo celular): cola o endereço final
+          if (!idOk(b.id)) return send(res, 400, { error: "Conector inválido." });
+          const txt = String(b.codigo || "").trim();
+          const code = (/[?&]code=([^&#\s]+)/.exec(txt) || [null, txt])[1];
+          if (!code || code.length > 2000 || /\s/.test(code)) return send(res, 400, { error: "Cole o endereço completo que apareceu no navegador depois de aprovar." });
+          const ant = CONECTORES_LOGIN.get(b.id); if (ant?.proc && !ant.fim) { try { ant.proc.kill(); } catch {} }
+          await ocJson(["mcp", "login", b.id, "--code", decodeURIComponent(code)]);
+          return send(res, 200, { ok: true });
+        }
+        if (acao === "desligar") {
+          if (!idOk(b.id)) return send(res, 400, { error: "Conector inválido." });
+          const pend = CONECTORES_LOGIN.get(b.id); if (pend?.proc && !pend.fim) { try { pend.proc.kill(); } catch {} } CONECTORES_LOGIN.delete(b.id);
+          try { await ocJson(["mcp", "logout", b.id]); } catch {}
+          await ocJson(["mcp", "unset", b.id]);
+          if (b.id === "email") { try { fs.rmSync(emailCfgF, { force: true }); } catch {} }
+          if (b.id === "agenda") { try { fs.rmSync(agendaCfgF, { force: true }); } catch {} }
+          return send(res, 200, { ok: true });
+        }
+        if (acao === "adicionar") { // outro serviço pela URL (avançado)
+          const nome = String(b.nome || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+          let u; try { u = new URL(String(b.url || "").trim()); } catch { return send(res, 400, { error: "Endereço inválido." }); }
+          if (u.protocol !== "https:" || !idOk(nome) || nome === "email") return send(res, 400, { error: "Use um nome simples e um endereço https://" });
+          await ocJson(["mcp", "set", nome, JSON.stringify({ url: u.href, transport: /\/sse\/?$/.test(u.pathname) ? "sse" : "streamable-http", auth: "oauth", connectionTimeoutMs: 30000, requestTimeoutMs: 60000 })]);
+          const r = await iniciarLogin(nome);
+          if (r.ok && b.abrir !== false) abrirNoNavegador(r.url);
+          return send(res, 200, r.ok ? { ok: true, id: nome, url: r.url } : { ok: false, id: nome, error: r.error });
+        }
+        if (acao === "agenda-salvar") {
+          const cfg = lerAgendaCfg(); cfg.ics = Array.isArray(cfg.ics) ? cfg.ics : [];
+          if (typeof b.outlook === "boolean") cfg.outlook = b.outlook;
+          if (b.remover) cfg.ics = cfg.ics.filter(x => x.nome !== String(b.remover));
+          if (b.url) {
+            let u; try { u = new URL(String(b.url).trim().replace(/^webcal:/i, "https:")); } catch { return send(res, 400, { error: "Endereço inválido. Copie o \"endereço secreto no formato iCal\" da sua agenda." }); }
+            if (u.protocol !== "https:") return send(res, 400, { error: "O endereço precisa começar com https://" });
+            const nome = String(b.nome || "").trim().slice(0, 40) || (/google\.com/.test(u.hostname) ? "Google Agenda" : u.hostname);
+            const enc = await protegerDpapi(u.href);
+            if (!enc) return send(res, 500, { error: "Não consegui proteger o endereço no Windows." });
+            cfg.ics = [...cfg.ics.filter(x => x.nome !== nome), { nome, urlDpapi: enc }];
+          }
+          const r = await aplicarAgenda(cfg);
+          return send(res, 200, r);
+        }
+        if (acao === "email-detectar") {
+          const em = String(b.email || "").trim().toLowerCase();
+          const dom = (/@([a-z0-9.-]+\.[a-z]{2,})$/.exec(em) || [])[1];
+          if (!dom) return send(res, 400, { error: "Digite o e-mail completo." });
+          const pre = EMAIL_PROVEDORES.find(x => x.dominios.includes(dom));
+          if (pre) return send(res, 200, { ok: true, ...pre, dominios: undefined, mx: undefined });
+          let mx = "";
+          try { const dns = await import("node:dns/promises"); mx = (await dns.resolveMx(dom)).sort((a, z) => a.priority - z.priority).map(x => x.exchange.toLowerCase()).join(" "); } catch {}
+          const porMx = EMAIL_PROVEDORES.find(x => x.mx && x.mx.test(mx));
+          if (porMx) return send(res, 200, { ok: true, ...porMx, ...(porMx.porDominio ? { imapHost: "mail." + dom, smtpHost: "mail." + dom } : {}), dominios: undefined, mx: undefined, porDominio: undefined });
+          try {
+            const xr = await fetch(`https://autoconfig.thunderbird.net/v1.1/${dom}`, { signal: AbortSignal.timeout(8000) });
+            if (xr.ok) {
+              const x = await xr.text();
+              const srv = (tipo) => { const m = new RegExp(`<(incoming|outgoing)Server type="${tipo}">([\\s\\S]*?)</\\1Server>`).exec(x); if (!m) return null; const g = (t) => (new RegExp(`<${t}>([^<]*)</${t}>`).exec(m[2]) || [])[1]; return { host: g("hostname"), port: Number(g("port")), sock: g("socketType") }; };
+              const i = srv("imap"), s = srv("smtp");
+              if (i?.host && s?.host) return send(res, 200, { ok: true, nome: dom, imapHost: i.host.replace("%EMAILDOMAIN%", dom), imapPort: i.port || 993, smtpHost: s.host.replace("%EMAILDOMAIN%", dom), smtpPort: s.port || 465, smtpTls: s.sock === "SSL" ? "ssl" : "starttls" });
+            }
+          } catch {}
+          return send(res, 200, { ok: true, nome: dom, imapHost: "mail." + dom, imapPort: 993, smtpHost: "mail." + dom, smtpPort: 465, smtpTls: "ssl", palpite: true, aviso: "Não achei os dados do seu provedor; preenchi o mais comum. Se não conectar, confira com quem cuida do seu e-mail (servidor IMAP e SMTP)." });
+        }
+        if (acao === "email-salvar") {
+          const modo = b.modo === "outlook" ? "outlook" : "imap";
+          const ant = lerEmailCfg() || {};
+          const cfg = { modo, email: String(b.email || "").trim(), nome: String(b.nome || "").trim().slice(0, 80) };
+          if (modo === "imap") {
+            Object.assign(cfg, { usuario: String(b.usuario || "").trim() || undefined, imapHost: String(b.imapHost || "").trim(), imapPort: Number(b.imapPort) || 993, smtpHost: String(b.smtpHost || "").trim(), smtpPort: Number(b.smtpPort) || 465, smtpTls: b.smtpTls === "starttls" ? "starttls" : b.smtpTls === "ssl" ? "ssl" : undefined });
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cfg.email) || !/^[a-z0-9.-]+$/i.test(cfg.imapHost) || !/^[a-z0-9.-]+$/i.test(cfg.smtpHost)) return send(res, 400, { error: "Confira o e-mail e os servidores." });
+            const senhaNova = typeof b.senha === "string" ? b.senha : "";
+            if (senhaNova) {
+              if (process.platform !== "win32") return send(res, 400, { error: "Guardar a senha com segurança só funciona no Windows." });
+              const enc = await new Promise((ok) => { const c = execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser')))"], { windowsHide: true, timeout: 30000 }, (e, out) => ok(e ? "" : String(out || "").trim())); c.stdin.end(Buffer.from(senhaNova, "utf8").toString("base64")); });
+              if (!enc) return send(res, 500, { error: "Não consegui proteger a senha no Windows." });
+              cfg.senhaDpapi = enc;
+            } else if (ant.senhaDpapi && ant.email === cfg.email) cfg.senhaDpapi = ant.senhaDpapi;
+            else return send(res, 400, { error: "Digite a senha do e-mail (no Gmail, a senha de app)." });
+          }
+          const script = motor.instalarConectorEmail();
+          if (!script) return send(res, 500, { error: "Não consegui preparar o conector de e-mail." });
+          fs.mkdirSync(conDir, { recursive: true });
+          fs.writeFileSync(emailCfgF + ".novo", JSON.stringify(cfg, null, 2));
+          const anexos = path.join(os.homedir(), "Downloads", "Anexos de e-mail");
+          const teste = await new Promise((ok) => execFile(process.execPath, [script, "--config", emailCfgF + ".novo", "--testar"], { windowsHide: true, timeout: 90000 }, (e, out) => ok(String(out || "") || (e?.message || ""))));
+          if (!/^OK/.test(teste)) { try { fs.rmSync(emailCfgF + ".novo", { force: true }); } catch {} return send(res, 200, { ok: false, error: teste.replace(/^ERRO\s*/, "").trim().slice(0, 400) || "Não consegui entrar no e-mail." }); }
+          fs.renameSync(emailCfgF + ".novo", emailCfgF);
+          await ocJson(["mcp", "set", "email", JSON.stringify({ command: process.execPath, args: [script, "--config", emailCfgF, "--anexos", anexos], transport: "stdio", requestTimeoutMs: 120000 })]);
+          let agendaLigada = false;
+          if (modo === "outlook") { const ag = lerAgendaCfg(); if (!ag.outlook) { ag.outlook = true; const ra = await aplicarAgenda(ag).catch(() => ({ ok: false })); agendaLigada = !!ra.ok; } else agendaLigada = true; }
+          return send(res, 200, { ok: true, agendaLigada, amostra: teste.replace(/^OK\s*/, "").trim().split(/\r?\n/).slice(0, 3).join("\n") });
+        }
+      } catch (e) { return send(res, 200, { ok: false, error: e.message || String(e) }); }
+      return send(res, 400, { error: "ação inválida" });
+    }
     if (p === "/api/agent-skills") {
       const motorDir = path.join(DATA, "motor");
       const escolhasF = path.join(motorDir, "habilidades.json");
