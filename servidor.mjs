@@ -2364,7 +2364,7 @@ const server = http.createServer(async (req, res) => {
           const conectado = !s || s.enabled === false ? false : auth === null ? null : (auth.hasTokens === true || auth.state === "authenticated");
           return { ...c, ligado: !!s && s.enabled !== false, conectado, entrando: !!(login && !login.fim && Date.now() - login.inicio < 10 * 60000), erro: login?.fim && !login.ok ? login.erro : "" };
         });
-        const outros = servidores.filter(s => s.name !== "email" && !CONECTORES_CATALOGO.some(c => c.id === s.name)).map(s => ({ id: s.name, nome: s.name, url: s.launch || "", conectado: s.auth !== "oauth" || s.authStatus?.hasTokens === true || s.authStatus?.state === "authenticated", oauth: s.auth === "oauth" }));
+        const outros = servidores.filter(s => s.name !== "email" && s.name !== "agenda" && !CONECTORES_CATALOGO.some(c => c.id === s.name)).map(s => ({ id: s.name, nome: s.name, url: s.launch || "", conectado: s.auth !== "oauth" || s.authStatus?.hasTokens === true || s.authStatus?.state === "authenticated", oauth: s.auth === "oauth" }));
         const ec = lerEmailCfg();
         const ag = lerAgendaCfg();
         const agenda = { configurado: !!porNome.agenda, outlook: !!ag.outlook, ics: (ag.ics || []).map(x => ({ nome: x.nome })) };
@@ -2411,6 +2411,11 @@ const server = http.createServer(async (req, res) => {
           const r = await iniciarLogin(nome);
           if (r.ok && b.abrir !== false) abrirNoNavegador(r.url);
           return send(res, 200, r.ok ? { ok: true, id: nome, url: r.url } : { ok: false, id: nome, error: r.error });
+        }
+        if (acao === "abrir-link") { // links fixos (nunca vindos do pedido): baixa/abre no navegador padrão do PC
+          const LINKS = { gdrive: "https://dl.google.com/drive-file-stream/GoogleDriveSetup.exe", onedrive: "https://go.microsoft.com/fwlink/?linkid=844652" };
+          const u = LINKS[b.qual]; if (!u) return send(res, 400, { error: "link desconhecido" });
+          abrirNoNavegador(u); return send(res, 200, { ok: true });
         }
         if (acao === "agenda-salvar") {
           const cfg = lerAgendaCfg(); cfg.ics = Array.isArray(cfg.ics) ? cfg.ics : [];

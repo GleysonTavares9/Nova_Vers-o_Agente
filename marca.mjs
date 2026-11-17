@@ -297,8 +297,22 @@ class Program {
   const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs"];
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
-    const stage = path.join(os.tmpdir(), "cda_montagem"); const app = path.join(stage, "app");
-    fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(path.join(app, "marca"), { recursive: true });
+    // Limpa a montagem anterior. No Windows a pasta pode ter caminhos longos (motor\node_modules) ou um arquivo preso
+    // por antivírus/indexador: tenta de novo, depois esvazia com robocopy e, se ainda assim não der, usa uma pasta nova.
+    let stage = path.join(os.tmpdir(), "cda_montagem");
+    const limpar = (d) => {
+      try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 }); } catch {}
+      if (fs.existsSync(d) && process.platform === "win32") {
+        const vazia = path.join(os.tmpdir(), "cda_vazia"); fs.mkdirSync(vazia, { recursive: true });
+        try { spawnSync("robocopy", [vazia, d, "/MIR", "/R:2", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"], { windowsHide: true }); } catch {}
+        try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3, retryDelay: 400 }); } catch {}
+      }
+      return !fs.existsSync(d);
+    };
+    if (!limpar(stage)) { stage = path.join(os.tmpdir(), "cda_montagem_" + Date.now()); }
+    try { for (const x of fs.readdirSync(os.tmpdir())) if (/^cda_montagem_\d+$/.test(x) && path.join(os.tmpdir(), x) !== stage) limpar(path.join(os.tmpdir(), x)); } catch {}
+    const app = path.join(stage, "app");
+    fs.mkdirSync(path.join(app, "marca"), { recursive: true });
     // Versão final do cliente: a área do dono é apagada do código (não fica só escondida).
     const stripAdmin = (t) => t.replace(/\/\*<ADMIN>[\s\S]*?\/\*<\/ADMIN>\*\//g, "");
     for (const f of APP_FILES) if (fs.existsSync(path.join(dir, f))) {

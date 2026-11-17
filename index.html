@@ -2300,8 +2300,8 @@ function secPastas(d) {
   const temOne = ps.some(x => x.tipo === "onedrive"), temG = ps.some(x => x.tipo === "gdrive");
   return `<div class="sect"><h3>☁ Arquivos na nuvem</h3><p class="hint">O agente procura, lê, edita e salva arquivos nessas pastas do computador. O que ele salvar nelas sobe sozinho para a nuvem.</p>
     <div class="list">${ps.map(x => `<div class="item"><div class="grow"><b>${esc(x.nome)}</b><p>${esc(x.caminho)}</p></div><i class="mdot ok"></i><b class="hint">Conectado</b></div>`).join("")}
-    ${temOne ? "" : `<div class="item"><div class="grow"><b>OneDrive</b><p>Entre na sua conta no aplicativo OneDrive do Windows. A pasta aparece aqui sozinha.</p></div><i class="mdot"></i></div>`}
-    ${temG ? "" : `<div class="item"><div class="grow"><b>Google Drive</b><p>Instale o Google Drive para computador e entre na sua conta. A pasta aparece aqui sozinha.</p></div><a class="btn sm primary" href="https://www.google.com/drive/download/" target="_blank" rel="noopener">Baixar</a></div>`}</div>
+    ${temOne ? "" : `<div class="item"><div class="grow"><b>OneDrive</b><p>Entre na sua conta no aplicativo OneDrive do Windows. A pasta aparece aqui sozinha.</p></div><button class="btn sm" type="button" data-cx-baixar="onedrive">Baixar</button></div>`}
+    ${temG ? "" : `<div class="item"><div class="grow"><b>Google Drive</b><p>Instale o Google Drive para computador e entre na sua conta. A pasta aparece aqui sozinha.</p></div><button class="btn sm primary" type="button" data-cx-baixar="gdrive">Baixar</button></div>`}</div>
     <div class="row"><button class="btn sm" type="button" id="cxPastasAtualizar">Atualizar</button></div></div>`;
 }
 function renderConectores(v, doLoad) {
@@ -2380,6 +2380,12 @@ function renderConectores(v, doLoad) {
   el.querySelectorAll("[data-cx-agout]").forEach(b => b.onclick = () => salvarAgenda({ outlook: b.dataset.cxAgout === "1" }, b));
   el.querySelectorAll("[data-cx-icsrm]").forEach(b => b.onclick = () => { if (confirm("Remover esta agenda do agente?")) salvarAgenda({ remover: b.dataset.cxIcsrm }, b); });
   $("cxIcsAdd")?.addEventListener("click", (e) => salvarAgenda({ nome: $("cxIcsNome").value, url: $("cxIcsUrl").value }, e.currentTarget));
+  el.querySelectorAll("[data-cx-baixar]").forEach(b => b.onclick = async () => {
+    ocupado(b, true);
+    try { await api("/api/conectores", { acao: "abrir-link", qual: b.dataset.cxBaixar }); toast("O download começou no seu navegador. Abra o arquivo baixado, instale, entre na sua conta e depois clique em Atualizar aqui."); }
+    catch (e) { toast(e.message); }
+    ocupado(b, false);
+  });
   $("cxPastasAtualizar")?.addEventListener("click", () => { CX.dados = null; renderConectores($("view"), true); carregarConectores(); });
   el.querySelectorAll("[data-cx-modo]").forEach(b => b.onclick = () => { CX.emailModo = b.dataset.cxModo; renderConectores($("view"), true); });
   $("cxTrocar")?.addEventListener("click", () => { CX.editarEmail = true; CX.emailModo = em.modo || "imap"; CX.detect = em.modo === "imap" ? { email: em.email, nome: "", imapHost: em.imapHost, imapPort: em.imapPort, smtpHost: em.smtpHost, smtpPort: em.smtpPort, smtpTls: em.smtpTls } : null; renderConectores($("view"), true); });

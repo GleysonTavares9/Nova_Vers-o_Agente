@@ -142,6 +142,31 @@ const RUNTIME_SKIP = /^runtime\\(CHANGELOG\.md|README\.md|install_tools\.bat)$/i
 for (let i = files.length - 1; i >= 0; i--) if (RUNTIME_SKIP.test(files[i].name)) files.splice(i, 1);
 for (const n of ["CentralAgentes.exe", "CentralFundo.exe", "versao-pacote.txt"]) files.push({ name: n, src: path.join(TMP, n) });
 for (const [n] of sizes) files.push({ name: "Assets\\" + n, src: path.join(TMP, "Assets", n) });
+// ---------- 5b. confere os executáveis do pacote ----------
+// A Store assina todo arquivo executável (PE) do pacote; se UM estiver corrompido ou for de outra arquitetura,
+// o envio inteiro falha no pré-processamento com "0x800700C1". Esses arquivos nem rodariam neste PC: ficam de fora.
+function peDefeito(src) {
+  let fd; try {
+    const tam = fs.statSync(src).size; if (tam < 64) return "";
+    fd = fs.openSync(src, "r"); const b = Buffer.alloc(Math.min(tam, 8192)); fs.readSync(fd, b, 0, b.length, 0);
+    if (b.readUInt16LE(0) !== 0x5a4d) return "";
+    const pe = b.readUInt32LE(0x3c);
+    if (pe + 24 > b.length || b.readUInt32LE(pe) !== 0x4550) return /\.(exe|dll|node|sys)$/i.test(src) ? "cabeçalho inválido" : "";
+    const maq = b.readUInt16LE(pe + 4);
+    if (maq !== 0x8664 && maq !== 0x14c) return "feito para outro tipo de processador (0x" + maq.toString(16) + ")";
+    const opt = pe + 24, magic = b.readUInt16LE(opt), nSec = b.readUInt16LE(pe + 6), soh = b.readUInt16LE(pe + 20);
+    for (let i = 0; i < nSec; i++) { const sh = opt + soh + i * 40; if (sh + 40 > b.length) return "tabela de seções cortada"; const sz = b.readUInt32LE(sh + 16), ptr = b.readUInt32LE(sh + 20); if (sz && ptr + sz > tam) return "arquivo cortado (incompleto)"; }
+    const dd = opt + (magic === 0x20b ? 112 : 96), nDD = b.readUInt32LE(opt + (magic === 0x20b ? 108 : 92));
+    if (nDD > 4 && dd + 40 <= b.length) { const co = b.readUInt32LE(dd + 32), cs = b.readUInt32LE(dd + 36); if ((co || cs) && (co + cs > tam || co % 8)) return "assinatura digital corrompida"; }
+    return "";
+  } catch { return ""; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+{
+  const fora = [];
+  for (let i = files.length - 1; i >= 0; i--) { const motivo = peDefeito(files[i].src); if (motivo) { fora.push(`${files[i].name} — ${motivo}`); files.splice(i, 1); } }
+  if (fora.length) { console.log(`  [!] ${fora.length} executável(is) com defeito ficaram fora do pacote (a Store recusaria):`); for (const x of fora) console.log("      " + x); }
+  ok("executáveis conferidos");
+}
 const seen = new Map();
 for (const f of files) { const k = f.name.toLowerCase(); if (seen.has(k)) fail("Dois arquivos com o mesmo nome (maiúsculas/minúsculas): " + f.name); seen.set(k, 1); }
 files.push({ name: "AppxManifest.xml", src: path.join(TMP, "AppxManifest.xml") });
