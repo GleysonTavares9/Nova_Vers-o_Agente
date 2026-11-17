@@ -1155,6 +1155,8 @@ function ocEvent(name, p) {
   const step = turn.plan.find(s => s.status === "doing") || turn.plan[turn.plan.length - 1];
   if (name === "exec.approval.requested") { turn.approval = { id: p.id, command: p.request?.command || "(comando)", allowed: p.request?.allowedDecisions }; render(); return; }
   if (name === "exec.approval.resolved") { if (turn.approval && turn.approval.id === p.id) turn.approval.done = p.decision || "allow-once"; render(); return; }
+  if (name === "plugin.approval.requested") { const rq = p.request || {}; turn.approval = { id: p.id, plugin: true, titulo: rq.title || "Posso continuar?", command: rq.description || "", allowed: rq.allowedDecisions }; render(); return; }
+  if (name === "plugin.approval.resolved") { if (turn.approval && turn.approval.id === p.id) turn.approval.done = p.decision || "allow-once"; render(); return; }
   if (name === "agent") {
     const d = p.data || {};
     if (p.stream === "tool") {
@@ -1537,13 +1539,13 @@ function renderAgentTurn(t, turn) {
   if (turn.learnedNotes?.length) a.insertAdjacentHTML("beforeend", `<div class="verify learned">✦ ${turn.learnedNotes.map(esc).join(" · ")} <button type="button" class="linkbtn" data-go-skills>ver</button></div>`);
   if (turn.approval) {
     const ap = turn.approval; const box = document.createElement("div"); box.className = "approval";
-    box.innerHTML = `<b>A Central de Agentes quer executar este comando</b><pre>${esc(ap.command)}</pre>`;
+    box.innerHTML = ap.plugin ? `<b>${esc(ap.titulo)}</b><pre>${esc(ap.command)}</pre><span class="hint">Se ninguém responder em 10 minutos, o agente não faz e avisa.</span>` : `<b>A Central de Agentes quer executar este comando</b><pre>${esc(ap.command)}</pre>`;
     const row = document.createElement("div"); row.className = "row";
     if (ap.done) row.innerHTML = `<span class="hint">${ap.done === "deny" ? "Negado." : ap.done === "allow-always" ? "Permitido sempre." : "Permitido uma vez."}</span>`;
     else for (const [d, l, c] of [["allow-once", "Permitir uma vez", "primary"], ["allow-always", "Sempre permitir", ""], ["deny", "Negar", "danger"]]) {
       if (ap.allowed && !ap.allowed.includes(d)) continue;
       const b = document.createElement("button"); b.type = "button"; b.className = "btn sm " + c; b.textContent = l;
-      b.onclick = async () => { try { await ocRpc("exec.approval.resolve", { id: ap.id, decision: d }); ap.done = d; render(); } catch (e) { toast("A aprovação falhou: " + e.message); } };
+      b.onclick = async () => { try { await ocRpc(ap.plugin ? "plugin.approval.resolve" : "exec.approval.resolve", { id: ap.id, decision: d }); ap.done = d; render(); } catch (e) { toast("A aprovação falhou: " + e.message); } };
       row.appendChild(b);
     }
     box.appendChild(row); a.appendChild(box);
@@ -2529,8 +2531,14 @@ const SET_RENDER = {
     sectionShell(b, "O que fica guardado, onde e o que o agente aprende.", `
       <div class="sect"><h3>Onde ficam os seus dados</h3><p class="hint">${S.mode === "local" ? `Tarefas, habilidades, memória e arquivos ficam neste computador (pastas <code>dados</code> e <code>meus-arquivos</code>).${isClient() ? "" : ` As chaves de IA ficam só no <code>config.json</code>. Nada vai para servidores da Central.`}` : "Na versão web, tudo fica neste navegador."}</p>
       ${isClient() ? `<p class="hint"><b>Inteligência artificial:</b> o texto de cada tarefa é enviado de forma criptografada aos servidores do ${esc(BRAND.appName)} só para gerar a resposta.</p>` : `<p class="hint"><b>IAs na nuvem:</b> quando uma tarefa usa Claude, Gemini, Groq, OpenRouter ou outras, o texto da tarefa vai para esse provedor. Planos grátis de alguns provedores (como a API grátis do Gemini) podem usar os dados para melhorar os produtos deles. Para dados sensíveis, use Claude ou Gemini pagos ou modelos locais do Ollama.</p>`}</div>
+      ${S.mode === "local" ? `<div class="sect"><h3>Quando o agente pede confirmação</h3><p class="hint">O agente sempre faz sozinho o que é seguro. Aqui você escolhe quando ele para e pergunta (na Central ou no WhatsApp). Sem resposta em 10 minutos, ele não faz e avisa.</p>
+        <div class="list" id="segNiveis">${[["equilibrado", "Equilibrado (recomendado)", "Pergunta antes de enviar mensagem ou e-mail, apagar, pagar, comprar, publicar, instalar programas ou mexer no Windows."], ["total", "Total", "Faz tudo sem perguntar."], ["cauteloso", "Cauteloso", "Pergunta antes de qualquer ação; só lê e pesquisa sozinho."]].map(([v, t, h]) => `<label class="item" style="cursor:pointer"><input type="radio" name="segNivel" value="${v}" style="margin-right:10px"><div class="grow"><b>${t}</b><p class="hint">${h}</p></div></label>`).join("")}</div></div>` : ""}
       <div class="sect"><h3>Aprendizado</h3>${setToggle("plLearn", S.prefs.autoLearn !== false, "Aprender sozinho com as tarefas", "Cria habilidades e guarda fatos sobre seu trabalho. Senhas, chaves, documentos e dados de saúde nunca são guardados.")}</div>
       <div class="sect"><h3>Seus dados</h3><div class="row" style="flex-wrap:wrap"><button class="btn" type="button" id="exportBtn">Exportar tudo (.json)</button><button class="btn danger" type="button" id="clearTasks">Apagar todas as tarefas</button><button class="btn danger" type="button" id="clearMem">Apagar a memória</button></div><div id="confirmBox"></div></div>`);
+    if (S.mode === "local") {
+      api("/api/seguranca").then(r => { const el = b.querySelector(`input[name=segNivel][value="${r.nivel || "equilibrado"}"]`); if (el) el.checked = true; }).catch(() => {});
+      b.querySelectorAll("input[name=segNivel]").forEach(el => el.onchange = async () => { try { await api("/api/seguranca", { nivel: el.value }); toast("Pronto: nível " + el.value + "."); } catch (er) { toast("Não consegui salvar: " + er.message); } });
+    }
     $("plLearn").onclick = () => { S.prefs.autoLearn = S.prefs.autoLearn === false; LS.set("prefs", S.prefs); render(); };
     $("exportBtn").onclick = async () => {
       const data = JSON.stringify({ exportado: new Date().toISOString(), tarefas: S.tasks.filter(t => !t.example), habilidades: S.skills, memoria: S.memory, preferencias: S.prefs }, null, 2);

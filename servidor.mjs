@@ -1357,7 +1357,7 @@ const server = http.createServer(async (req, res) => {
       const feats = brand.clientFeatures();
       const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/enviar-arquivo", "/api/abrir-chrome", "/api/license/activate", "/api/license/claim", "/api/license/portal", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
-        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
+        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/seguranca", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
         || (feats.includes("remoto") && p === "/api/remote")
@@ -2253,6 +2253,17 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, result: r });
       } catch (e) { return send(res, 502, { error: e.message || String(e) }); }
     }
+    if (p === "/api/seguranca") {
+      const f = path.join(DATA, "motor", "seguranca.json");
+      if (req.method === "POST") {
+        const b = await readBody(req); const nivel = ["equilibrado", "total", "cauteloso"].includes(b.nivel) ? b.nivel : null;
+        if (!nivel) return send(res, 400, { error: "nível inválido" });
+        try { fs.writeFileSync(f, JSON.stringify({ nivel }, null, 2)); } catch (e) { return send(res, 500, { error: e.message }); }
+        return send(res, 200, { ok: true, nivel });
+      }
+      let nivel = "equilibrado"; try { nivel = JSON.parse(fs.readFileSync(f, "utf8")).nivel || nivel; } catch {}
+      return send(res, 200, { ok: true, nivel });
+    }
     // Habilidades prontas do agente (OpenClaw): lista e liga/desliga. A escolha fica em motor/habilidades.json e o motor respeita.
     if (p === "/api/agent-skills") {
       const motorDir = path.join(DATA, "motor");
@@ -2287,7 +2298,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);
-      const allowed = ["chat.send", "chat.abort", "chat.history", "exec.approval.resolve", "sessions.messages.subscribe", "sessions.list"];
+      const allowed = ["chat.send", "chat.abort", "chat.history", "exec.approval.resolve", "plugin.approval.resolve", "sessions.messages.subscribe", "sessions.list"];
       if (!allowed.includes(b.method)) return send(res, 400, { error: "método não permitido" });
       try { return send(res, 200, { ok: true, payload: await ocReq(b.method, b.params || {}, 60000) }); }
       catch (e) { return send(res, 200, { ok: false, error: e.message, code: e.error?.details?.code || e.error?.code }); }
