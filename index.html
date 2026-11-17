@@ -4130,7 +4130,12 @@ $("form").addEventListener("submit", async (e) => {
     if (!matchMedia("(max-width:900px)").matches) S.pcOpen = true;
   }
   // "Avançado" usa o agente completo (navegador, arquivos, comandos) quando ele está ligado.
-  if (model.kind === "openclaw" || (model.kind === "brand" && model.agent && model.agentOk)) runOpenClaw(t, text, atts); else runAgent(t, text, atts);
+  // A conversa do WhatsApp e os pedidos de AÇÃO (abrir, entrar, enviar, criar…) vão sempre para o agente completo,
+  // mesmo com um modelo de conversa escolhido: o modelo de conversa não mexe no navegador nem no PC.
+  const ehAgente = (m) => m && (m.kind === "openclaw" || (m.kind === "brand" && m.agent && m.agentOk));
+  const agente = ehAgente(model) ? model : modelList().find(m => m.ok && ehAgente(m));
+  const pedeAcao = /\b(abr[ae]|abrir|acess[ae]|acessar|entr[ae]|entrar|log(ar|e|a)|logue|clique|clica|baix[ae]|baixar|envi[ae]|enviar|mand[ae]|mandar|cri[ae]|criar|gere|gerar|preench[ae]|preencher|pesquis[ae]|pesquisar|busqu?e|organiz[ae]|salv[ae]|salvar|abre|faça|fazer|execut[ae]|rode|rodar|agend[ae]|lembre|responda|leia|ler|resum[ae]|planilha|arquivo|pasta|site|navegador|chrome|e-?mail|whatsapp)\b/i.test(text);
+  if (agente && (ehAgente(model) || t.channel === "whatsapp" || (pedeAcao && atts.length === 0))) runOpenClaw(t, text, atts); else runAgent(t, text, atts);
 });
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
 $("input").addEventListener("input", autosize);
