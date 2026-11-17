@@ -49,3 +49,7 @@ ferramentas-msix/
 *.appx
 *.nupkg
 motor/chrome-perfil.txt
+
+# Arquivos temporários e testes locais
+tmp/
+instaladores/_extensao/
