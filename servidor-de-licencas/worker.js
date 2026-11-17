@@ -60,12 +60,12 @@ const DEFAULT_ROUTES = {
   rapido: [
     { base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", key: "GROQ_KEY" },
     { base: "https://api.cerebras.ai/v1", model: "gpt-oss-120b", key: "CEREBRAS_KEY" },
-    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "GEMINI_KEY" },
+    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", key: "GEMINI_KEY" },
     { base: "https://api.openai.com/v1", model: "gpt-4.1-mini", key: "OPENAI_KEY" },
     { base: "https://api.perplexity.ai", model: "sonar", key: "PERPLEXITY_API_KEY" },
   ],
   padrao: [
-    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "GEMINI_KEY" },
+    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", key: "GEMINI_KEY" },
     { base: "https://api.anthropic.com/v1", model: "claude-haiku-5-5", key: "ANTHROPIC_KEY" },
     { base: "https://api.openai.com/v1", model: "gpt-4.1-mini", key: "OPENAI_KEY" },
     { base: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "DEEPSEEK_KEY" },
@@ -76,16 +76,37 @@ const DEFAULT_ROUTES = {
   ],
   avancado: [
     { base: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", key: "ANTHROPIC_KEY" },
-    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-pro", key: "GEMINI_KEY" },
+    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-pro-latest", key: "GEMINI_KEY" },
     { base: "https://api.openai.com/v1", model: "gpt-4.1", key: "OPENAI_KEY" },
     { base: "https://api.deepseek.com/v1", model: "deepseek-chat", key: "DEEPSEEK_KEY" },
     { base: "https://api.sambanova.ai/v1", model: "DeepSeek-V3.1", key: "SAMBANOVA_KEY" },
     { base: "https://api.perplexity.ai", model: "sonar-pro", key: "PERPLEXITY_API_KEY" },
     { base: "https://api.x.ai/v1", model: "grok-3", key: "XAI_KEY" },
-    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "GEMINI_KEY" },
+    { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", key: "GEMINI_KEY" },
   ],
 };
 const TIERS = ["rapido", "padrao", "avancado"];
+
+// ---------------- Lucro garantido: orçamento de custo de IA por cliente ----------------
+// Cada plano tem um teto de CUSTO de IA por ciclo (em reais). O cliente usa à vontade até 60% do teto; depois o
+// "avançado" passa a usar a IA "padrão" (mais barata) e, acima de 85%, a "rápida". No teto, pausa até renovar.
+// Assim o custo de IA nunca passa do teto, e o teto é uma fração do preço do plano.
+// Ajuste sem mexer no código: variáveis CUSTO_LIMITES (JSON, R$ por ciclo) e DOLAR (cotação).
+const DEFAULT_CUSTO_LIMITES = { teste: 2, basico: 8, iniciante: 8, pago: 15, padrao: 15, pro: 15, "pro-anual": 12, intermediario: 25, avancado: 30, empresa: 60, "*": 15 };
+// US$ por milhão de tokens [entrada, saída]. A primeira regra que casar com o nome do modelo vale.
+const PRECOS = [
+  [/:free$/i, 0, 0], [/claude-.*opus/i, 4, 20], [/claude-.*sonnet/i, 2, 10], [/claude-.*haiku/i, 1, 5],
+  [/gemini.*pro/i, 2, 12], [/gemini.*flash-lite/i, 0.3, 2.5], [/gemini.*flash/i, 0.75, 3.75],
+  [/gpt-4\.1-mini/i, 0.4, 1.6], [/gpt-4\.1/i, 2, 8], [/gpt-oss/i, 0.25, 0.7], [/deepseek/i, 0.6, 1.7],
+  [/llama/i, 0.6, 0.8], [/grok-3-mini/i, 0.3, 0.5], [/grok/i, 3, 15], [/sonar-pro/i, 3, 15], [/sonar/i, 1, 1],
+  [/./, 2, 10],
+];
+function custoChamada(model, usage, fallbackIn, fallbackOut) {
+  const [, pin, pout] = PRECOS.find(([re]) => re.test(model || ""));
+  const tin = Number(usage?.prompt_tokens) || fallbackIn || 0, tout = Number(usage?.completion_tokens) || fallbackOut || 0;
+  const cached = Math.min(tin, Number(usage?.prompt_tokens_details?.cached_tokens || usage?.cache_read_input_tokens) || 0);
+  return ((tin - cached) * pin + cached * pin * 0.25 + tout * pout) / 1e6; // US$
+}
 const parseVar = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -275,7 +296,16 @@ async function orchestrate(req, env) {
   }
 
   const body = await req.json().catch(() => ({}));
-  const tier = TIERS.includes(body.model) ? body.model : "padrao";
+  const tierPedido = TIERS.includes(body.model) ? body.model : "padrao";
+  const dolar = Number(env.DOLAR) || 5.6;
+  const custoLim = parseVar(env.CUSTO_LIMITES, DEFAULT_CUSTO_LIMITES);
+  const limiteUSD = Number(custoLim[who.plan] ?? custoLim[String(who.plan || "").toLowerCase()] ?? custoLim["*"] ?? 15) / dolar;
+  const custoKey = `custo:${who.id}:${qc.quota.cycleId}`;
+  const custoUsado = Number(await env.LICENSES.get(custoKey)) || 0;     // US$
+  const fracCusto = limiteUSD > 0 ? custoUsado / limiteUSD : 1;
+  if (!isFree && fracCusto >= 1) return limitReply(`Você usou toda a capacidade de IA do seu plano neste ciclo. Ela se renova em ${qc.quota.resetsAt}. Para continuar agora, troque para um plano maior em Configurações → Cobrança.`, body);
+  // Economia automática perto do teto (o dono não é afetado).
+  const tier = isFree ? tierPedido : (fracCusto >= 0.85 && tierPedido !== "rapido") ? "rapido" : (fracCusto >= 0.6 && tierPedido === "avancado") ? "padrao" : tierPedido;
   const allowed = parseVar(env.TIER_PLANS, null); // opcional: {"avancado":["empresa"]}
   if (allowed?.[tier] && !allowed[tier].includes(who.plan)) return json({ error: { message: "Este modelo não está no seu plano." } }, 403);
   const app = env.APP_NAME || "Central de Agentes";
@@ -295,7 +325,7 @@ async function orchestrate(req, env) {
     ? [...baseRoutes].sort((a, b) => (prefRe.test(b.model) ? 1 : 0) - (prefRe.test(a.model) ? 1 : 0))
     : baseRoutes;
   const wantsImages = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
-  let lastStatus = 502;
+  let lastStatus = 502; const falhas = [];
   for (const r of routes) {
     const key = env[r.key]; if (!key) continue;
     if (wantsImages && !/gemini|claude|gpt-4/.test(r.model)) continue;
@@ -305,7 +335,7 @@ async function orchestrate(req, env) {
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 110000);
       const res = await fetch(r.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + key, ...(r.base.includes("openrouter") ? { "X-Title": app } : {}) }, body: JSON.stringify(payload), signal: ctl.signal }).finally(() => clearTimeout(t));
-      if (!res.ok) { lastStatus = res.status; continue; }
+      if (!res.ok) { lastStatus = res.status; let t = ""; try { t = (await res.text()).slice(0, 300); } catch {} falhas.push(`${r.model}: ${res.status} ${t.replace(/\s+/g, " ")}`); continue; }
       const j = await res.json(); const m = j?.choices?.[0]?.message; if (!m) continue;
       const content = Array.isArray(m.content) ? m.content.map(x => x.text || "").join("") : (m.content || "");
       
@@ -317,6 +347,9 @@ async function orchestrate(req, env) {
       const completionTokens = j.usage?.completion_tokens || Math.ceil((content || "").length / 4);
       const totalTokensThisCall = j.usage?.total_tokens || (promptTokens + completionTokens);
 
+      // Custo real desta chamada (US$), somado no ciclo: é o que garante o lucro.
+      const custo = custoChamada(r.model, j.usage, promptTokens, completionTokens);
+      try { await env.LICENSES.put(custoKey, String(custoUsado + custo), { expirationTtl: 60 * 86400 }); } catch {}
       // Incrementa os tokens acumulados do ciclo atual no KV
       const tokenKey = `tokens:${who.id}:${qc.quota.cycleId}`;
       const newUsed = qc.quota.used + totalTokensThisCall;
@@ -336,7 +369,8 @@ async function orchestrate(req, env) {
         "x-tokens-used": String(newUsed),
         "x-tokens-total": String(qc.quota.total),
         "x-tokens-remaining": String(updatedQuota.remaining),
-        "x-tokens-resets": qc.quota.resetsAt
+        "x-tokens-resets": qc.quota.resetsAt,
+        "x-custo-percent": String(Math.round(Math.min(100, ((custoUsado + custo) / (limiteUSD || 1)) * 100)))
       };
 
       // Resposta limpa com metadados de tokens do cliente
@@ -353,9 +387,11 @@ async function orchestrate(req, env) {
           cycle: updatedQuota
         }
       }, 200, respHeaders);
-    } catch { lastStatus = 504; }
+    } catch (e) { lastStatus = 504; falhas.push(`${r.model}: ${e?.name === "AbortError" ? "tempo esgotado" : (e?.message || e)}`); }
   }
-  return json({ error: { message: lastStatus === 429 ? "A IA está muito ocupada agora. Tente de novo em instantes." : "A IA não respondeu agora. Tente de novo em instantes." } }, lastStatus === 429 ? 429 : 502);
+  // Diagnóstico: aparece no "wrangler tail" e, resumido (só modelo e código), para o app do cliente.
+  console.log(JSON.stringify({ falhaIA: tier, msgs: messages.length, chars: JSON.stringify(messages).length, falhas }));
+  return json({ error: { detalhe: falhas.map(f => f.split(" ").slice(0, 2).join(" ")).join(" | ") || "nenhuma IA configurada", message: lastStatus === 429 ? "A IA está muito ocupada agora. Tente de novo em instantes." : "A IA não respondeu agora. Tente de novo em instantes." } }, lastStatus === 429 ? 429 : 502);
 }
 
 // ---------- Termos de uso e Política de privacidade (links pedidos pela Stripe) ----------
@@ -535,6 +571,12 @@ async function supTeamPlan(env, teamId, t) {
 }
 async function supCount(env, teamId) { let n = 0, cursor; do { const l = await env.LICENSES.list({ prefix: "sup:m:" + teamId + ":", cursor }); n += l.keys.length; cursor = l.list_complete ? null : l.cursor; } while (cursor); return n; }
 const supFmt = (v) => String(v).match(/.{1,4}/g).join("-");
+// Rede local informada pelo PC (para o botão "Acordar"): só MACs e endereços de broadcast válidos.
+const supRede = (r) => ({
+  macs: (Array.isArray(r?.macs) ? r.macs : []).map(x => String(x).toUpperCase()).filter(x => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(x)).slice(0, 6),
+  bc: (Array.isArray(r?.bc) ? r.bc : []).map(String).filter(x => /^\d{1,3}(\.\d{1,3}){3}$/.test(x)).slice(0, 6),
+});
+const supSite = async (ip) => ip ? (await supSha("site:" + ip)).slice(0, 10) : "";
 async function suporteApi(p, req, env) {
   const b = await req.json().catch(() => ({}));
   const ip = req.headers.get("cf-connecting-ip") || "?";
@@ -576,6 +618,8 @@ async function suporteApi(p, req, env) {
     if (!pl.ok) return json({ error: pl.error }, 402);
     if (!old && (await supCount(env, tid)) >= pl.limit) return json({ error: `Esta equipe já tem ${pl.limit} computador(es), o limite do plano dela. O técnico precisa remover um computador ou fazer upgrade do plano.` }, 402);
     const rec = { nome: txt(b.nome, 60) || "Computador", chave: old?.chave || supTok(32), url: cleanUrl(b.url), so: txt(b.so), versao: txt(b.versao, 20), last: Date.now(), reg: old?.reg || Date.now() };
+    if (b.rede) { const rd = supRede(b.rede); if (rd.macs.length) rec.rede = rd; } else if (old?.rede) rec.rede = old.rede;
+    rec.ipPub = ip;
     await put(env, k, rec);
     return json({ ok: true, team: tid, teamName: t?.nome || "", chave: rec.chave });
   }
@@ -586,8 +630,23 @@ async function suporteApi(p, req, env) {
     if (p === "/suporte/sair") { await env.LICENSES.delete(mKey); return json({ ok: true }); }
     const url = cleanUrl(b.url); if (url) rec.url = url;
     if (b.nome) rec.nome = txt(b.nome, 60); if (b.so) rec.so = txt(b.so); if (b.versao) rec.versao = txt(b.versao, 20);
+    if (b.rede) { const rd = supRede(b.rede); if (rd.macs.length) rec.rede = rd; }
+    rec.ipPub = ip;
     rec.last = Date.now(); await put(env, mKey, rec);
     return json({ ok: true });
+  }
+  // PC ligado pergunta (a cada 90 s) se há algum computador da mesma rede para acordar. Barato: 1 leitura quando não há pedido.
+  if (p === "/suporte/acordar/pendentes") {
+    if (!okMachine || !team) return json({ ok: true, ordens: [] });
+    const lista = (await get(env, "sup:wake:" + team)) || [];
+    const agora = Date.now();
+    const minhas = lista.filter(o => o.until > agora && o.machine !== machine && o.ipPub === ip);
+    if (!minhas.length) return json({ ok: true, ordens: [] });
+    const rec = await get(env, mKey);
+    if (!rec || rec.chave !== String(b.chave || "")) return json({ ok: true, ordens: [] });
+    for (const o of minhas) { o.por = Array.from(new Set([...(o.por || []), rec.nome || machine])).slice(0, 10); o.ultimoEnvio = agora; }
+    await put(env, "sup:wake:" + team, lista.filter(o => o.until > agora));
+    return json({ ok: true, ordens: minhas.map(o => ({ nome: o.nome, macs: o.macs, bc: o.bc })) });
   }
   if (p === "/suporte/maquinas") {
     const t = await teamAuth(); if (!t) return json({ error: "Equipe não encontrada." }, 403);
@@ -629,9 +688,11 @@ async function suporteApi(p, req, env) {
       const out = []; let cursor;
       do {
         const l = await env.LICENSES.list({ prefix: "sup:m:" + tid + ":", cursor });
-        for (const k of l.keys) { const r = await get(env, k.name); if (r) out.push({ machine: k.name.split(":").pop(), nome: r.nome, url: r.url, so: r.so, versao: r.versao, last: r.last, chave: r.chave }); }
+        for (const k of l.keys) { const r = await get(env, k.name); if (r) out.push({ machine: k.name.split(":").pop(), nome: r.nome, url: r.url, so: r.so, versao: r.versao, last: r.last, chave: r.chave, podeAcordar: !!r.rede?.macs?.length, site: await supSite(r.ipPub) }); }
         cursor = l.list_complete ? null : l.cursor;
       } while (cursor && out.length < 500);
+      const wk = ((await get(env, "sup:wake:" + tid)) || []).filter(o => o.until > Date.now());
+      for (const m of out) { const o = wk.find(x => x.machine === m.machine); if (o) m.acordando = { ate: o.until, por: o.por || [], pedido: o.pedido }; }
       await Promise.all(out.map(async (m, i) => {
         m.online = false;
         if (!m.url || i >= 40) return;   // limite de verificações por chamada (Cloudflare)
@@ -639,6 +700,17 @@ async function suporteApi(p, req, env) {
       }));
       out.sort((a, b2) => (b2.online - a.online) || String(a.nome).localeCompare(String(b2.nome)));
       return json({ ok: true, equipe: t.nome, vinculo: t.vinculo ? supFmt(t.vinculo) : "", plano: pl.plan, limite: pl.limit, usados: out.length, maquinas: out });
+    }
+    if (p === "/suporte/portal/acordar") {
+      if (!okMachine) return json({ error: "dados inválidos" }, 400);
+      const r = await get(env, "sup:m:" + tid + ":" + machine);
+      if (!r) return json({ error: "Computador não encontrado." }, 404);
+      if (!r.rede?.macs?.length) return json({ error: "Este computador ainda não informou a placa de rede. Isso acontece sozinho na próxima vez que ele ficar ligado com a Central atualizada." }, 400);
+      const agora = Date.now();
+      const lista = ((await get(env, "sup:wake:" + tid)) || []).filter(o => o.until > agora && o.machine !== machine);
+      lista.push({ machine, nome: r.nome, macs: r.rede.macs, bc: r.rede.bc, ipPub: r.ipPub || "", until: agora + 15 * 60000, pedido: agora, por: [] });
+      await put(env, "sup:wake:" + tid, lista.slice(-50));
+      return json({ ok: true, ate: agora + 15 * 60000 });
     }
     if (p === "/suporte/portal/remover") {
       if (!okMachine) return json({ error: "dados inválidos" }, 400);
@@ -679,7 +751,10 @@ async function api(p,b){const r=await fetch("/suporte/portal/"+p,{method:"POST",
 function show(on){$("login").hidden=on;$("app").hidden=!on;$("top").innerHTML=on?'<button id="out">Sair</button>':"";if(on)$("out").onclick=async()=>{await api("sair").catch(()=>{});show(false)}}
 async function load(){$("list").textContent="Verificando os computadores…";try{const j=await api("maquinas");show(true);$("eqn").textContent=j.equipe;$("vinc").textContent=(j.vinculo||"—")+(j.limite&&j.limite<100000?" · "+j.usados+" de "+j.limite+" computadores no plano":"");const L=j.maquinas||[];
  if(!L.length){$("list").innerHTML='<p>Nenhum computador vinculado ainda. Em cada PC, abra a Central → Suporte remoto → Este computador e digite o código de vínculo acima.</p>';return}
- $("list").innerHTML=L.map((m,i)=>'<div class="m"><i class="dot '+(m.online?"on":"")+'"></i><div class="g"><b>'+esc(m.nome)+'</b><span class="mut" style="font-size:12.5px">'+(m.online?"online":"offline")+' · '+esc(m.so||"")+(m.last?' · último aviso '+new Date(m.last).toLocaleString("pt-BR"):"")+'</span></div><button class="pri" data-c="'+i+'" '+(m.online?"":"disabled")+'>Conectar</button><button data-r="'+i+'" title="Remover da equipe">✕</button></div>').join("");
+ const peers=(m)=>L.filter(x=>x!==m&&x.online&&x.site&&x.site===m.site).length;
+ const st=(m)=>m.online?"online":(m.acordando?(m.acordando.por&&m.acordando.por.length?'acordando… sinal enviado por '+esc(m.acordando.por.join(", ")):'acordando… aguardando um PC ligado da mesma rede'):"offline");
+ $("list").innerHTML=L.map((m,i)=>'<div class="m"><i class="dot '+(m.online?"on":"")+'"></i><div class="g"><b>'+esc(m.nome)+'</b><span class="mut" style="font-size:12.5px">'+st(m)+' · '+esc(m.so||"")+(m.last?' · último aviso '+new Date(m.last).toLocaleString("pt-BR"):"")+'</span></div>'+(m.online?'':'<button data-w="'+i+'" '+(m.podeAcordar?'':'disabled title="Este PC ainda não informou a placa de rede (precisa ficar ligado uma vez com a Central atualizada)"')+'>Acordar</button>')+'<button class="pri" data-c="'+i+'" '+(m.online?"":"disabled")+'>Conectar</button><button data-r="'+i+'" title="Remover da equipe">✕</button></div>').join("");
+ document.querySelectorAll("[data-w]").forEach(b=>b.onclick=async()=>{const m=L[+b.dataset.w];b.disabled=true;try{await api("acordar",{machine:m.machine});const n=peers(m);alert(n?("Sinal para acordar enviado. "+n+" computador(es) ligado(s) na mesma rede vão mandar o sinal nos próximos 2 minutos. Se o "+m.nome+" estiver preparado (Wake-on-LAN ligado), ele liga em 1 a 3 minutos."):("Pedido registrado por 15 minutos. Nenhum outro computador da mesma rede está ligado agora: o sinal sai assim que algum ligar. Dica: deixe ao menos um PC da empresa sempre ligado com a Central."));clearTimeout(window.__wt);window.__wt=setTimeout(load,30000);load()}catch(e){alert(e.message);b.disabled=false}});
  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{const m=L[+b.dataset.c];window.open(m.url+"/suporte-remoto/console#k="+encodeURIComponent(m.chave)+"&n="+encodeURIComponent(m.nome),"_blank","noopener")});
  document.querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{const m=L[+b.dataset.r];if(!confirm("Remover "+m.nome+" da equipe?"))return;await api("remover",{machine:m.machine});load()});
 }catch(e){if(e.message!=="sessao")$("list").innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}

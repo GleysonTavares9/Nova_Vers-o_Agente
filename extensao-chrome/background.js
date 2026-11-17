@@ -312,7 +312,7 @@ function failRelayAuthentication(ws, error) {
     return;
   }
   relayStatusHint =
-    "Relay authentication v2 failed. Update OpenClaw, or re-pair after a relay key rotation.";
+    "Relay authentication v2 failed. Atualize a Central de Agentes ou pareie de novo after a relay key rotation.";
   try {
     closeRelaySocket(
       4001,
@@ -446,7 +446,7 @@ async function connectRelay(isConnectionAllowed = () => true) {
           relayAuthenticatedSocket = null;
         } else if (!relayStatusHint) {
           relayStatusHint =
-            "Relay authentication v2 failed. Update OpenClaw, or re-pair after a relay key rotation.";
+            "Relay authentication v2 failed. Atualize a Central de Agentes ou pareie de novo after a relay key rotation.";
         }
         setBadge("error");
         scheduleReconnect();
@@ -482,7 +482,7 @@ function handleRelayOpeningDeadline() {
     // The socket may have changed state while the alarm event was queued.
   }
   setBadge("error");
-  relayStatusHint = "Relay authentication v2 timed out. Make sure OpenClaw is up to date.";
+  relayStatusHint = "Relay authentication v2 timed out. Confira se a Central de Agentes está atualizada.";
   scheduleReconnect();
 }
 

@@ -1,3 +1,4 @@
+import { mostrarAcao } from "./cursor-visivel.js";
 /** Build the authenticated application-command dispatcher for the relay socket. */
 export function createRelayCommandHandler({
   send,
@@ -86,6 +87,7 @@ export function createRelayCommandHandler({
             !message.sessionId &&
             message.method === "Page.navigate" &&
             message.params?.url === "about:blank";
+          if (!controlledBlank) await mostrarAcao(sendCommand, message.method, message.params, !!message.sessionId);
           const result = controlledBlank
             ? await navigateTab(message.tabId, epoch, message.params, isCurrent, sendCommand)
             : await sendCommand(message.method, message.params ?? {});

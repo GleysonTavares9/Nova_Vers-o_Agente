@@ -15,21 +15,21 @@ async function refresh() {
   retiredCustody.classList.toggle("hidden", !custodyBlocked);
   connectionStatus.textContent = status.paired
     ? custodyBlocked
-      ? "Paired; automation paused"
+      ? "Pareado; automação pausada"
       : status.state === "on"
-        ? "Connected"
-        : "Paired; relay unavailable"
-    : "Not paired";
+        ? "Conectado"
+        : "Pareado; Central fechada"
+    : "Não pareado";
   automaticSetup.checked = !status.nativeBootstrap?.disabled && !custodyBlocked;
   bootstrapStatus.textContent = custodyBlocked
     ? "Retired recovery state requires confirmation"
     : status.nativeBootstrap?.disabled
-      ? "Automatic setup disabled"
+      ? "Conexão automática desligada"
       : status.nativeBootstrap?.state === "manual_required"
         ? `Manual setup required (${status.nativeBootstrap.failureCode ?? "unsupported topology"})`
         : status.nativeBootstrap?.state === "retrying"
-          ? "Waiting for the local native host"
-          : "Automatic bootstrap ready";
+          ? "Aguardando a Central de Agentes"
+          : "Conexão automática pronta";
   accessMode.value = status.accessMode === "selected" ? "selected" : "all";
   automaticSetup.disabled = custodyBlocked;
   useLocal.disabled = custodyBlocked;
@@ -63,25 +63,25 @@ for (const [element, event, request, success] of [
     useLocal,
     "click",
     () => ({ type: "setNativeBootstrapEnabled", enabled: true }),
-    () => "Looking for local OpenClaw…",
+    () => "Procurando a Central de Agentes…",
   ],
   [
     accessMode,
     "change",
     () => ({ type: "setAccessMode", accessMode: accessMode.value }),
-    () => "Access mode updated.",
+    () => "Acesso atualizado.",
   ],
   [
     pair,
     "click",
     () => ({ type: "pair", pairingString: pairingString.value, accessMode: accessMode.value }),
-    () => "Manual pairing saved.",
+    () => "Pareamento salvo.",
   ],
   [
     disconnect,
     "click",
     () => ({ type: "unpair" }),
-    () => "Disconnected. Automatic setup is disabled.",
+    () => "Desconectado. Conexão automática desligada.",
   ],
 ]) {
   element.addEventListener(event, () => {

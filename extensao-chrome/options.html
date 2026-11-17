@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OpenClaw Browser Settings</title>
+    <title>Central de Agentes · Navegador</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -64,7 +64,7 @@
         cursor: pointer;
       }
       .primary {
-        background: #ff5a36;
+        background: #1f8f5f;
         color: white;
         font-weight: 600;
       }
@@ -84,32 +84,32 @@
     </style>
   </head>
   <body>
-    <h1>OpenClaw Browser Settings</h1>
+    <h1>Central de Agentes · Navegador</h1>
     <p class="muted">
       The extension only relays browser automation. Pairing keys and URLs are never shown here.
     </p>
 
     <section id="retiredCustody" class="hidden">
-      <h2>Automation paused</h2>
-      <p>Automation is paused to protect a pre-upgrade copilot session.</p>
+      <h2>Automação pausada</h2>
+      <p>A automação está pausada para proteger uma sessão anterior.</p>
       <p class="muted">
         Confirm old runs are finished, then use
         <strong>Disconnect and disable automatic setup</strong> to discard retired recovery state,
-        followed by <strong>Use local OpenClaw</strong> to reconnect.
+        followed by <strong>Conectar à Central</strong> to reconnect.
       </p>
     </section>
 
     <section>
-      <h2>Connection</h2>
-      <p id="connectionStatus" class="status">Checking…</p>
+      <h2>Conexão</h2>
+      <p id="connectionStatus" class="status">Verificando…</p>
       <p id="bootstrapStatus" class="muted"></p>
-      <label><input id="automaticSetup" type="checkbox" /> Use automatic local setup</label>
-      <button id="useLocal" class="primary" type="button">Use local OpenClaw</button>
+      <label><input id="automaticSetup" type="checkbox" /> Conectar automaticamente à Central</label>
+      <button id="useLocal" class="primary" type="button">Conectar à Central</button>
     </section>
 
     <section>
-      <h2>Access</h2>
-      <label for="accessMode">Browser access mode</label>
+      <h2>Acesso</h2>
+      <label for="accessMode">O que o agente pode usar</label>
       <select id="accessMode">
         <option value="all">All tabs</option>
         <option value="selected">Selected tabs</option>
@@ -117,7 +117,7 @@
     </section>
 
     <section>
-      <h2>Advanced manual pairing</h2>
+      <h2>Pareamento manual (avançado)</h2>
       <p class="muted">
         Use this only for a direct remote Gateway or when automatic setup reports that manual action
         is required.
@@ -127,15 +127,13 @@
         spellcheck="false"
         placeholder="Paste the pairing string"
       ></textarea>
-      <button id="pair" type="button">Pair manually</button>
+      <button id="pair" type="button">Parear</button>
     </section>
 
     <section>
-      <h2>Diagnostics</h2>
+      <h2>Diagnóstico</h2>
       <p class="muted">
-        <code>openclaw browser extension status --json</code><br /><code
-          >openclaw browser doctor --browser-profile chrome</code
-        >
+        A Central mostra o diagnóstico em Configurações → Motor.
       </p>
       <button id="disconnect" class="danger" type="button">
         Disconnect and disable automatic setup

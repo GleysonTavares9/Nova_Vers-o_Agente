@@ -649,7 +649,10 @@ async function transcribeAudioBuffer(filename, buf) {
   const mime = AUDIO_MIME[ext] || "audio/wav";
 
   // 1) Provedores online rápidos (Groq Whisper / OpenAI Whisper), se configurados
+  // 0) Nuvem da Central (clientes não têm chave própria): Whisper no servidor da marca.
+  const nv = (() => { try { return cloudProvider() || ownerCloudProvider(); } catch { return null; } })();
   const whisperTargets = [
+    ...(nv?.base && nv?.key ? [{ p: nv, url: nv.base.replace(/\/+$/, "") + "/audio/transcriptions", model: "whisper-large-v3-turbo" }] : []),
     { p: CFG.providers.find(x => x.id === "groq"), url: "https://api.groq.com/openai/v1/audio/transcriptions", model: "whisper-large-v3-turbo" },
     { p: CFG.providers.find(x => x.id === "openai"), url: "https://api.openai.com/v1/audio/transcriptions", model: "whisper-1" },
   ];
@@ -915,6 +918,38 @@ function writeState(k, v) {
 const LIVE = new Set();
 const liveSend = (type, payload) => { const msg = `data: ${JSON.stringify({ type, ...payload })}\n\n`; for (const res of LIVE) { try { res.write(msg); } catch {} } };
 const live = createBrowserLive({ port: Number(process.env.CDA_CDP_PORT || 18800), onFrame: (f) => liveSend("frame", f), onState: (s) => liveSend("state", s), log: (l) => console.log("  " + l) });
+// Espelho do Chrome do dono (o agente usa o Chrome real pela extensão): mostra a janela no painel "ao vivo".
+// Só roda enquanto alguém está olhando o painel e o navegador próprio da Central não está transmitindo.
+const ESPELHO_PS1 = "# Central de Agentes: espelho da janela do Chrome (para o painel \"Agente ao vivo\").\n# Escreve uma linha por quadro: F<TAB>titulo<TAB>largura<TAB>altura<TAB>jpeg-base64. Para quando a entrada fechar.\nparam([int]$Intervalo = 800, [int]$Largura = 1280, [int]$Unico = 0, [int]$Pai = 0)\n$ErrorActionPreference = \"SilentlyContinue\"\nAdd-Type -AssemblyName System.Drawing\nAdd-Type @\"\nusing System; using System.Runtime.InteropServices; using System.Text;\npublic static class CdaWin {\n  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }\n  public delegate bool EnumProc(IntPtr h, IntPtr p);\n  [DllImport(\"user32.dll\")] public static extern bool EnumWindows(EnumProc f, IntPtr p);\n  [DllImport(\"user32.dll\")] public static extern bool IsWindowVisible(IntPtr h);\n  [DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr h);\n  [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);\n  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);\n  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);\n  [DllImport(\"user32.dll\")] public static extern bool GetWindowRect(IntPtr h, out RECT r);\n  [DllImport(\"user32.dll\")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);\n}\n\"@\n$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq \"image/jpeg\" }\n$ep = New-Object System.Drawing.Imaging.EncoderParameters(1)\n$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]62)\nfunction Janela {\n  $chromes = @{}; Get-Process chrome -EA SilentlyContinue | ForEach-Object { $chromes[[uint32]$_.Id] = 1 }\n  $script:achada = [IntPtr]::Zero\n  [CdaWin]::EnumWindows({ param($h, $p)\n    if (-not [CdaWin]::IsWindowVisible($h) -or [CdaWin]::IsIconic($h)) { return $true }\n    $pid2 = 0; [void][CdaWin]::GetWindowThreadProcessId($h, [ref]$pid2)\n    if (-not $chromes.ContainsKey([uint32]$pid2)) { return $true }\n    $c = New-Object System.Text.StringBuilder 64; [void][CdaWin]::GetClassName($h, $c, 64)\n    if ($c.ToString() -ne \"Chrome_WidgetWin_1\") { return $true }\n    $r = New-Object CdaWin+RECT; [void][CdaWin]::GetWindowRect($h, [ref]$r)\n    if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300) { return $true }\n    $script:achada = $h; return $false }, [IntPtr]::Zero) | Out-Null\n  return $script:achada\n}\n$ultimo = \"\"\nwhile ($true) {\n  if ($Pai -and -not (Get-Process -Id $Pai -EA SilentlyContinue)) { break }\n  $h = Janela\n  if ($h -ne [IntPtr]::Zero) {\n    $r = New-Object CdaWin+RECT; [void][CdaWin]::GetWindowRect($h, [ref]$r)\n    $w = $r.R - $r.L; $hh = $r.B - $r.T\n    $bmp = New-Object System.Drawing.Bitmap($w, $hh)\n    $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()\n    [void][CdaWin]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()\n    $esc = [Math]::Min(1.0, $Largura / $w); $nw = [int]($w * $esc); $nh = [int]($hh * $esc)\n    $out = New-Object System.Drawing.Bitmap($nw, $nh); $g2 = [System.Drawing.Graphics]::FromImage($out)\n    $g2.InterpolationMode = \"HighQualityBilinear\"; $g2.DrawImage($bmp, 0, 0, $nw, $nh); $g2.Dispose(); $bmp.Dispose()\n    $ms = New-Object System.IO.MemoryStream; $out.Save($ms, $enc, $ep); $out.Dispose()\n    $b64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()\n    $t = New-Object System.Text.StringBuilder 512; [void][CdaWin]::GetWindowText($h, $t, 512)\n    if ($b64 -ne $ultimo) { [Console]::Out.WriteLine(\"F`t\" + ($t.ToString() -replace \"`t\", \" \") + \"`t$nw`t$nh`t$b64\"); [Console]::Out.Flush(); $ultimo = $b64 }\n  } else { [Console]::Out.WriteLine(\"N\"); [Console]::Out.Flush() }\n  if ($Unico) { break }\n  Start-Sleep -Milliseconds $Intervalo\n}\n";
+const ESP = { proc: null, buf: "", lastOwn: 0, timer: null };
+function espelhoLigar() {
+  if (ESP.proc || process.platform !== "win32") return;
+  try {
+    const f = path.join(os.tmpdir(), "cda-espelho.ps1");
+    if (!fs.existsSync(f) || fs.readFileSync(f, "utf8") !== ESPELHO_PS1) fs.writeFileSync(f, ESPELHO_PS1, "utf8");
+    const pr = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f, "-Intervalo", "700", "-Pai", String(process.pid)], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    ESP.proc = pr; ESP.buf = "";
+    pr.stdout.setEncoding("utf8");
+    pr.stdout.on("data", (d) => {
+      ESP.buf += d; let i;
+      while ((i = ESP.buf.indexOf("\n")) >= 0) {
+        const l = ESP.buf.slice(0, i).replace(/\r$/, ""); ESP.buf = ESP.buf.slice(i + 1);
+        if (!l.startsWith("F\t")) continue;
+        const [, titulo, w, h, data] = l.split("\t");
+        if (data && Date.now() - ESP.lastOwn > 4000) liveSend("frame", { data, url: String(titulo || "").replace(/ - Google Chrome$/, ""), w: Number(w), h: Number(h), fonte: "chrome" });
+      }
+      if (ESP.buf.length > 8e6) ESP.buf = "";
+    });
+    pr.on("exit", () => { if (ESP.proc === pr) ESP.proc = null; });
+  } catch { ESP.proc = null; }
+}
+function espelhoDesligar() { try { ESP.proc?.kill(); } catch {} ESP.proc = null; }
+ESP.timer = setInterval(() => {
+  const own = (() => { try { return live.status()?.state === "live"; } catch { return false; } })();
+  if (own) ESP.lastOwn = Date.now();
+  if (LIVE.size > 0 && !own) espelhoLigar(); else if (ESP.proc) espelhoDesligar();
+}, 3000);
+ESP.timer.unref?.();
 // ---- Sistema: o que esta máquina aguenta (o documento pede rotear modelos pela RAM/placa de vídeo) ----
 let SYS_CACHE = null;
 function runOut(cmd, ms = 15000) { return new Promise((r) => exec(cmd, { timeout: ms, windowsHide: true, maxBuffer: 2 * 1048576 }, (err, out) => r(err ? "" : String(out || "")))); }
@@ -1322,7 +1357,7 @@ const server = http.createServer(async (req, res) => {
       const feats = brand.clientFeatures();
       const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/enviar-arquivo", "/api/abrir-chrome", "/api/license/activate", "/api/license/claim", "/api/license/portal", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
-        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
+        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
         || (feats.includes("remoto") && p === "/api/remote")
@@ -2217,6 +2252,38 @@ const server = http.createServer(async (req, res) => {
         const r = await ocReq("send", { to: para, channel: canal, message: String(b.legenda || ""), mediaUrl: arquivo, idempotencyKey: "arq-" + crypto.randomUUID() }, 90000);
         return send(res, 200, { ok: true, result: r });
       } catch (e) { return send(res, 502, { error: e.message || String(e) }); }
+    }
+    // Habilidades prontas do agente (OpenClaw): lista e liga/desliga. A escolha fica em motor/habilidades.json e o motor respeita.
+    if (p === "/api/agent-skills") {
+      const motorDir = path.join(DATA, "motor");
+      const escolhasF = path.join(motorDir, "habilidades.json");
+      let escolhas = {}; try { escolhas = JSON.parse(fs.readFileSync(escolhasF, "utf8")) || {}; } catch {}
+      if (req.method === "GET") {
+        let st; try { st = await ocReq("skills.status", {}, 30000); } catch (e) { return send(res, 200, { ok: true, skills: [], aviso: e.message || String(e) }); }
+        const lista = Array.isArray(st?.skills) ? st.skills : Array.isArray(st) ? st : [];
+        const skills = lista.map(s => {
+          const name = String(s.name || s.skillKey || s.key || "");
+          const off = s.disabled === true || s.enabled === false || escolhas[name] === false;
+          const miss = s.missing && typeof s.missing === "object" ? Object.values(s.missing).flat().filter(x => typeof x === "string") : [];
+          return { name, description: String(s.description || ""), enabled: !off, disponivel: off || s.eligible !== false, falta: miss.slice(0, 4).join(", ") };
+        }).filter(s => s.name && !/^central-/i.test(s.name));
+        return send(res, 200, { ok: true, skills });
+      }
+      if (req.method === "POST") {
+        const b = await readBody(req);
+        const name = String(b.name || "");
+        if (!/^[a-z0-9._-]{1,80}$/i.test(name)) return send(res, 400, { error: "habilidade inválida" });
+        escolhas[name] = !!b.enabled;
+        try { fs.writeFileSync(escolhasF, JSON.stringify(escolhas, null, 2)); } catch (e) { return send(res, 500, { error: "não consegui salvar: " + e.message }); }
+        try {
+          const cf = path.join(motorDir, "casa", ".openclaw", "openclaw.json");
+          const c = JSON.parse(fs.readFileSync(cf, "utf8"));
+          c.skills ||= {}; c.skills.entries ||= {};
+          c.skills.entries[name] = { ...(c.skills.entries[name] || {}), enabled: !!b.enabled };
+          fs.writeFileSync(cf, JSON.stringify(c, null, 2));
+        } catch (e) { return send(res, 500, { error: "não consegui aplicar no agente: " + e.message }); }
+        return send(res, 200, { ok: true });
+      }
     }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);

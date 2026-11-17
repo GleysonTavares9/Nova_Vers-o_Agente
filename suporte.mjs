@@ -10,6 +10,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { spawn, exec } from "node:child_process";
+import dgram from "node:dgram";
 
 const AGENT_RULES = (problema, tentativas, extra) => `[SUPORTE TÉCNICO REMOTO — chamado passado pelo técnico]
 Você é o técnico de TI (nível 2) atendendo ESTE computador. Um técnico humano está assistindo a tela ao vivo.
@@ -181,19 +182,69 @@ $up=(Get-Date) - $os.LastBootUpTime
     try { st = await remote.start(); } catch (e) { log("Suporte: túnel: " + e.message); }
     return remote.status().url || "";
   }
+  // ---------- Acordar computadores (Wake-on-LAN) ----------
+  // Cada PC informa as placas de rede (MAC) e o endereço de "todos" da rede local; quando o técnico pede para acordar
+  // um PC desligado, os outros PCs ligados da MESMA rede mandam o "pacote mágico" para ele.
+  function rede() {
+    const macs = new Set(), bc = new Set();
+    for (const [nome, lista] of Object.entries(os.networkInterfaces())) {
+      if (/loopback|vethernet|virtualbox|vmware|hyper-v|wsl|bluetooth|tailscale|zerotier|vpn/i.test(nome)) continue;
+      for (const a of lista || []) {
+        if (a.internal || a.family !== "IPv4" || !a.mac || /^(00:){5}00$/.test(a.mac) || a.address.startsWith("169.254.")) continue;
+        macs.add(a.mac.toUpperCase());
+        const ip = a.address.split(".").map(Number), m = (a.netmask || "255.255.255.0").split(".").map(Number);
+        if (ip.length === 4 && m.length === 4) bc.add(ip.map((x, i) => (x | (~m[i] & 255)) & 255).join("."));
+      }
+    }
+    return { macs: [...macs].slice(0, 6), bc: [...bc].slice(0, 6) };
+  }
+  function pacoteMagico(mac) {
+    const hex = String(mac).replace(/[^0-9a-f]/gi, "");
+    if (hex.length !== 12) return null;
+    const m = Buffer.from(hex, "hex"); const b = Buffer.alloc(102, 0xff);
+    for (let i = 0; i < 16; i++) m.copy(b, 6 + i * 6);
+    return b;
+  }
+  function enviarAcordar(macs, bcs) {
+    return new Promise((resolve) => {
+      const sock = dgram.createSocket("udp4"); let n = 0;
+      sock.on("error", () => { try { sock.close(); } catch {} resolve(n); });
+      sock.bind(() => {
+        try { sock.setBroadcast(true); } catch {}
+        const alvos = [...new Set([...(bcs || []), ...rede().bc, "255.255.255.255"])];
+        const envios = [];
+        for (let r = 0; r < 3; r++) for (const mac of macs || []) { const pk = pacoteMagico(mac); if (!pk) continue; for (const ip of alvos) for (const porta of [9, 7]) envios.push([pk, porta, ip]); }
+        let falta = envios.length; if (!falta) { sock.close(); return resolve(0); }
+        for (const [pk, porta, ip] of envios) sock.send(pk, porta, ip, (e) => { if (!e) n++; if (--falta === 0) { try { sock.close(); } catch {} resolve(n); } });
+      });
+    });
+  }
+  async function verAcordar() {
+    const M = C.machine; if (!M?.enabled || S.acordando) return;
+    S.acordando = true;
+    try {
+      const j = await call("/suporte/acordar/pendentes", { team: M.team, machine: cfg.machineId, chave: M.key });
+      for (const o of j.ordens || []) {
+        const n = await enviarAcordar(o.macs, o.bc);
+        audit("local", `sinal para ACORDAR enviado ao computador ${o.nome || ""} (${n} pacotes)`);
+      }
+    } catch {} finally { S.acordando = false; }
+  }
   async function heartbeat(force = false) {
     const M = C.machine; if (!M?.enabled) return;
     try {
       const url = await ensureTunnel();
       if (!url) return;
-      if (!force && url === S.sentUrl && Date.now() - S.sentAt < 3 * 3600e3) return;
-      await call("/suporte/ping", { team: M.team, machine: cfg.machineId, chave: M.key, url, nome: M.name, so: `${os.type()} ${os.release()}`, versao: version });
-      S.sentUrl = url; S.sentAt = Date.now();
+      const rd = rede(), sigRede = JSON.stringify(rd);
+      if (!force && url === S.sentUrl && sigRede === S.sentRede && Date.now() - S.sentAt < 3 * 3600e3) return;
+      await call("/suporte/ping", { team: M.team, machine: cfg.machineId, chave: M.key, url, nome: M.name, so: `${os.type()} ${os.release()}`, versao: version, rede: rd });
+      S.sentUrl = url; S.sentAt = Date.now(); S.sentRede = sigRede;
     } catch (e) { log("Suporte: aviso ao servidor: " + e.message); }
   }
   function boot() {
     clearInterval(S.beat);
     S.beat = setInterval(() => heartbeat(false), 5 * 60000);
+    clearInterval(S.wake); S.wake = setInterval(verAcordar, 90000); S.wake.unref?.();
     if (C.machine?.enabled) setTimeout(() => heartbeat(true), 15000);
   }
 
@@ -206,7 +257,7 @@ $up=(Get-Date) - $os.LastBootUpTime
         const name = String(b.nome || os.hostname()).slice(0, 60);
         if (!cfg.machineId) { cfg.machineId = crypto.randomBytes(12).toString("hex"); saveConfig(); }
         const url = await ensureTunnel();
-        const j = await call("/suporte/registrar", { vinculo, machine: cfg.machineId, nome: name, url, so: `${os.type()} ${os.release()}`, versao: version });
+        const j = await call("/suporte/registrar", { vinculo, machine: cfg.machineId, nome: name, url, so: `${os.type()} ${os.release()}`, versao: version, rede: rede() });
         C.machine = { team: j.team, teamName: j.teamName || "", key: j.chave, name, enabled: true, since: Date.now() }; saveConfig();
         S.sentUrl = url; S.sentAt = Date.now();
         audit("local", "acesso autônomo ATIVADO para a equipe " + (j.teamName || j.team));

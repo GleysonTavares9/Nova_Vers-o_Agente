@@ -2,7 +2,7 @@ import { normalizeRelayQuery } from "./relay-url.js";
 import { createSerialQueue } from "./serial-queue.js";
 
 /** Tab group shown to the user; an ACL in selected mode and an ownership marker in all mode. */
-export const OPENCLAW_TAB_GROUP_TITLE = "OpenClaw";
+export const OPENCLAW_TAB_GROUP_TITLE = "Central de Agentes";
 export const ACCESS_MODE_ALL = "all";
 export const ACCESS_MODE_SELECTED = "selected";
 const RELAY_SECRET_PATTERN = /^[0-9a-f]{64}$/;
@@ -278,7 +278,7 @@ export function createPairingConfigStore(storage) {
               ? ACCESS_MODE_ALL
               : ACCESS_MODE_SELECTED
             : ACCESS_MODE_SELECTED,
-          groupColor: typeof stored.groupColor === "string" ? stored.groupColor : "orange",
+          groupColor: typeof stored.groupColor === "string" ? stored.groupColor : "green",
           pairingStatusHint:
             pairingStatus === UNSUPPORTED_PROXY_PREFIX_STATUS ? UNSUPPORTED_PROXY_PREFIX_HINT : "",
         };

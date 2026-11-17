@@ -281,6 +281,10 @@ button{cursor:pointer}
 .prov .pmsg{font-size:12px;color:var(--muted)}
 .prov .pmsg.ok{color:var(--ok)}.prov .pmsg.bad{color:var(--bad)}
 @media (max-width:640px){.prov .pf{grid-template-columns:minmax(0,1fr)}}
+.voice{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:none;padding:0;transition:background .2s,color .2s,box-shadow .2s}
+.voice svg{width:17px;height:17px}.voice[data-st="ouvindo"]{background:#1F8F5F;color:#fff;border-color:#1F8F5F;box-shadow:0 0 0 4px rgba(61,220,151,.25)}
+.voice[data-st="gravando"]{background:#d9534f;color:#fff;border-color:#d9534f;animation:vozpulse 1s infinite}.voice[data-st="entendendo"],.voice[data-st="pensando"]{background:#c98a1b;color:#fff;border-color:#c98a1b}
+.voice[data-st="falando"]{background:#2f6fd6;color:#fff;border-color:#2f6fd6}@keyframes vozpulse{0%,100%{box-shadow:0 0 0 0 rgba(217,83,79,.5)}50%{box-shadow:0 0 0 7px rgba(217,83,79,0)}}
 .send{width:34px;height:34px;border-radius:50%;border:0;background:var(--ink);color:var(--ink-fg);display:grid;place-items:center;font-size:16px}
 .send:disabled{opacity:.3;cursor:default}
 .send.stop{background:var(--panel);color:var(--fg);border:1px solid var(--line-2)}
@@ -524,6 +528,7 @@ button{cursor:pointer}
                 <div class="model-menu" id="modelMenu" role="listbox" aria-label="Modelo" hidden></div>
               </div>
               <span class="sp"></span>
+              <button type="button" class="voice" id="voiceBtn" data-st="off" aria-pressed="false" aria-label="Conversar por voz" title="Conversar por voz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/></svg></button>
               <button class="send" id="send" type="submit" aria-label="Enviar">↑</button>
             </div>
           </form>
@@ -1621,6 +1626,9 @@ function renderSkills(v) {
     `<div class="sect"><div class="row"><button class="switch" type="button" role="switch" id="autoLearn" aria-checked="${S.prefs.autoLearn !== false}" aria-label="Aprender sozinho"></button>
       <div class="grow"><b>Aprender sozinho</b><p class="hint">Ao terminar cada tarefa, o agente revisa o que fez e cria ou melhora habilidades e guarda o que descobriu sobre você. ${S.mode === "local" ? "Tudo também é sincronizado com o motor do agente. " : ""}Você vê, edita ou desfaz tudo aqui.</p></div></div>
       <div class="stats"><div class="stat"><b>${S.skills.filter(k => k.learned).length}</b><span>habilidades aprendidas</span></div><div class="stat"><b>${S.memory.filter(m => m.by === "learned").length}</b><span>fatos aprendidos</span></div><div class="stat"><b>${S.skills.filter(k => k.on).length}</b><span>habilidades ativas</span></div></div></div>
+    <div class="sect" id="mskSec"${S.mode === "local" ? "" : " hidden"}><h3>Habilidades prontas do agente</h3>
+      <p class="hint">Recursos extras que já vêm com o agente. Ligue só o que você usa: cada habilidade ligada deixa as respostas um pouco mais caras e lentas.</p>
+      <div class="list" id="mskList"><div class="hint">Carregando…</div></div></div>
     <div class="sect"><h3>Nova habilidade</h3>
       <div class="field"><label for="skName">Nome</label><input id="skName" placeholder="Ex.: Relatório semanal de vendas"></div>
       <div class="field"><label for="skWhen">Quando usar</label><input id="skWhen" placeholder="Ex.: Ao analisar planilhas de vendas"></div>
@@ -1644,6 +1652,26 @@ function renderSkills(v) {
     </div>
      <div class="list" id="skList"></div>`);
   el.querySelector("#autoLearn").onclick = () => { S.prefs.autoLearn = S.prefs.autoLearn === false; LS.set("prefs", S.prefs); render(); toast(S.prefs.autoLearn ? "Aprendizado automático ligado." : "Aprendizado automático desligado."); };
+  if (S.mode === "local") {
+    const MSK_PT = { "browser-automation": "Navegar e automatizar sites no seu Chrome", "notion": "Ler e escrever no Notion (precisa da chave do Notion)", "weather": "Previsão do tempo", "diagram-maker": "Criar diagramas e fluxogramas", "visualize": "Gráficos e visualizações", "canvas": "Quadro de desenho do motor", "clawhub": "Baixar habilidades da loja do OpenClaw", "skill-creator": "Criar habilidades no formato do OpenClaw", "add-model-provider": "Configurar outra IA no motor", "configure-channel": "Configurar canais no motor", "control-ui": "Painel web do motor", "diagnose-gateway": "Diagnóstico do motor", "healthcheck": "Verificação de saúde do motor", "node-connect": "Conectar outros aparelhos ao motor", "node-inspect-debugger": "Depurar programas Node.js", "python-debugpy": "Depurar programas Python", "spike": "Rascunhos técnicos de programação", "cloud-image-bake": "Montar imagens de servidor na nuvem", "meme-maker": "Fazer memes" };
+    const loadMsk = async () => {
+      const box = el.querySelector("#mskList"); if (!box) return;
+      try {
+        const r = await api("/api/agent-skills");
+        const L = (r.skills || []).filter(s => s.disponivel !== false).sort((a, b) => (b.enabled - a.enabled) || a.name.localeCompare(b.name));
+        if (!L.length) { box.innerHTML = `<div class="notice">O agente ainda está ligando. Abra esta tela de novo em instantes.</div>`; return; }
+        box.innerHTML = L.map((s, i) => `<div class="item"><button class="switch" type="button" role="switch" data-msk="${i}" aria-checked="${!!s.enabled}" aria-label="Ativar ${esc(s.name)}"${s.disponivel === false ? " disabled" : ""}></button><div class="grow"><b>${esc(s.name)}</b><p class="hint">${esc(MSK_PT[s.name] || s.description || "")}${s.disponivel === false ? " · indisponível neste computador" + (s.falta ? " (" + esc(s.falta) + ")" : "") : ""}</p></div></div>`).join("");
+        box.querySelectorAll("[data-msk]").forEach(btn => btn.onclick = async () => {
+          const s = L[+btn.dataset.msk]; const on = btn.getAttribute("aria-checked") !== "true";
+          btn.disabled = true;
+          try { await api("/api/agent-skills", { name: s.name, enabled: on }); s.enabled = on; btn.setAttribute("aria-checked", String(on)); toast(on ? `“${s.name}” ligada.` : `“${s.name}” desligada.`); }
+          catch (e) { toast("Não consegui mudar: " + e.message); }
+          btn.disabled = false;
+        });
+      } catch (e) { box.innerHTML = `<div class="notice">Não consegui carregar: ${esc(e.message)}</div>`; }
+    };
+    loadMsk();
+  }
   if (S.mode === "local") {
     const bankCache = new Map();
     const loadSkillBank = async () => {
@@ -3977,6 +4005,112 @@ function addFiles(list) {
   render();
 }
 
+/* ================= Conversa por voz (ao vivo) ================= */
+// Toque no 🎤: a Central fica ouvindo. Você fala, ela entende (transcrição na nuvem da Central), o agente faz a tarefa
+// e a resposta é falada em voz alta. Pode interromper falando por cima. Toque de novo para sair.
+const VOZ = { on: false, st: "off", stream: null, ctx: null, an: null, rec: null, chunks: [], falando: false, ultimoSom: 0, inicioFala: 0, loop: null, voz: null };
+function vozEstado(st, txt) {
+  VOZ.st = st; const b = $("voiceBtn"); if (!b) return;
+  b.dataset.st = st; b.setAttribute("aria-pressed", String(VOZ.on));
+  b.title = { off: "Conversar por voz", ouvindo: "Ouvindo… fale com o agente (toque para sair)", gravando: "Gravando sua fala…", entendendo: "Entendendo o que você disse…", pensando: "O agente está trabalhando…", falando: "Respondendo em voz alta (fale por cima para interromper)" }[st] || "Conversar por voz";
+  if (txt) toast(txt);
+}
+function vozEscolher() {
+  const vs = speechSynthesis.getVoices().filter(v => /^pt(-|_)?BR/i.test(v.lang) || /portugu/i.test(v.name));
+  return vs.find(v => /Francisca|Thalita|Antonio|Natural|Online/i.test(v.name)) || vs.find(v => /pt-BR/i.test(v.lang)) || vs[0] || null;
+}
+function vozLimpar(md) {
+  let t = String(md || "");
+  { const out = []; let emTabela = false;
+    for (const l of t.split(/\r?\n/)) { const tab = (l.match(/\|/g) || []).length >= 2; if (tab && !emTabela) out.push("(Os números estão na tabela, na tela.)"); emTabela = tab; if (!tab) out.push(l); }
+    t = out.join("\n"); }
+  t = t.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]+)`/g, "$1").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^#+\s*/gm, "").replace(/\*\*|__|~~/g, "").replace(/^\s*[-*•]\s+/gm, "").replace(/^\s*>\s?/gm, "").replace(/---+/g, " ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\s{2,}/g, " ").trim();
+  if (t.length > 700) { const corte = t.slice(0, 700); t = corte.slice(0, Math.max(corte.lastIndexOf(". "), 400) + 1) + " O resto está na tela."; }
+  return t;
+}
+function vozFalar(texto) {
+  return new Promise((res) => {
+    const t = vozLimpar(texto); if (!t || !("speechSynthesis" in window)) return res();
+    speechSynthesis.cancel();
+    const partes = t.match(/[^.!?]+[.!?]*/g) || [t]; let i = 0;
+    VOZ.falando = true; vozEstado("falando");
+    const prox = () => {
+      if (!VOZ.on || !VOZ.falando || i >= partes.length) { VOZ.falando = false; return res(); }
+      const u = new SpeechSynthesisUtterance(partes[i++].trim());
+      u.lang = "pt-BR"; u.rate = 1.05; VOZ.voz ||= vozEscolher(); if (VOZ.voz) u.voice = VOZ.voz;
+      u.onend = prox; u.onerror = prox; speechSynthesis.speak(u);
+    };
+    prox();
+  });
+}
+function vozPararFala() { VOZ.falando = false; try { speechSynthesis.cancel(); } catch {} }
+function vozNivel() {
+  const a = VOZ.an; if (!a) return 0; const d = new Uint8Array(a.fftSize); a.getByteTimeDomainData(d);
+  let s = 0; for (const x of d) { const v = (x - 128) / 128; s += v * v; } return Math.sqrt(s / d.length);
+}
+function vozGravar() {
+  if (VOZ.rec) return;
+  VOZ.chunks = []; VOZ.inicioFala = Date.now();
+  const tipo = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(x => window.MediaRecorder?.isTypeSupported?.(x)) || "";
+  VOZ.rec = new MediaRecorder(VOZ.stream, tipo ? { mimeType: tipo } : undefined);
+  VOZ.rec.ondataavailable = (e) => { if (e.data?.size) VOZ.chunks.push(e.data); };
+  VOZ.rec.onstop = () => vozEnviar(new Blob(VOZ.chunks, { type: VOZ.rec?.mimeType || "audio/webm" }));
+  VOZ.rec.start(250); vozEstado("gravando");
+}
+async function vozEnviar(blob) {
+  const dur = Date.now() - VOZ.inicioFala; VOZ.rec = null;
+  if (!VOZ.on) return;
+  if (blob.size < 3000 || dur < 700) { vozEstado("ouvindo"); return; }   // ruído curto: ignora
+  vozEstado("entendendo");
+  try {
+    const b64 = await new Promise((r, j) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1] || ""); fr.onerror = j; fr.readAsDataURL(blob); });
+    const tr = await api("/api/audio/transcribe", { filename: /ogg/.test(blob.type) ? "voz.ogg" : "voz.webm", contentBase64: b64 });
+    const texto = String(tr.text || "").trim();
+    if (!texto || /^\(Áudio /.test(texto)) { vozEstado("ouvindo", "Não entendi. Pode repetir?"); return; }
+    if (/^(sair|parar|chega|encerrar)( a)? (conversa|voz)?\.?$/i.test(texto)) { vozDesligar(); return; }
+    if (S.running) { toast("O agente ainda está trabalhando na tarefa anterior."); vozEstado("pensando"); return; }
+    $("input").value = texto; autosize();
+    const antes = task()?.turns?.length || 0;
+    vozEstado("pensando");
+    $("form").requestSubmit();
+    await new Promise(r => setTimeout(r, 1200));
+    const t0 = task(); const id = t0?.id;
+    if (!S.running && (t0?.turns?.length || 0) <= antes) { vozEstado("ouvindo"); return; } // não começou (ex.: modelo indisponível)
+    while (VOZ.on && S.running) await new Promise(r => setTimeout(r, 400));
+    const t = S.tasks.find(x => x.id === id); const ult = [...(t?.turns || [])].reverse().find(x => x.role !== "user");
+    if (VOZ.on && ult) await vozFalar(ult.error || ult.answer || "");
+  } catch (e) { toast("Voz: " + e.message); }
+  if (VOZ.on) vozEstado("ouvindo");
+}
+async function vozLigar() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Este navegador não permite usar o microfone."); return; }
+  try { VOZ.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { toast("Não consegui usar o microfone. Libere o acesso ao microfone e tente de novo."); return; }
+  VOZ.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  VOZ.an = VOZ.ctx.createAnalyser(); VOZ.an.fftSize = 1024; VOZ.ctx.createMediaStreamSource(VOZ.stream).connect(VOZ.an);
+  VOZ.on = true; VOZ.voz = vozEscolher(); vozEstado("ouvindo", "Pode falar. Toque no microfone de novo (ou diga \"sair da conversa\") para encerrar.");
+  let altoDesde = 0, fundo = 0.01;
+  VOZ.loop = setInterval(() => {
+    if (!VOZ.on) return;
+    const n = vozNivel(); const agora = Date.now();
+    if (VOZ.st === "ouvindo") fundo = fundo * 0.97 + Math.min(n, 0.05) * 0.03;   // aprende o ruído do ambiente
+    const limiar = Math.max(0.035, fundo * 3.2), limiarFala = VOZ.falando ? limiar * 2.2 : limiar;
+    if (n > limiarFala) { VOZ.ultimoSom = agora; altoDesde ||= agora; } else altoDesde = 0;
+    if (VOZ.falando && altoDesde && agora - altoDesde > 350) { vozPararFala(); vozGravar(); return; }   // falou por cima: interrompe
+    if (VOZ.st === "ouvindo" && altoDesde && agora - altoDesde > 120) vozGravar();
+    if (VOZ.rec?.state === "recording" && VOZ.st === "gravando" && (agora - VOZ.ultimoSom > 1300 || agora - VOZ.inicioFala > 45000)) { try { VOZ.rec.stop(); } catch { VOZ.rec = null; } }
+  }, 60);
+}
+function vozDesligar() {
+  VOZ.on = false; clearInterval(VOZ.loop); vozPararFala();
+  try { VOZ.rec?.state === "recording" && VOZ.rec.stop(); } catch {} VOZ.rec = null;
+  try { VOZ.stream?.getTracks().forEach(t => t.stop()); } catch {} try { VOZ.ctx?.close(); } catch {}
+  VOZ.stream = VOZ.ctx = VOZ.an = null; vozEstado("off");
+}
+if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => { VOZ.voz = vozEscolher(); };
+$("voiceBtn")?.addEventListener("click", () => VOZ.on ? vozDesligar() : vozLigar());
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (S.running && S.running === S.current && S.page === "task") { S.ctl?.abort(); return; }

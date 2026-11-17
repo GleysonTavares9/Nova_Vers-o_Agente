@@ -104,7 +104,7 @@ export function createPopupMessageHandler({
         policy.beginTransition();
       }
       try {
-        await pairingConfigStore.save(parsed, "orange", normalizedMode);
+        await pairingConfigStore.save(parsed, "green", normalizedMode);
         assertCurrent();
         await reconcileAccessMode(normalizedMode, { transitioning: downgrading });
         assertCurrent();
