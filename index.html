@@ -480,6 +480,7 @@ button{cursor:pointer}
 .ext-step{display:flex;gap:12px;margin-bottom:14px;align-items:flex-start}
 .ext-step-num{width:22px;height:22px;border-radius:50%;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0;margin-top:2px}
 .ext-code-box{background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-family:var(--f-mono);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;word-break:break-all}
+.vis-btn{border:1px solid var(--line,#d6dcd8);background:transparent;border-radius:999px;padding:4px 10px;font-size:12px;color:inherit;opacity:.8;cursor:pointer;white-space:nowrap}.vis-btn[aria-pressed="true"]{background:#14532d;color:#fff;border-color:transparent;opacity:1}
 </style>
 
 <div class="app" id="app">
@@ -528,6 +529,7 @@ button{cursor:pointer}
                 <button type="button" class="model-btn" id="modelBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu"><i class="mdot" id="modelDot"></i><span id="modelLabel">Carregando…</span><span aria-hidden="true" class="caret">▾</span></button>
                 <div class="model-menu" id="modelMenu" role="listbox" aria-label="Modelo" hidden></div>
               </div>
+              <button type="button" class="vis-btn" id="visBtn" aria-pressed="false" hidden>👁 Visível</button>
               <span class="sp"></span>
               <button type="button" class="voice" id="voiceBtn" data-st="off" aria-pressed="false" aria-label="Conversar por voz" title="Conversar por voz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/></svg></button>
               <button class="send" id="send" type="submit" aria-label="Enviar">↑</button>
@@ -1589,6 +1591,12 @@ function renderAgentTurn(t, turn) {
   }
   if (turn.notice) a.insertAdjacentHTML("beforeend", `<div class="by">↪ ${esc(turn.notice)}</div>`);
   if (turn.by && turn.status === "done") a.insertAdjacentHTML("beforeend", `<div class="by">Feito com ${esc(BRAND.whiteLabel ? BRAND.appName : turn.by)}</div>`);
+  if (turn.status === "done" && !turn.error && t.ocKey && turn === t.turns[t.turns.length - 1] && !S.running && S.mode === "local") {
+    const rb = document.createElement("button"); rb.type = "button"; rb.className = "btn sm"; rb.style.marginTop = "8px"; rb.textContent = "⚡ Transformar em rotina";
+    rb.title = "O agente transforma o que fez em um script fixo que roda sozinho, sem gastar IA";
+    rb.onclick = () => { const i = $("input"); if (!i || S.running) return; i.value = "Transforme o que você acabou de fazer em uma ROTINA automática (siga a regra ROTINAS): crie o script fixo em ferramentas\\rotinas, teste, me pergunte o horário e os dias se eu ainda não disse, e registre a rotina. Me avise no final como ela ficou."; i.dispatchEvent(new Event("input", { bubbles: true })); $("form").requestSubmit(); };
+    a.appendChild(rb);
+  }
   return a;
 }
 function renderProgress() {
@@ -1876,9 +1884,9 @@ function renderAccount(v) {
 
 /* ---------- Motor (OpenClaw embutido) ---------- */
 const SEC_LEVELS = [
-  { id: "ask", name: "Perguntar sempre", desc: "O agente pede sua aprovação antes de qualquer comando novo no computador." },
-  { id: "auto", name: "Equilibrado", desc: "Comandos seguros rodam direto; um revisor automático barra os arriscados e pergunta a você.", rec: true },
-  { id: "full", name: "Liberado", desc: "Roda tudo sem perguntar. Use só em um computador dedicado ao agente." },
+  { id: "ask", name: "Cauteloso", desc: "Pergunta antes de qualquer ação; sozinho ele só lê e pesquisa." },
+  { id: "auto", name: "Equilibrado", desc: "Trabalha sozinho e pergunta antes de enviar mensagem ou e-mail, apagar, pagar, comprar, publicar, instalar programas ou mexer no Windows.", rec: true },
+  { id: "full", name: "Total", desc: "Faz tudo sem perguntar. Use só em um computador dedicado ao agente." },
   { id: "deny", name: "Bloqueado", desc: "O agente não executa comandos no computador; só conversa, lê e escreve arquivos." },
 ];
 async function motorAction(action, arg) {
@@ -2412,6 +2420,19 @@ function renderConectores(v, doLoad) {
     carregarConectores();
   });
 }
+/* ---------- Modo visível: o agente usa o computador pela tela, como uma pessoa ---------- */
+(function () {
+  const b = document.getElementById("visBtn"); if (!b) return;
+  const pinta = (on) => { b.setAttribute("aria-pressed", on ? "true" : "false"); b.title = on ? "Modo visível LIGADO: o agente usa a tela, o mouse e o teclado como uma pessoa (clique para desligar)" : "Modo visível: ligue para ver o agente usando o computador como uma pessoa"; };
+  const carregar = async () => { if (S.mode && S.mode !== "local") { b.hidden = true; return; } try { const r = await api("/api/modo-visivel"); b.hidden = false; pinta(!!r.ligado); } catch { b.hidden = true; } };
+  b.onclick = async () => {
+    const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true;
+    try { const r = await api("/api/modo-visivel", { ligado: on }); pinta(!!r.ligado); toast(r.ligado ? "Modo visível ligado: o agente vai usar a tela, o mouse e o teclado como uma pessoa. Acompanhe em \"Computador do agente\"." : "Modo visível desligado: o agente volta a usar o caminho mais rápido."); }
+    catch (e) { toast(e.message); }
+    b.disabled = false;
+  };
+  setTimeout(carregar, 1500); setTimeout(carregar, 6000);
+})();
 
 /* ---------- Caixa de entrada ---------- */
 async function renderInbox(v) {
@@ -2758,7 +2779,7 @@ const SET_RENDER = {
     const draw = (list) => {
       const box = $("rtList"); if (!box) return;
       const dn = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-      box.innerHTML = list.length ? list.map(r => `<div class="item"><button class="switch" type="button" role="switch" data-rt-on="${r.id}" aria-checked="${!!r.on}" aria-label="Ligar ${esc(r.name)}"></button><div class="grow"><b>${esc(r.name)}</b><p>${esc(r.time)} · ${(r.days || []).map(d => dn[d]).join(", ")}</p><p class="hint">${esc(r.text.slice(0, 160))}</p>${r.lastRun ? `<p class="hint">Última vez: ${new Date(r.lastRun).toLocaleString("pt-BR")} · ${esc(r.lastStatus || "")} ${r.sessionKey ? `· <button type="button" class="linkbtn" data-rt-res="${r.id}">ver resultado</button>` : ""}</p><div class="md rt-res" id="rtRes-${r.id}"></div>` : ""}</div><button class="btn sm" type="button" data-rt-run="${r.id}">Rodar agora</button><button class="btn sm danger" type="button" data-rt-del="${r.id}">Excluir</button></div>`).join("") : `<div class="notice">Nenhuma rotina ainda. Crie a primeira acima.</div>`;
+      box.innerHTML = list.length ? list.map(r => `<div class="item"><button class="switch" type="button" role="switch" data-rt-on="${r.id}" aria-checked="${!!r.on}" aria-label="Ligar ${esc(r.name)}"></button><div class="grow"><b>${esc(r.name)}</b><p>${esc(r.time)} · ${(r.days || []).map(d => dn[d]).join(", ")}</p><p class="hint">${r.script ? "⚡ Script fixo, roda sem IA" + (r.avisar ? " · avisa no " + esc(r.avisar.canal) : "") + " · " : ""}${esc(r.text.slice(0, 160))}</p>${r.lastRun ? `<p class="hint">Última vez: ${new Date(r.lastRun).toLocaleString("pt-BR")} · ${esc(r.lastStatus || "")} ${(r.sessionKey || r.lastOutput) ? `· <button type="button" class="linkbtn" data-rt-res="${r.id}">ver resultado</button>` : ""}</p><div class="md rt-res" id="rtRes-${r.id}"></div>` : ""}</div><button class="btn sm" type="button" data-rt-run="${r.id}">Rodar agora</button><button class="btn sm danger" type="button" data-rt-del="${r.id}">Excluir</button></div>`).join("") : `<div class="notice">Nenhuma rotina ainda. Crie a primeira acima.</div>`;
       box.querySelectorAll("[data-rt-on]").forEach(x => x.onclick = () => api("/api/routines", { action: "toggle", id: x.dataset.rtOn, on: x.getAttribute("aria-checked") !== "true" }).then(r => draw(r.list)));
       box.querySelectorAll("[data-rt-run]").forEach(x => x.onclick = () => api("/api/routines", { action: "run", id: x.dataset.rtRun }).then(r => { draw(r.list); toast("Rotina enviada ao agente."); }).catch(e => toast(e.message)));
       box.querySelectorAll("[data-rt-del]").forEach(x => x.onclick = () => api("/api/routines", { action: "delete", id: x.dataset.rtDel }).then(r => draw(r.list)));

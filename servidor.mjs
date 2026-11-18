@@ -954,14 +954,15 @@ const liveSend = (type, payload) => { const msg = `data: ${JSON.stringify({ type
 const live = createBrowserLive({ port: Number(process.env.CDA_CDP_PORT || 18800), onFrame: (f) => liveSend("frame", f), onState: (s) => liveSend("state", s), log: (l) => console.log("  " + l) });
 // Espelho do Chrome do dono (o agente usa o Chrome real pela extensão): mostra a janela no painel "ao vivo".
 // Só roda enquanto alguém está olhando o painel e o navegador próprio da Central não está transmitindo.
-const ESPELHO_PS1 = "# Central de Agentes: espelho da janela do Chrome (para o painel \"Agente ao vivo\").\n# Escreve uma linha por quadro: F<TAB>titulo<TAB>largura<TAB>altura<TAB>jpeg-base64. Para quando a entrada fechar.\nparam([int]$Intervalo = 800, [int]$Largura = 1280, [int]$Unico = 0, [int]$Pai = 0)\n$ErrorActionPreference = \"SilentlyContinue\"\nAdd-Type -AssemblyName System.Drawing\nAdd-Type @\"\nusing System; using System.Runtime.InteropServices; using System.Text;\npublic static class CdaWin {\n  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }\n  public delegate bool EnumProc(IntPtr h, IntPtr p);\n  [DllImport(\"user32.dll\")] public static extern bool EnumWindows(EnumProc f, IntPtr p);\n  [DllImport(\"user32.dll\")] public static extern bool IsWindowVisible(IntPtr h);\n  [DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr h);\n  [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);\n  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);\n  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);\n  [DllImport(\"user32.dll\")] public static extern bool GetWindowRect(IntPtr h, out RECT r);\n  [DllImport(\"user32.dll\")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);\n}\n\"@\n$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq \"image/jpeg\" }\n$ep = New-Object System.Drawing.Imaging.EncoderParameters(1)\n$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]62)\nfunction Janela {\n  $chromes = @{}; Get-Process chrome -EA SilentlyContinue | ForEach-Object { $chromes[[uint32]$_.Id] = 1 }\n  $script:achada = [IntPtr]::Zero\n  [CdaWin]::EnumWindows({ param($h, $p)\n    if (-not [CdaWin]::IsWindowVisible($h) -or [CdaWin]::IsIconic($h)) { return $true }\n    $pid2 = 0; [void][CdaWin]::GetWindowThreadProcessId($h, [ref]$pid2)\n    if (-not $chromes.ContainsKey([uint32]$pid2)) { return $true }\n    $c = New-Object System.Text.StringBuilder 64; [void][CdaWin]::GetClassName($h, $c, 64)\n    if ($c.ToString() -ne \"Chrome_WidgetWin_1\") { return $true }\n    $r = New-Object CdaWin+RECT; [void][CdaWin]::GetWindowRect($h, [ref]$r)\n    if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300) { return $true }\n    $script:achada = $h; return $false }, [IntPtr]::Zero) | Out-Null\n  return $script:achada\n}\n$ultimo = \"\"\nwhile ($true) {\n  if ($Pai -and -not (Get-Process -Id $Pai -EA SilentlyContinue)) { break }\n  $h = Janela\n  if ($h -ne [IntPtr]::Zero) {\n    $r = New-Object CdaWin+RECT; [void][CdaWin]::GetWindowRect($h, [ref]$r)\n    $w = $r.R - $r.L; $hh = $r.B - $r.T\n    $bmp = New-Object System.Drawing.Bitmap($w, $hh)\n    $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()\n    [void][CdaWin]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()\n    $esc = [Math]::Min(1.0, $Largura / $w); $nw = [int]($w * $esc); $nh = [int]($hh * $esc)\n    $out = New-Object System.Drawing.Bitmap($nw, $nh); $g2 = [System.Drawing.Graphics]::FromImage($out)\n    $g2.InterpolationMode = \"HighQualityBilinear\"; $g2.DrawImage($bmp, 0, 0, $nw, $nh); $g2.Dispose(); $bmp.Dispose()\n    $ms = New-Object System.IO.MemoryStream; $out.Save($ms, $enc, $ep); $out.Dispose()\n    $b64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()\n    $t = New-Object System.Text.StringBuilder 512; [void][CdaWin]::GetWindowText($h, $t, 512)\n    if ($b64 -ne $ultimo) { [Console]::Out.WriteLine(\"F`t\" + ($t.ToString() -replace \"`t\", \" \") + \"`t$nw`t$nh`t$b64\"); [Console]::Out.Flush(); $ultimo = $b64 }\n  } else { [Console]::Out.WriteLine(\"N\"); [Console]::Out.Flush() }\n  if ($Unico) { break }\n  Start-Sleep -Milliseconds $Intervalo\n}\n";
+const ESPELHO_PS1 = "# Central de Agentes: espelho da janela do Chrome (para o painel \"Agente ao vivo\").\n# Escreve uma linha por quadro: F<TAB>titulo<TAB>largura<TAB>altura<TAB>jpeg-base64. Para quando a entrada fechar.\nparam([int]$Intervalo = 800, [int]$Largura = 1280, [int]$Unico = 0, [int]$Pai = 0, [int]$Tela = 0)\n$ErrorActionPreference = \"SilentlyContinue\"\nAdd-Type -AssemblyName System.Drawing\nAdd-Type @\"\nusing System; using System.Runtime.InteropServices; using System.Text;\npublic static class CdaWin {\n  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }\n  public delegate bool EnumProc(IntPtr h, IntPtr p);\n  [DllImport(\"user32.dll\")] public static extern bool EnumWindows(EnumProc f, IntPtr p);\n  [DllImport(\"user32.dll\")] public static extern bool IsWindowVisible(IntPtr h);\n  [DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr h);\n  [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);\n  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);\n  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);\n  [DllImport(\"user32.dll\")] public static extern bool GetWindowRect(IntPtr h, out RECT r);\n  [DllImport(\"user32.dll\")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);\n  [DllImport(\"user32.dll\")] public static extern int GetSystemMetrics(int i);\n  [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();\n}\n\"@\n$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq \"image/jpeg\" }\n$ep = New-Object System.Drawing.Imaging.EncoderParameters(1)\n$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]62)\nfunction Janela {\n  $chromes = @{}; Get-Process chrome -EA SilentlyContinue | ForEach-Object { $chromes[[uint32]$_.Id] = 1 }\n  $script:achada = [IntPtr]::Zero\n  [CdaWin]::EnumWindows({ param($h, $p)\n    if (-not [CdaWin]::IsWindowVisible($h) -or [CdaWin]::IsIconic($h)) { return $true }\n    $pid2 = 0; [void][CdaWin]::GetWindowThreadProcessId($h, [ref]$pid2)\n    if (-not $chromes.ContainsKey([uint32]$pid2)) { return $true }\n    $c = New-Object System.Text.StringBuilder 64; [void][CdaWin]::GetClassName($h, $c, 64)\n    if ($c.ToString() -ne \"Chrome_WidgetWin_1\") { return $true }\n    $r = New-Object CdaWin+RECT; [void][CdaWin]::GetWindowRect($h, [ref]$r)\n    if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300) { return $true }\n    $script:achada = $h; return $false }, [IntPtr]::Zero) | Out-Null\n  return $script:achada\n}\n$ultimo = \"\"\nwhile ($true) {\n  if ($Pai -and -not (Get-Process -Id $Pai -EA SilentlyContinue)) { break }\n  if ($Tela) {\n    # Modo visível: a tela inteira (o agente está usando o computador como uma pessoa)\n    if (-not $script:dpi) { [void][CdaWin]::SetProcessDPIAware(); $script:dpi = 1 }\n    $w = [CdaWin]::GetSystemMetrics(0); $hh = [CdaWin]::GetSystemMetrics(1)\n    $bmp = New-Object System.Drawing.Bitmap($w, $hh); $g = [System.Drawing.Graphics]::FromImage($bmp)\n    try { $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size) } catch {}\n    $g.Dispose()\n    $esc = [Math]::Min(1.0, $Largura / $w); $nw = [int]($w * $esc); $nh = [int]($hh * $esc)\n    $out = New-Object System.Drawing.Bitmap($nw, $nh); $g2 = [System.Drawing.Graphics]::FromImage($out)\n    $g2.InterpolationMode = \"HighQualityBilinear\"; $g2.DrawImage($bmp, 0, 0, $nw, $nh); $g2.Dispose(); $bmp.Dispose()\n    $ms = New-Object System.IO.MemoryStream; $out.Save($ms, $enc, $ep); $out.Dispose()\n    $b64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()\n    if ($b64 -ne $ultimo) { [Console]::Out.WriteLine(\"F`t\" + \"Computador (tela inteira)\" + \"`t$nw`t$nh`t$b64\"); [Console]::Out.Flush(); $ultimo = $b64 }\n    if ($Unico) { break }\n    Start-Sleep -Milliseconds $Intervalo\n    continue\n  }\n  $h = Janela\n  if ($h -ne [IntPtr]::Zero) {\n    $r = New-Object CdaWin+RECT; [void][CdaWin]::GetWindowRect($h, [ref]$r)\n    $w = $r.R - $r.L; $hh = $r.B - $r.T\n    $bmp = New-Object System.Drawing.Bitmap($w, $hh)\n    $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()\n    [void][CdaWin]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()\n    $esc = [Math]::Min(1.0, $Largura / $w); $nw = [int]($w * $esc); $nh = [int]($hh * $esc)\n    $out = New-Object System.Drawing.Bitmap($nw, $nh); $g2 = [System.Drawing.Graphics]::FromImage($out)\n    $g2.InterpolationMode = \"HighQualityBilinear\"; $g2.DrawImage($bmp, 0, 0, $nw, $nh); $g2.Dispose(); $bmp.Dispose()\n    $ms = New-Object System.IO.MemoryStream; $out.Save($ms, $enc, $ep); $out.Dispose()\n    $b64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()\n    $t = New-Object System.Text.StringBuilder 512; [void][CdaWin]::GetWindowText($h, $t, 512)\n    if ($b64 -ne $ultimo) { [Console]::Out.WriteLine(\"F`t\" + ($t.ToString() -replace \"`t\", \" \") + \"`t$nw`t$nh`t$b64\"); [Console]::Out.Flush(); $ultimo = $b64 }\n  } else { [Console]::Out.WriteLine(\"N\"); [Console]::Out.Flush() }\n  if ($Unico) { break }\n  Start-Sleep -Milliseconds $Intervalo\n}\n";
 const ESP = { proc: null, buf: "", lastOwn: 0, timer: null };
 function espelhoLigar() {
   if (ESP.proc || process.platform !== "win32") return;
   try {
     const f = path.join(os.tmpdir(), "cda-espelho.ps1");
     if (!fs.existsSync(f) || fs.readFileSync(f, "utf8") !== ESPELHO_PS1) fs.writeFileSync(f, ESPELHO_PS1, "utf8");
-    const pr = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f, "-Intervalo", "700", "-Pai", String(process.pid)], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    ESP.tela = (() => { try { return motor.modoVisivel(); } catch { return false; } })();
+    const pr = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f, "-Intervalo", ESP.tela ? "900" : "700", "-Pai", String(process.pid), "-Tela", ESP.tela ? "1" : "0"], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
     ESP.proc = pr; ESP.buf = "";
     pr.stdout.setEncoding("utf8");
     pr.stdout.on("data", (d) => {
@@ -970,7 +971,7 @@ function espelhoLigar() {
         const l = ESP.buf.slice(0, i).replace(/\r$/, ""); ESP.buf = ESP.buf.slice(i + 1);
         if (!l.startsWith("F\t")) continue;
         const [, titulo, w, h, data] = l.split("\t");
-        if (data && Date.now() - ESP.lastOwn > 4000) liveSend("frame", { data, url: String(titulo || "").replace(/ - Google Chrome$/, ""), w: Number(w), h: Number(h), fonte: "chrome" });
+        if (data && Date.now() - ESP.lastOwn > 4000) liveSend("frame", { data, url: String(titulo || "").replace(/ - Google Chrome$/, ""), w: Number(w), h: Number(h), fonte: ESP.tela ? "tela" : "chrome" });
       }
       if (ESP.buf.length > 8e6) ESP.buf = "";
     });
@@ -981,7 +982,9 @@ function espelhoDesligar() { try { ESP.proc?.kill(); } catch {} ESP.proc = null;
 ESP.timer = setInterval(() => {
   const own = (() => { try { return live.status()?.state === "live"; } catch { return false; } })();
   if (own) ESP.lastOwn = Date.now();
-  if (LIVE.size > 0 && !own) espelhoLigar(); else if (ESP.proc) espelhoDesligar();
+  const mv = (() => { try { return motor.modoVisivel(); } catch { return false; } })();
+  if (ESP.proc && !!ESP.tela !== mv) espelhoDesligar();
+  if (LIVE.size > 0 && (!own || mv)) espelhoLigar(); else if (ESP.proc) espelhoDesligar();
 }, 3000);
 ESP.timer.unref?.();
 // ---- Sistema: o que esta máquina aguenta (o documento pede rotear modelos pela RAM/placa de vídeo) ----
@@ -1025,8 +1028,70 @@ function setStartup(on) {
 CFG.routines ||= [];
 const ROUT = { running: new Set() };
 function routinePublic() { return CFG.routines.map(r => ({ ...r })); }
+// ---------- Rotinas com script (criadas pelo agente em ferramentas\rotinas): rodam SEM IA; a IA só entra se der erro ----------
+const ROTINAS_DIR = path.join(DATA, "motor", "casa", ".openclaw", "workspace", "ferramentas", "rotinas");
+function importarRotinasDoAgente() {
+  let arqs = []; try { arqs = fs.readdirSync(ROTINAS_DIR).filter(n => n.toLowerCase().endsWith(".json")); } catch { return; }
+  let mudou = false;
+  for (const n of arqs) {
+    const f = path.join(ROTINAS_DIR, n); let st, j;
+    try { st = fs.statSync(f); j = JSON.parse(fs.readFileSync(f, "utf8").replace(/^\ufeff/, "")); } catch { continue; }
+    const id = "ag-" + n.replace(/\.json$/i, "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 40);
+    let r = CFG.routines.find(x => x.id === id);
+    if (r && r.srcMtime === st.mtimeMs) continue;
+    const script = path.resolve(ROTINAS_DIR, String(j.script || n.replace(/\.json$/i, ".ps1")));
+    if (!script.toLowerCase().startsWith(ROTINAS_DIR.toLowerCase() + path.sep) || !/\.(ps1|mjs)$/i.test(script)) continue;
+    const dados = { name: String(j.nome || j.name || n).slice(0, 80), text: String(j.descricao || j.texto || ("Script " + path.basename(script))).slice(0, 4000), time: /^\d{2}:\d{2}$/.test(j.horario || "") ? j.horario : "08:00",
+      days: (Array.isArray(j.dias) ? j.dias : [1, 2, 3, 4, 5]).map(Number).filter(d => d >= 0 && d <= 6), script,
+      avisar: j.avisar && /^(whatsapp|telegram)$/i.test(j.avisar.canal || "") && String(j.avisar.para || "").trim() ? { canal: String(j.avisar.canal).toLowerCase(), para: String(j.avisar.para).trim() } : null, origem: "agente", srcMtime: st.mtimeMs };
+    if (r) Object.assign(r, dados); else CFG.routines.push({ id, on: true, ...dados });
+    mudou = true;
+  }
+  if (mudou) { saveConfig(); try { ocBroadcast({ type: "routines", list: routinePublic() }); } catch {} }
+}
+setTimeout(importarRotinasDoAgente, 15000); setInterval(importarRotinasDoAgente, 30000);
+function rodarScriptRotina(r) {
+  return new Promise((ok) => {
+    const ps1 = /\.ps1$/i.test(r.script);
+    const args = ps1 ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", r.script] : [r.script];
+    const c = spawn(ps1 ? "powershell.exe" : process.execPath, args, { cwd: path.dirname(r.script), windowsHide: true });
+    let out = ""; const add = (d) => { out += d; if (out.length > 200000) out = out.slice(-100000); };
+    c.stdout.on("data", add); c.stderr.on("data", add);
+    const t = setTimeout(() => { try { c.kill(); } catch {} add("\nERRO: passou de 30 minutos e foi interrompido."); }, 30 * 60000);
+    c.on("error", (e) => add("\nERRO: " + e.message));
+    c.on("close", (code) => { clearTimeout(t); ok({ code, out: out.trim() }); });
+  });
+}
+async function avisarRotina(r, texto, arquivo) {
+  if (!r.avisar || OC.state !== "connected") return;
+  try { await ocReq("send", { to: r.avisar.para, channel: r.avisar.canal, message: texto, ...(arquivo && fs.existsSync(arquivo) ? { mediaUrl: arquivo } : {}), idempotencyKey: "rotina-" + r.id + "-" + Date.now() }, 90000); } catch (e) { diagLog("rotina: não consegui avisar no " + r.avisar.canal + ": " + (e.message || e)); }
+}
 async function runRoutine(r, manual) {
   if (ROUT.running.has(r.id)) return;
+  if (r.script) {
+    ROUT.running.add(r.id); r.lastRun = Date.now(); r.lastStatus = "rodando (script, sem IA)"; saveConfig(); ocBroadcast({ type: "routines", list: routinePublic() });
+    try {
+      if (!fs.existsSync(r.script)) throw new Error("o script da rotina não existe mais: " + r.script);
+      const { code, out } = await rodarScriptRotina(r);
+      r.lastOutput = out.slice(-6000);
+      const okL = (out.match(/^OK:\s*(.*)$/mi) || [])[1], erroL = (out.match(/^ERRO:\s*(.*)$/mi) || [])[1];
+      const arquivos = [...out.matchAll(/^ARQUIVO:\s*(.+)$/gmi)].map(m => m[1].trim());
+      if (code === 0 && !erroL) {
+        r.lastStatus = "ok" + (okL ? ": " + okL.slice(0, 160) : "");
+        await avisarRotina(r, `✅ Rotina "${r.name}": ${okL || "concluída"}`, arquivos[arquivos.length - 1]);
+      } else {
+        r.lastStatus = "erro: " + (erroL || ("o script terminou com código " + code)).slice(0, 200);
+        // Só aqui a IA entra: conserta o script e testa de novo.
+        if (OC.state === "connected") {
+          const key = "agent:main:dashboard:rotina-" + r.id; r.sessionKey = key;
+          await ocReq("chat.send", { sessionKey: key, idempotencyKey: crypto.randomUUID(), message: `[Rotina automática "${r.name}" FALHOU]\nO script ${r.script} terminou com erro. Saída (final):\n${out.slice(-3000)}\n\nDescubra a causa, conserte o script (mesmo arquivo), rode de novo para testar e diga em 2 linhas o que mudou. Não mude o horário da rotina.` }, 60000).catch(() => {});
+        }
+        await avisarRotina(r, `⚠️ Rotina "${r.name}" deu erro: ${(erroL || "falhou").slice(0, 200)}. O agente já está consertando.`);
+      }
+    } catch (e) { r.lastStatus = "erro: " + (e.message || e); }
+    finally { ROUT.running.delete(r.id); saveConfig(); ocBroadcast({ type: "routines", list: routinePublic() }); }
+    return;
+  }
   if (!brand.licenseState().ok) { r.lastStatus = "licença inativa"; saveConfig(); return; }
   ROUT.running.add(r.id);
   r.lastRun = Date.now(); r.lastStatus = "rodando"; saveConfig(); ocBroadcast({ type: "routines", list: routinePublic() });
@@ -1391,7 +1456,7 @@ const server = http.createServer(async (req, res) => {
       const feats = brand.clientFeatures();
       const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/enviar-arquivo", "/api/abrir-chrome", "/api/license/activate", "/api/license/claim", "/api/license/portal", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
-        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/seguranca", "/api/conectores", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
+        "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/seguranca", "/api/conectores", "/api/modo-visivel", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
         || (feats.includes("rotinas") && p === "/api/routines")
         || (feats.includes("remoto") && p === "/api/remote")
@@ -1413,7 +1478,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/suporte") {
       if (req.method === "GET") return send(res, 200, support.status());
       const b = await readBody(req).catch(() => ({}));
-      if (remote.isRemote(req) && ["ativar", "desativar", "criar-equipe", "novo-vinculo", "sair-equipe", "teste-local", "senha-portal", "encerrar"].includes(b.acao)) return send(res, 400, { error: "Faça isso no próprio computador." });
+      if (remote.isRemote(req) && ["ativar", "desativar", "criar-equipe", "novo-vinculo", "sair-equipe", "teste-local", "senha-portal", "encerrar", "bloqueio-ligar", "bloqueio-desligar"].includes(b.acao)) return send(res, 400, { error: "Faça isso no próprio computador." });
       try { return send(res, 200, await support.action(b)); } catch (e) { return send(res, 400, { error: e.message }); }
     }
     if (p === "/api/remote" && req.method === "GET") return send(res, 200, { ...remote.status(), here: remote.isRemote(req) });
@@ -2022,7 +2087,9 @@ const server = http.createServer(async (req, res) => {
       if (b.action === "toggle") { const r = CFG.routines.find(x => x.id === b.id); if (r) { r.on = !!b.on; saveConfig(); } return send(res, 200, { list: routinePublic() }); }
       if (b.action === "run") { const r = CFG.routines.find(x => x.id === b.id); if (!r) return send(res, 404, { error: "rotina não encontrada" }); runRoutine(r, true); return send(res, 200, { list: routinePublic() }); }
       if (b.action === "result") {
-        const r = CFG.routines.find(x => x.id === b.id); if (!r?.sessionKey) return send(res, 200, { text: "" });
+        const r = CFG.routines.find(x => x.id === b.id);
+        if (r?.script && r.lastOutput && !/^erro/.test(r.lastStatus || "")) return send(res, 200, { text: "```\n" + r.lastOutput.slice(-3000) + "\n```" });
+        if (!r?.sessionKey) return send(res, 200, { text: r?.lastOutput ? "```\n" + r.lastOutput.slice(-3000) + "\n```" : "" });
         try { const h = await ocReq("chat.history", { sessionKey: r.sessionKey, limit: 8 }, 30000); const msgs = Array.isArray(h) ? h : (h?.messages || []);
           for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m.role !== "assistant") continue; const c = m.content; const tx = typeof c === "string" ? c : Array.isArray(c) ? c.filter(x => x.type === "text").map(x => x.text).join("") : ""; if (tx.trim() && !/Model Fallback/.test(tx)) return send(res, 200, { text: tx }); }
           return send(res, 200, { text: "" }); } catch (e) { return send(res, 200, { text: "", error: e.message }); }
@@ -2484,6 +2551,14 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) { return send(res, 200, { ok: false, error: e.message || String(e) }); }
       return send(res, 400, { error: "ação inválida" });
+    }
+    // ---------- Modo visível: o agente usa o computador pela tela, como uma pessoa ----------
+    if (p === "/api/modo-visivel") {
+      if (req.method === "GET") return send(res, 200, { ok: true, ligado: motor.modoVisivel() });
+      const b = await readBody(req);
+      motor.setModoVisivel(!!b.ligado);
+      try { espelhoDesligar(); } catch {}
+      return send(res, 200, { ok: true, ligado: motor.modoVisivel() });
     }
     if (p === "/api/agent-skills") {
       const motorDir = path.join(DATA, "motor");
