@@ -294,7 +294,7 @@ class Program {
     return path.dirname(process.execPath);
   }
 
-  const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs"];
+  const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe"];
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
     // Limpa a montagem anterior. No Windows a pasta pode ter caminhos longos (motor\node_modules) ou um arquivo preso

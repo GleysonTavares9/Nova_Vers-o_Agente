@@ -704,8 +704,12 @@ async function readUpload(file) {
   if (file.type.startsWith("image/")) {
     const thumb = await thumbOf(file).catch(() => "");
     if (!S.sample) return { files: { [name + ".txt"]: "(imagem anexada, mas a IA não está disponível para ler)" }, thumb };
-    const r = await S.sample("Descreva esta imagem em português do Brasil para que outro assistente trabalhe com ela sem vê-la. Transcreva TODO o texto visível exatamente (tabelas em formato markdown). Depois descreva o que aparece, números, layout e detalhes relevantes. Nome do arquivo: " + name, { images: [file], modelTier: "default", cache: false });
-    return { files: { [name + ".md"]: `# Leitura da imagem ${name}\n\n` + r.text }, thumb, note: "imagem lida pela IA" };
+    try {
+      const r = await S.sample("Descreva esta imagem em português do Brasil para que outro assistente trabalhe com ela sem vê-la. Transcreva TODO o texto visível exatamente (tabelas em formato markdown). Depois descreva o que aparece, números, layout e detalhes relevantes. Nome do arquivo: " + name, { images: [file], modelTier: "default", cache: false });
+      return { files: { [name + ".md"]: `# Leitura da imagem ${name}\n\n` + r.text }, thumb, note: "imagem lida pela IA" };
+    } catch {
+      return { files: { [name + ".md"]: `# Imagem anexada: ${name}\n\n(Imagem recebida pela Central.)` }, thumb, note: "imagem anexada" };
+    }
   }
   if (e === "pdf") {
     await loadLib("pdf");
@@ -756,6 +760,7 @@ function thumbOf(file) {
 
 /* ================= State ================= */
 const DEFAULT_SKILLS = () => ([
+  { id: "sk-bi-completo", name: "Gerar BI Completo (Power BI + Painel HTML)", when: "Quando o usuário pedir para gerar um BI, dashboard, painel interativo ou relatório visual de uma planilha Excel (.xlsx/.xlsm) ou CSV", text: "1. Inspecione as abas e colunas reais usando node com ferramentas\\ler-planilha.mjs e ferramentas\\powerbi.mjs --colunas (NUNCA passe arquivos .mjs para powershell -File).\n2. Gere e abra o modelo Power BI (.pbit) usando node ferramentas\\powerbi.mjs --dados \"<planilha>\" [--aba \"<aba>\"] --saida \"<arquivo.pbit>\" --visual ... --abrir.\n3. Gere e abra também o painel BI interativo HTML usando node ferramentas\\gerar-bi-html.mjs --dados \"<planilha>\" [--aba \"<aba>\"] --saida \"<Painel_BI.html>\" --abrir.\n4. NUNCA tente criar gráficos clicando manualmente na tela do Power BI Desktop.\n5. Entregue respondendo com os números reais da CONFERÊNCIA impressos pelas ferramentas e os caminhos completos do .pbit e do .html.", on: true },
   { id: "sk-csv", name: "Planilhas no padrão brasileiro", when: "Ao gerar CSV ou tabelas com números", text: "CSV com separador ponto e vírgula (;), vírgula como separador decimal e datas em DD/MM/AAAA. Valores em reais com R$ e duas casas.", on: true },
   { id: "sk-exec", name: "Resumo executivo", when: "Ao entregar relatórios e análises", text: "Comece com a conclusão em uma frase, depois no máximo 5 tópicos com números. Termine com 'Próximo passo recomendado'.", on: true },
   { id: "sk-html", name: "Ferramentas em HTML caprichadas", when: "Ao criar páginas, calculadoras ou painéis", text: "Página única com CSS e JS embutidos, layout responsivo, fonte do sistema, campos com rótulos claros e resultado em destaque. Sem bibliotecas externas.", on: true },
@@ -793,7 +798,7 @@ const PC_PROVIDERS = [
   { name: "AIML API", desc: "Créditos · 300+ modelos com uma chave", free: false, url: "https://aimlapi.com/app/keys" },
   { name: "Ollama", desc: "Grátis · roda no seu PC, sem internet", free: true, url: "https://ollama.com/download" },
 ];
-const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
+const PC_FILES = ["iniciar.cmd", "iniciar.command", "bootstrap.mjs", "LEIA-ME.txt", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "servidor-de-licencas/worker.js", "servidor-de-licencas/wrangler.toml", "servidor-de-licencas/LEIA-ME.txt"];
 // Minimal ZIP writer (stored, no compression): enough to hand the PC package over as one file.
 function makeZip(entries) {
   const crcT = makeZip.t || (makeZip.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
@@ -4330,7 +4335,37 @@ $("form").addEventListener("submit", async (e) => {
 });
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
 $("input").addEventListener("input", autosize);
-$("input").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+function extractClipboardFiles(clipboardData) {
+  if (!clipboardData) return [];
+  const out = [];
+  const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+  const pushFile = (f) => {
+    if (!f) return;
+    if (!f.name || /^image\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name)) {
+      const ext = (f.name && f.name.split(".").pop()) || (f.type && f.type.split("/")[1]) || "png";
+      const cleanExt = ext === "jpeg" ? "jpg" : ext.replace(/[^a-z0-9]/gi, "") || "png";
+      try { out.push(new File([f], `print_${stamp()}.${cleanExt}`, { type: f.type || "image/png" })); return; } catch {}
+    }
+    out.push(f);
+  };
+  for (const f of (clipboardData.files || [])) pushFile(f);
+  if (!out.length) {
+    for (const item of (clipboardData.items || [])) {
+      if (item.kind === "file") pushFile(item.getAsFile());
+    }
+  }
+  return out;
+}
+$("input").addEventListener("paste", (e) => {
+  const fs = extractClipboardFiles(e.clipboardData);
+  if (fs.length) { e.preventDefault(); e.stopPropagation(); addFiles(fs); }
+});
+document.addEventListener("paste", (e) => {
+  const tag = e.target?.tagName;
+  if (e.target !== $("input") && (tag === "INPUT" || tag === "TEXTAREA" || e.target?.isContentEditable)) return;
+  const fs = extractClipboardFiles(e.clipboardData);
+  if (fs.length) { e.preventDefault(); addFiles(fs); }
+});
 $("fileInput").addEventListener("change", (e) => {
   const fs = [...(e.target.files || [])];
   if (fs.length) addFiles(fs); else toast("Nenhum arquivo selecionado.");

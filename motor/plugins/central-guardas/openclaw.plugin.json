@@ -1,0 +1,7 @@
+{
+  "id": "central-guardas",
+  "name": "Central de Agentes - guardas",
+  "description": "Corrige comandos do agente no Windows (PowerShell e acentos) antes de rodar.",
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": true }
+}

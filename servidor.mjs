@@ -128,7 +128,98 @@ async function fetchT(url, opts = {}, ms = 120000) {
 }
 
 /* ---------------- LLM with fallback ---------------- */
-function hasImages(messages) { return messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url")); }
+function hasImages(messages) { return Array.isArray(messages) && messages.some(m => Array.isArray(m.content) && m.content.some(p => p?.type === "image_url")); }
+
+async function extractOcrFromDataUrl(dataUrl) {
+  const m = /^data:image\/([a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(String(dataUrl || ""));
+  if (!m) return { dims: "", text: "" };
+  const rawExt = m[1].toLowerCase();
+  const ext = rawExt === "jpeg" ? "jpg" : /^(png|jpg|bmp|gif|webp)$/.test(rawExt) ? rawExt : "png";
+  const tmpFile = path.join(os.tmpdir(), `cda-ocr-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${ext}`);
+  try {
+    fs.writeFileSync(tmpFile, Buffer.from(m[2], "base64"));
+    if (process.platform !== "win32") return { dims: "", text: "" };
+    const psScript = [
+      `$ErrorActionPreference = 'Stop'`,
+      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
+      `$p = $env:CDA_OCR_IMG`,
+      `Add-Type -AssemblyName System.Drawing`,
+      `$img = [System.Drawing.Image]::FromFile($p)`,
+      `$w = $img.Width; $h = $img.Height`,
+      `$img.Dispose()`,
+      `$lines = @()`,
+      `try {`,
+      `  Add-Type -AssemblyName System.Runtime.WindowsRuntime`,
+      `  $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]`,
+      `  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]`,
+      `  $null = [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType=WindowsRuntime]`,
+      `  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.IsGenericMethod })[0]`,
+      `  function AwaitWinRT($op, $type) { $g = $asTask.MakeGenericMethod($type); $t = $g.Invoke($null, @($op)); $t.Wait(); return $t.Result }`,
+      `  $sf = AwaitWinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])`,
+      `  $stream = AwaitWinRT ($sf.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])`,
+      `  try {`,
+      `    $dec = AwaitWinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])`,
+      `    $sb = AwaitWinRT ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])`,
+      `    $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()`,
+      `    if ($eng) {`,
+      `      $res = AwaitWinRT ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])`,
+      `      foreach ($ln in $res.Lines) { $t = ([string]$ln.Text).Trim(); if ($t) { $lines += $t } }`,
+      `    }`,
+      `  } finally { $stream.Dispose() }`,
+      `} catch {}`,
+      `Write-Output ("DIMS:" + $w + "x" + $h)`,
+      `foreach ($t in $lines) { Write-Output ("LINE:" + $t) }`
+    ].join("\n");
+    const out = await new Promise((resolve) => {
+      execFile(
+        "powershell",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psScript],
+        { timeout: 15000, windowsHide: true, maxBuffer: 4 * 1048576, env: { ...process.env, CDA_OCR_IMG: tmpFile } },
+        (_err, stdout) => resolve(String(stdout || ""))
+      );
+    });
+    let dims = "";
+    const textLines = [];
+    for (const line of out.split(/\r?\n/)) {
+      if (line.startsWith("DIMS:")) dims = line.slice(5).trim();
+      else if (line.startsWith("LINE:")) textLines.push(line.slice(5));
+    }
+    return { dims, text: textLines.join("\n").trim() };
+  } catch {
+    return { dims: "", text: "" };
+  } finally {
+    try { fs.rmSync(tmpFile, { force: true }); } catch {}
+  }
+}
+
+async function convertImageMessagesForTextModel(messages) {
+  if (!Array.isArray(messages)) return messages;
+  const out = [];
+  for (const m of messages) {
+    if (!m || !Array.isArray(m.content) || !m.content.some(p => p?.type === "image_url")) {
+      out.push(m);
+      continue;
+    }
+    const textParts = [];
+    for (const part of m.content) {
+      if (!part) continue;
+      if (part.type === "text" && part.text) {
+        textParts.push(part.text);
+      } else if (part.type === "image_url") {
+        const url = part.image_url?.url || part.image_url || "";
+        const ocr = await extractOcrFromDataUrl(url);
+        const dimInfo = ocr.dims ? ` (${ocr.dims} px)` : "";
+        if (ocr.text) {
+          textParts.push(`[Imagem anexada${dimInfo} — Texto extraído por OCR nativo do Windows]:\n${ocr.text}`);
+        } else {
+          textParts.push(`[Imagem anexada${dimInfo} — Nenhum texto legível detectado pelo OCR nativo do Windows]`);
+        }
+      }
+    }
+    out.push({ ...m, content: textParts.join("\n\n").trim() || "[Imagem anexada]" });
+  }
+  return out;
+}
 async function callProvider(p, body, ms = 120000) {
   const headers = { "content-type": "application/json" };
   if (p.key) headers.authorization = "Bearer " + p.key;
@@ -206,7 +297,7 @@ async function getOllamaProvider(forceRefresh = false) {
   const cloudModel = /[:\-]cloud\b/i.test(cfgModel) ? cfgModel : "";
 
   async function queryModels() {
-    const res = await fetchT("http://127.0.0.1:11434/api/tags", {}, 3000);
+    const res = await fetchT("http://127.0.0.1:11434/api/tags", {}, 8000);
     if (!res.ok) return null;
     const data = await res.json();
     // Modelos físicos baixados para fallback offline (ignora embeddings e aliases :cloud/-cloud).
@@ -215,7 +306,7 @@ async function getOllamaProvider(forceRefresh = false) {
     let chosen = (!cloudModel && cfgModel)
       ? models.find(m => m === cfgModel || m.startsWith(cfgModel.split(":")[0] + ":"))
       : null;
-    if (!chosen && models.length) chosen = models.find(m => /qwen/i.test(m)) || models.find(m => /llama3/i.test(m)) || models.find(m => /gemma/i.test(m)) || models[0];
+    if (!chosen && models.length) chosen = models.find(m => /llama3\.2/i.test(m)) || models.find(m => /qwen/i.test(m) && !/vl/i.test(m)) || models.find(m => /llama3/i.test(m)) || models.find(m => /gemma/i.test(m)) || models[0];
     const fastModel = models.find(m => /llama3\.2/i.test(m)) || models.find(m => /gemma:2b/i.test(m)) || chosen || cloudModel;
     return { model: chosen || cloudModel, fastModel, cloudModel };
   }
@@ -332,14 +423,39 @@ async function callOllamaOffline(ollama, body) {
     }
   }
 
+  const hasImgs = hasImages(offlineBody.messages);
+  const imgTarget = (hasImgs && ollama.fastModel) ? { ...targetOllama, model: ollama.fastModel } : targetOllama;
+  let localBody = offlineBody;
+  if (hasImgs) {
+    localBody = {
+      ...offlineBody,
+      messages: await convertImageMessagesForTextModel(offlineBody.messages),
+      tools: undefined
+    };
+  }
+  const ocrFallbackReply = () => {
+    if (!hasImgs) return null;
+    const chunks = (localBody.messages || [])
+      .filter(m => m?.role === "user" && typeof m.content === "string" && m.content.includes("Texto extraído por OCR nativo do Windows]:"))
+      .map(m => {
+        const idx = m.content.indexOf("[Imagem anexada");
+        return idx >= 0 ? m.content.slice(idx).trim() : m.content.trim();
+      })
+      .filter(Boolean);
+    if (!chunks.length) return null;
+    return { message: { content: chunks[chunks.length - 1], tool_calls: [] }, model: "windows-ocr-local", cloud: false };
+  };
+
   try {
-    const r = await callProvider(targetOllama, offlineBody, 120000);
-    return { ...r, model: targetOllama.model, cloud: false };
+    const r = await callProvider(imgTarget, localBody, 120000);
+    return { ...r, model: imgTarget.model, cloud: false };
   } catch (e) {
+    const ocrReply = ocrFallbackReply();
+    if (ocrReply) return ocrReply;
     // Alguns modelos locais no Ollama não suportam tool calling ou falham no esquema de tools: tenta resposta direta sem tools.
-    if (offlineBody.tools && offlineBody.tools.length) {
-      const r = await callProvider(targetOllama, { ...offlineBody, tools: undefined }, 120000);
-      return { ...r, model: targetOllama.model, cloud: false };
+    if (localBody.tools && localBody.tools.length) {
+      const r = await callProvider(imgTarget, { ...localBody, tools: undefined }, 120000);
+      return { ...r, model: imgTarget.model, cloud: false };
     }
     throw cloudErr && isNetworkFailure(e, e.status) ? cloudErr : e;
   }
