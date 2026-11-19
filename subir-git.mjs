@@ -24,9 +24,18 @@ if (missing) stop("Faltam arquivos no projeto: " + missing[1] + ". Nada foi envi
 const version = (fs.readFileSync(path.join(DIR, "servidor.mjs"), "utf8").match(/const VERSION = "([^"]+)"/) || [])[1] || "?";
 
 // 3) Prepara o envio e bloqueia segredos
+// Relatórios e planilhas da empresa não são código: se já estiverem no Git, saem dele (o arquivo continua no PC).
+const DADOS_RE = /\.(xlsx|xlsm|xls|csv|pbit|pbix)$|(^|\/)Painel_BI[^/]*\.html$|(^|\/)Relat[^/]*rio[^/]*\.html$/i;
+const rastreados = git(["ls-files", "-z"]).out.split("\0").filter(Boolean);
+const tirar = rastreados.filter((f) => DADOS_RE.test(f));
+if (tirar.length) {
+  console.log("  Tirando do Git (continuam no seu PC): " + tirar.join(", "));
+  for (const f of tirar) git(["rm", "--cached", "-q", "--", f]);
+}
 git(["add", "-A"]);
 const staged = git(["diff", "--cached", "--name-only"]).out.split(/\r?\n/).filter(Boolean);
-const forbidden = staged.filter(f => /(^|\/)config\.json$|\.pem$|^motor\/casa\/|^motor\/node_modules\/|^dados\/|^canais\/|^meus-arquivos\/|^ferramentas-msix\/|^instaladores\/|\.(msix|appx|nupkg|apk|aab|exe)$|extensao-pareamento\.txt$/i.test(f));
+const entrando = new Set(git(["diff", "--cached", "--name-only", "--diff-filter=ACMR"]).out.split(/\r?\n/).filter(Boolean)); // remoções não contam
+const forbidden = staged.filter(f => entrando.has(f)).filter(f => DADOS_RE.test(f) || /(^|\/)config\.json$|\.pem$|^motor\/casa\/|^motor\/node_modules\/|^dados\/|^canais\/|^meus-arquivos\/|^ferramentas-msix\/|^instaladores\/|\.(msix|appx|nupkg|apk|aab|exe)$|extensao-pareamento\.txt$/i.test(f));
 if (forbidden.length) { git(["reset", "-q"]); stop("Estes arquivos têm dados privados e NÃO podem ir para o GitHub: " + forbidden.join(", ")); }
 const diff = git(["diff", "--cached", "-U0"]).out;
 const secret = /(sk_live_[0-9a-zA-Z]{10,}|rk_live_[0-9a-zA-Z]{10,}|whsec_[0-9a-zA-Z]{10,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-or-v1-[0-9a-f]{20,}|sk-ant-[0-9A-Za-z_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|CDA-(?!XXXX)[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})/.exec(diff);

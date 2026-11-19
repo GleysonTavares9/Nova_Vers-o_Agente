@@ -53,3 +53,14 @@ motor/chrome-perfil.txt
 # Arquivos temporários e testes locais
 tmp/
 instaladores/_extensao/
+
+# Dados da empresa e relatórios gerados (não são código; ficam só no PC)
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.pbit
+*.pbix
+Painel_BI*.html
+Relat*rio*.html
+CentralAcesso.versao
