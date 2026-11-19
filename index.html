@@ -4247,7 +4247,7 @@ async function vozEnviar(blob) {
     const b64 = await new Promise((r, j) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1] || ""); fr.onerror = j; fr.readAsDataURL(blob); });
     const tr = await api("/api/audio/transcribe", { filename: /ogg/.test(blob.type) ? "voz.ogg" : "voz.webm", contentBase64: b64 });
     const texto = String(tr.text || "").trim();
-    if (!texto || /^\(Áudio /.test(texto)) { vozEstado("ouvindo", "Não entendi. Pode repetir?"); return; }
+    if (!texto || /^\(Áudio /.test(texto)) { if (tr.motivo) toast("Voz: não consegui transcrever — " + tr.motivo); vozEstado("ouvindo", tr.motivo ? "Não consegui transcrever o áudio agora (" + tr.motivo + ")." : "Não entendi. Pode repetir?"); return; }
     if (/^(sair|parar|chega|encerrar)( a)? (conversa|voz)?\.?$/i.test(texto)) { vozDesligar(); return; }
     if (S.running) { toast("O agente ainda está trabalhando na tarefa anterior."); vozEstado("pensando"); return; }
     $("input").value = texto; autosize();

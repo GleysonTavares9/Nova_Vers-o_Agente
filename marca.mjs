@@ -296,7 +296,7 @@ class Program {
 
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
-    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe"];
+    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao"];
     // Limpa a montagem anterior. No Windows a pasta pode ter caminhos longos (motor\node_modules) ou um arquivo preso
     // por antivírus/indexador: tenta de novo, depois esvazia com robocopy e, se ainda assim não der, usa uma pasta nova.
     let stage = path.join(os.tmpdir(), "cda_montagem");
@@ -418,16 +418,9 @@ class Program {
     fs.writeFileSync(lm, `${name}\r\n\r\nPara abrir: use o atalho "${name}" no menu Iniciar ou na área de trabalho.\r\nO ${name} abre numa janela própria. Tudo que o agente cria fica na pasta "meus-arquivos".\r\n${M.contact ? `Suporte: ${M.contact}\r\n` : ""}`);
     if (hasLogo()) { fs.copyFileSync(logoPng(), path.join(app, "marca", "logo.png")); fs.copyFileSync(path.join(LOGO_DIR, "logo.ico"), path.join(app, "marca", "logo.ico")); }
     // A marca do cliente: sem PIN, sem chave privada, sem seus dados; só o que o cliente precisa.
-    let clientFixed = null;
-    if (cfg?.remote?.fixed?.host) {
-      const rawToken = cfg.remote.fixed.token || (cfg.remote.fixed.tokenEnc ? decryptTunnelToken(cfg.remote.fixed.tokenEnc) : "");
-      if (rawToken) {
-        clientFixed = {
-          host: cfg.remote.fixed.host,
-          tokenEnc: encryptTunnelToken(rawToken)
-        };
-      }
-    }
+    // Cada cliente usa o endereço da PRÓPRIA máquina: o endereço fixo do dono (e o token do túnel dele) nunca vai no
+    // instalador. Com o mesmo túnel em vários PCs, a Cloudflare repartiria os acessos entre eles.
+    const clientFixed = null;
     const clientM = { edition: "cliente", appName: name, logoV: M.logoV, plans: M.plans, license: { required: M.license.required, server: M.license.server, publicKey: M.license.publicKey, trialDays: M.license.trialDays }, hiddenSections: M.hiddenSections, contact: M.contact, tiers: M.tiers, clientOff: M.clientOff, fixed: clientFixed };
     fs.writeFileSync(path.join(app, "marca.json"), JSON.stringify(clientM, null, 2));
     const crlf = (t) => t.replace(/\r?\n/g, "\r\n");
@@ -901,5 +894,5 @@ Segurança
     };
   }
 
-  return { buildNow, buildCloudNow, buildCloud, clientFeatures: () => (isOwner() ? ALL_FEATS : feats()), clientFixed: () => M.fixed || null, stageClient, pub, setBrand, unlock, setAdmin, genKeys, activate, enroll, claim, cloud, tiers, licenseState, fetchQuota, updateQuota, build, buildStatus, openBuilds, logoFile: () => (hasLogo() ? logoPng() : ""), appName: () => M.appName, licenseServer: () => M.license.server || "", supportBearer: () => (cfg.machineId ? `${(cfg.license && cfg.license.key) || "trial"}:${cfg.machineId}` : ""), isOwner, requireAdmin };
+  return { buildNow, buildCloudNow, buildCloud, clientFeatures: () => (isOwner() ? ALL_FEATS : feats()), clientFixed: () => null, stageClient, pub, setBrand, unlock, setAdmin, genKeys, activate, enroll, claim, cloud, tiers, licenseState, fetchQuota, updateQuota, build, buildStatus, openBuilds, logoFile: () => (hasLogo() ? logoPng() : ""), appName: () => M.appName, licenseServer: () => M.license.server || "", supportBearer: () => (cfg.machineId ? `${(cfg.license && cfg.license.key) || "trial"}:${cfg.machineId}` : ""), isOwner, requireAdmin };
 }

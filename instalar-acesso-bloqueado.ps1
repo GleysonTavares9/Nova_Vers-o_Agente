@@ -1,4 +1,4 @@
-# Central de Agentes — liga/desliga o "Acesso com o PC bloqueado" (versão do site).
+﻿# Central de Agentes — liga/desliga o "Acesso com o PC bloqueado" (versão do site).
 # Uso:  instalar-acesso-bloqueado.ps1 [-Fonte <pasta>] [-Usuario <SID>]
 #       instalar-acesso-bloqueado.ps1 -Remover
 param(
@@ -76,29 +76,40 @@ try {
   New-Item -ItemType Directory -Force -Path $destino | Out-Null
   $exeDestino = Join-Path $destino 'CentralAcesso.exe'
 
-  # Verificar se já existe executável compilado ou compilar
+  # Usa o CentralAcesso.exe pronto (compilado e, se houver certificado, assinado no PC de quem gera a versão)
+  # quando a versão dele (CentralAcesso.versao) é a mesma do codigo-fonte. Só compila neste PC se faltar ou estiver velho.
   $preCompilado = Join-Path $Fonte 'CentralAcesso.exe'
-  if (Test-Path $preCompilado) {
-    L 'Copiando executavel pre-compilado...'
+  $verArq = Join-Path $Fonte 'CentralAcesso.versao'
+  $src = Join-Path $Fonte 'central-acesso.cs'
+  $verFonte = ''
+  if (Test-Path $src) { $m = [regex]::Match((Get-Content -Raw -Encoding UTF8 $src), 'VERSAO\s*=\s*"([^"]+)"'); if ($m.Success) { $verFonte = $m.Groups[1].Value } }
+  $verPronto = if (Test-Path $verArq) { (Get-Content -Raw $verArq).Trim() } else { '' }
+  $pronto = (Test-Path $preCompilado) -and ($verPronto -ne '') -and (($verFonte -eq '') -or ($verPronto -eq $verFonte))
+  $instalou = $false
+  if ($pronto) {
+    L ('Usando o executavel pronto (versao ' + $verPronto + ')...')
     Copy-Item $preCompilado $exeDestino -Force
+    $instalou = $true
   } else {
-    L 'Compilando CentralAcesso.exe...'
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-    if (-not (Test-Path $csc)) { throw 'Compilador do .NET Framework 4 nao encontrado neste Windows.' }
-
-    $src = Join-Path $Fonte 'central-acesso.cs'
-    if (-not (Test-Path $src)) { throw ("Arquivo fonte nao encontrado: " + $src) }
-
-    $tmp = Join-Path $env:TEMP ('cda-acesso-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-    $exeTmp = Join-Path $tmp 'CentralAcesso.exe'
-    $saida = & $csc /nologo /optimize+ /target:exe /platform:anycpu /out:$exeTmp /r:System.ServiceProcess.dll /r:System.Drawing.dll $src 2>&1
-    if (-not (Test-Path $exeTmp)) { throw ('Falha ao compilar: ' + ($saida -join ' ')) }
-
-    Copy-Item $exeTmp $exeDestino -Force
-    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    if ((Test-Path $csc) -and (Test-Path $src)) {
+      L ('Executavel pronto ausente ou desatualizado (' + $verPronto + ' x ' + $verFonte + '): compilando a partir do codigo-fonte...')
+      $tmp = Join-Path $env:TEMP ('cda-acesso-' + [guid]::NewGuid().ToString('N'))
+      New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+      $exeTmp = Join-Path $tmp 'CentralAcesso.exe'
+      $saida = & $csc /nologo /optimize+ /target:exe /platform:anycpu /out:$exeTmp /r:System.ServiceProcess.dll /r:System.Drawing.dll $src 2>&1
+      if (Test-Path $exeTmp) { Copy-Item $exeTmp $exeDestino -Force; $instalou = $true }
+      else { L ('AVISO: falha ao compilar: ' + ($saida -join ' ')) }
+      Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+    if (-not $instalou -and (Test-Path $preCompilado)) {
+      L 'AVISO: usando o executavel pronto mesmo sem conferir a versao.'
+      Copy-Item $preCompilado $exeDestino -Force
+      $instalou = $true
+    }
   }
+  if (-not $instalou) { throw 'Nao ha CentralAcesso.exe pronto nem compilador do .NET Framework 4 neste Windows.' }
 
   if (-not (Test-Path $exeDestino)) {
     throw 'Executavel nao foi criado no destino.'

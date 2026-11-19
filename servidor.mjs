@@ -45,7 +45,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.25";
+const VERSION = "4.1.26";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -772,6 +772,7 @@ async function transcribeAudioBuffer(filename, buf) {
     { p: CFG.providers.find(x => x.id === "groq"), url: "https://api.groq.com/openai/v1/audio/transcriptions", model: "whisper-large-v3-turbo" },
     { p: CFG.providers.find(x => x.id === "openai"), url: "https://api.openai.com/v1/audio/transcriptions", model: "whisper-1" },
   ];
+  const falhas = [];
   for (const w of whisperTargets) {
     if (!w.p?.enabled || !w.p?.key) continue;
     try {
@@ -779,13 +780,13 @@ async function transcribeAudioBuffer(filename, buf) {
       fd.append("file", new Blob([buf], { type: mime }), path.basename(filename || `audio${ext}`));
       fd.append("model", w.model);
       fd.append("language", "pt");
-      const r = await fetchT(w.url, { method: "POST", headers: { authorization: "Bearer " + w.p.key }, body: fd }, 25000);
-      if (r.ok) {
-        const j = await r.json().catch(() => ({}));
-        if (j?.text && String(j.text).trim()) return { text: String(j.text).trim(), method: w.p.id };
-      }
-    } catch {}
+      const r = await fetchT(w.url, { method: "POST", headers: { authorization: "Bearer " + w.p.key }, body: fd }, 60000);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j?.text && String(j.text).trim()) return { text: String(j.text).trim(), method: w.p.id };
+      falhas.push(`${w.p.id || "nuvem"}: ${r.ok ? "áudio sem fala reconhecida" : (j?.error?.message || j?.error || "HTTP " + r.status)}`);
+    } catch (e) { falhas.push(`${w.p.id || "nuvem"}: ${e?.name === "AbortError" || /abort|timeout/i.test(String(e?.message)) ? "demorou demais" : e?.message || e}`); }
   }
+  if (falhas.length) console.error("[voz] transcrição falhou — " + falhas.join(" | "));
 
   // 2) Gemini multimodal (se configurado)
   const gem = CFG.providers.find(x => x.id === "gemini");
@@ -813,7 +814,8 @@ async function transcribeAudioBuffer(filename, buf) {
         const tx = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join(" ").trim();
         if (tx) return { text: tx, method: "gemini" };
       }
-    } catch {}
+      falhas.push("gemini: HTTP " + r.status);
+    } catch (e) { falhas.push("gemini: " + (e?.message || e)); }
   }
 
   // 3) Fallback 100% offline no Windows (System.Speech.Recognition)
@@ -862,7 +864,8 @@ async function transcribeAudioBuffer(filename, buf) {
 
   return {
     text: `(Áudio "${path.basename(filename || "audio")}" salvo: ${(buf.length / 1024).toFixed(1)} KB. Transcrição automática indisponível offline sem reconhecedor pt-BR/ffmpeg ou chave Whisper/Gemini.)`,
-    method: "metadata-only"
+    method: "metadata-only",
+    motivo: falhas.length ? falhas.join(" | ") : "nenhum serviço de transcrição configurado (ligue a Central ao servidor ou cadastre uma chave Groq/OpenAI/Gemini)",
   };
 }
 
@@ -1260,12 +1263,8 @@ async function clientFixedAddress() {
 }
 // Atualização automática (só na versão de cliente no Windows). Baixa fora da pasta do programa.
 const updater = createUpdater({ dir: path.join(os.tmpdir(), "central-atualizacao-" + crypto.createHash("md5").update(DIR).digest("hex").slice(0, 8)), version: VERSION, enabled: () => !brand.isOwner() && !NUVEM && process.platform === "win32" && !process.env.CDA_MSIX /* versão da Microsoft Store: quem atualiza é a Store */, server: () => (brand.cloud()?.base || "").replace(/\/v1$/, ""), log: (l) => console.log("  " + l) });
-// Se for versão de cliente e a marca trouxe o domínio fixo pronto da Cloudflare:
-if (!brand.isOwner() && !CFG.remote?.fixed?.host && brand.clientFixed?.()) {
-  CFG.remote ||= {};
-  CFG.remote.fixed = brand.clientFixed();
-  saveConfig();
-}
+// Versão de cliente: o endereço fixo nunca vem do instalador (cada cliente configura o da própria máquina, em
+// Configurações → Acesso remoto). Um endereço configurado à mão nesta Central continua valendo normalmente.
 const remote = createRemote({ brand: () => ({ name: brand.appName(), logo: !!brand.logoFile() }), dir: DATA, port: PORT, cfg: CFG, saveConfig, ensureCloudflared: () => channels.ensureCloudflared(), onChange: (st) => ocBroadcast({ type: "remote", ...st }), log: (l) => console.log("  " + l) });
 // Suporte remoto (acesso autônomo para TI + agente híbrido). Veja suporte.mjs.
 const support = createSupport({ dir: DIR, dataDir: DATA, cfg: CFG, saveConfig, server: () => brand.licenseServer(), bearer: () => brand.supportBearer(), appName: () => brand.appName() || "Central de Agentes", version: VERSION, remote,
@@ -1824,7 +1823,7 @@ const server = http.createServer(async (req, res) => {
       if (!b.contentBase64) return send(res, 400, { ok: false, error: "áudio ausente" });
       const buf = Buffer.from(String(b.contentBase64), "base64");
       const tr = await transcribeAudioBuffer(b.filename || "audio.wav", buf);
-      return send(res, 200, { ok: true, text: tr.text, method: tr.method });
+      return send(res, 200, { ok: true, text: tr.text, method: tr.method, ...(tr.motivo ? { motivo: tr.motivo } : {}) });
     }
     if (p === "/api/skills/register" && req.method === "POST") {
       const b = await readBody(req);

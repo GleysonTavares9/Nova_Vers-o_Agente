@@ -27,6 +27,8 @@ using System.Threading;
 
 static class Comum {
     public const int PORTA = 4190;
+    public const string VERSAO = "2026.11.19";
+    public const string EVENTO_SAS = "Global\\CentralAcessoSAS";
     public static readonly string PASTA = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CentralAgentes");
     public static string Log(string s) {
         try { Directory.CreateDirectory(PASTA); File.AppendAllText(Path.Combine(PASTA, "acesso.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + Environment.NewLine); } catch { }
@@ -48,9 +50,27 @@ class Servico : ServiceBase {
     struct STARTUPINFO { public int cb; public string r; public string desk; public string title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, i, o, e; }
     [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hp, ht; public int pid, tid; }
 
-    Thread t; volatile bool parar; Process filho; uint sessaoFilho = 0xFFFFFFFF;
+    [DllImport("sas.dll", SetLastError = true)] static extern void SendSAS(bool asUser);
+
+    Thread t, tSas; volatile bool parar; Process filho; uint sessaoFilho = 0xFFFFFFFF;
     public Servico() { ServiceName = "CentralAcesso"; CanStop = true; }
-    protected override void OnStart(string[] a) { parar = false; t = new Thread(Laco) { IsBackground = true }; t.Start(); Comum.Log("serviço iniciado"); }
+    protected override void OnStart(string[] a) {
+        parar = false;
+        t = new Thread(Laco) { IsBackground = true }; t.Start();
+        tSas = new Thread(LacoSas) { IsBackground = true }; tSas.Start();
+        Comum.Log("serviço iniciado (versão " + Comum.VERSAO + ")");
+    }
+    // O ajudante não é serviço, então pede o Ctrl+Alt+Del para cá por um evento do sistema.
+    void LacoSas() {
+        try {
+            using (var ev = new EventWaitHandle(false, EventResetMode.AutoReset, Comum.EVENTO_SAS)) {
+                while (!parar) {
+                    if (!ev.WaitOne(1000)) continue;
+                    try { SendSAS(false); Comum.Log("Ctrl+Alt+Del enviado pelo serviço"); } catch (Exception e) { Comum.Log("SendSAS: " + e.Message); }
+                }
+            }
+        } catch (Exception e) { Comum.Log("evento SAS: " + e.Message); }
+    }
     protected override void OnStop() { parar = true; MatarFilho(); Comum.Log("serviço parado"); }
     void MatarFilho() { try { if (filho != null && !filho.HasExited) filho.Kill(); } catch { } filho = null; }
     void Laco() {
@@ -94,7 +114,12 @@ static class Ajudante {
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int rop);
-    [DllImport("sas.dll", SetLastError = true)] static extern void SendSAS(bool asUser);
+    [DllImport("user32.dll")] static extern short VkKeyScanEx(char ch, IntPtr layout);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+    [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+    [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
@@ -147,22 +172,53 @@ static class Ajudante {
         if (k.Length >= 2 && k[0] == 'f') { int f; if (int.TryParse(k.Substring(1), out f) && f >= 1 && f <= 12) return (ushort)(0x6F + f); };
         return 0;
     }
-    static INPUT Tecla(ushort vk, bool solta, bool ext = false) { var i = new INPUT { type = 1 }; i.u.k.vk = vk; i.u.k.flags = (solta ? 2u : 0u) | (ext ? 1u : 0u); return i; }
+    // Tecla "de verdade": código virtual + scan code. A caixa de PIN/senha do Windows Hello ignora caracteres Unicode soltos.
+    static INPUT Tecla(ushort vk, bool solta, bool ext = false) { var i = new INPUT { type = 1 }; i.u.k.vk = vk; i.u.k.scan = (ushort)MapVirtualKey(vk, 0); i.u.k.flags = (solta ? 2u : 0u) | (ext ? 1u : 0u); return i; }
+    static INPUT Unicode(char ch, bool solta) { var i = new INPUT { type = 1 }; i.u.k.scan = ch; i.u.k.flags = 4u | (solta ? 2u : 0u); return i; }
     static INPUT Mouse(uint flags, int dx = 0, int dy = 0, uint data = 0) { var i = new INPUT { type = 0 }; i.u.m.dx = dx; i.u.m.dy = dy; i.u.m.flags = flags; i.u.m.data = data; return i; }
-    static void Enviar(params INPUT[] l) { if (l.Length > 0) SendInput((uint)l.Length, l, Marshal.SizeOf(typeof(INPUT))); }
+    static void Enviar(params INPUT[] l) {
+        if (l.Length == 0) return;
+        uint n = SendInput((uint)l.Length, l, Marshal.SizeOf(typeof(INPUT)));
+        if (n != l.Length) Comum.Log("SendInput enviou " + n + "/" + l.Length + " (erro " + Marshal.GetLastWin32Error() + ")");
+    }
+    // Digita um caractere como uma pessoa: letras, números e símbolos do teclado viram teclas reais (com Shift se precisar);
+    // só o que não existe no teclado (emoji, acentos compostos com AltGr) vai como Unicode.
+    static void DigitarChar(char ch, IntPtr layout) {
+        if (ch == '\n' || ch == '\r') { if (ch == '\n') Enviar(Tecla(0x0D, false), Tecla(0x0D, true)); return; }
+        if (ch == '\t') { Enviar(Tecla(0x09, false), Tecla(0x09, true)); return; }
+        ushort vk = 0; bool shift = false;
+        if (ch >= '0' && ch <= '9') vk = (ushort)ch;
+        else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+            vk = (ushort)char.ToUpperInvariant(ch);
+            bool caps = (GetKeyState(0x14) & 1) != 0;
+            shift = char.IsUpper(ch) != caps;
+        } else {
+            short r = VkKeyScanEx(ch, layout);
+            int st = r == -1 ? -1 : (r >> 8) & 0xFF;
+            if (r != -1 && (st & ~1) == 0) { vk = (ushort)(r & 0xFF); shift = (st & 1) != 0; }
+        }
+        if (vk == 0) { Enviar(Unicode(ch, false), Unicode(ch, true)); return; }
+        if (shift) Enviar(Tecla(0x10, false), Tecla(vk, false), Tecla(vk, true), Tecla(0x10, true));
+        else Enviar(Tecla(vk, false), Tecla(vk, true));
+    }
+    static IntPtr LayoutAtivo() { try { return GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero)); } catch { return IntPtr.Zero; } }
 
-    static void DesbloquearTela() {
-        // Tenta SAS oficial do Windows primeiro
-        try { SendSAS(false); } catch { }
-        // Em seguida, simula acordar a tela: pressiona Espaço e Enter para levantar o protetor da Lock Screen
+    static string DesbloquearTela(bool sas) {
+        string tela = NaTelaAtiva(d => d);
+        bool bloq = !string.Equals(tela, "Default", StringComparison.OrdinalIgnoreCase);
+        Comum.Log("desbloquear pedido (tela " + tela + (sas ? ", com Ctrl+Alt+Del" : "") + ")");
+        if (!bloq && !sas) return tela;                       // já está desbloqueado: não mexe em nada
+        if (sas) { try { using (var ev = EventWaitHandle.OpenExisting(Comum.EVENTO_SAS)) ev.Set(); Thread.Sleep(600); } catch (Exception e) { Comum.Log("pedido de Ctrl+Alt+Del falhou: " + e.Message); } }
+        // Levanta a cortina da tela de bloqueio (foto/relógio) e põe o foco no campo de PIN/senha.
         try {
             NaTelaAtiva<int>(desk => {
-                Enviar(Tecla(0x20, false), Tecla(0x20, true)); // Espaço
-                Thread.Sleep(50);
-                Enviar(Tecla(0x0D, false), Tecla(0x0D, true)); // Enter
+                int w = GetSystemMetrics(0), h = GetSystemMetrics(1);
+                SetCursorPos(w / 2, h / 2 + 10); Thread.Sleep(30); SetCursorPos(w / 2, h / 2);
+                Enviar(Tecla(0x20, false), Tecla(0x20, true));   // Espaço
                 return 0;
             });
-        } catch { }
+        } catch (Exception e) { Comum.Log("acordar tela: " + e.Message); }
+        return tela;
     }
 
     // Mesmo formato que a Central usa: [{t:"move|click|wheel|key|text", x, y, b, n, d, key, mods, s}]
@@ -191,7 +247,8 @@ static class Ajudante {
                 }
                 else if (t == "text") {
                     string s = Json.Txt(c, "s"); if (s.Length > 4000) s = s.Substring(0, 4000);
-                    foreach (char ch in s) { var a = new INPUT { type = 1 }; a.u.k.scan = ch; a.u.k.flags = 4; var b2 = a; b2.u.k.flags = 4 | 2; Enviar(a, b2); Thread.Sleep(5); }
+                    var lay = LayoutAtivo();
+                    foreach (char ch in s) { DigitarChar(ch, lay); Thread.Sleep(12); }
                 }
             }
             return 0;
@@ -204,7 +261,7 @@ static class Ajudante {
         if (TOKEN.Length < 32) { Comum.Log("token inválido"); return; }
         var l = new TcpListener(IPAddress.Loopback, Comum.PORTA);
         try { l.Start(); } catch (Exception e) { Comum.Log("porta ocupada: " + e.Message); return; }
-        Comum.Log("ajudante escutando em 127.0.0.1:" + Comum.PORTA);
+        Comum.Log("ajudante escutando em 127.0.0.1:" + Comum.PORTA + " (versão " + Comum.VERSAO + ")");
         while (true) { var c = l.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(_ => Atender(c)); }
     }
     static void Atender(TcpClient cli) {
@@ -235,8 +292,10 @@ static class Ajudante {
                     Entrada(Encoding.UTF8.GetString(corpo, 0, lido));
                     Resp(ns, 200, "application/json", Encoding.UTF8.GetBytes("{\"ok\":true}"));
                 } else if (caminho == "/desbloquear" || caminho == "/sas") {
-                    DesbloquearTela();
-                    Resp(ns, 200, "application/json", Encoding.UTF8.GetBytes("{\"ok\":true}"));
+                    string tela = DesbloquearTela(caminho == "/sas" || p.ContainsKey("sas"));
+                    Resp(ns, 200, "application/json", Encoding.UTF8.GetBytes("{\"ok\":true,\"tela\":\"" + tela + "\",\"versao\":\"" + Comum.VERSAO + "\"}"));
+                } else if (caminho == "/versao") {
+                    Resp(ns, 200, "application/json", Encoding.UTF8.GetBytes("{\"ok\":true,\"versao\":\"" + Comum.VERSAO + "\"}"));
                 } else Resp(ns, 404, "application/json", Encoding.UTF8.GetBytes("{\"error\":\"?\"}"));
             } catch (Exception e) { try { Resp(ns, 500, "application/json", Encoding.UTF8.GetBytes("{\"error\":\"" + e.Message.Replace("\"", "'").Replace("\\", "/") + "\"}")); } catch { } }
         }
