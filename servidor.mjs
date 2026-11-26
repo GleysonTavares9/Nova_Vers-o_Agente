@@ -17,6 +17,7 @@ import { createBrowserLive } from "./navegador.mjs";
 import { createBrand } from "./marca.mjs";
 import { buildXlsx } from "./xlsx.mjs";
 import { createUpdater } from "./atualizador.mjs";
+import { criarMascote } from "./mascote.mjs";
 import {
   criarDetectorAntiLoop,
   invocarCerebroDoAgente,
@@ -45,7 +46,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.26";
+const VERSION = "4.1.27";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -953,7 +954,7 @@ setInterval(async () => {
     const ativo = list.some(x => x && (x.hasActiveRun === true || x.status === "running") && !(DESK.hb.has(x.key) && Date.now() - DESK.hb.get(x.key) < 600000));
     // Confirma em duas consultas seguidas (3 s): dá tempo de saber se é só a checagem automática.
     DESK.seen = ativo ? (DESK.seen || 0) + 1 : 0;
-    if (ativo && DESK.seen >= 2) { DESK.active.set("poll", Date.now()); deskOverlay(true); }
+    if (ativo && DESK.seen >= 2) { DESK.active.set("poll", Date.now()); deskOverlay(true); try { mascote.ocupado(true); } catch {} }
     else if (!ativo && DESK.active.has("poll")) { DESK.active.delete("poll"); deskCheck(); }
   } catch {}
 }, 3000);
@@ -969,6 +970,7 @@ OC_HOOKS.add((ev, p) => {
     if (ev === "chat" && ["final", "aborted", "error"].includes(p?.state)) { DESK.hbRuns.delete(p.runId); if (p.sessionKey) DESK.hb.delete(p.sessionKey); }
     return;
   }
+  try { mascote.evento(ev, p); } catch {}
   if (ev === "chat") {
     if (["final", "aborted", "error"].includes(p?.state)) { DESK.active.delete(key); if (p?.runId) DESK.active.delete(p.runId); const now = Date.now(); for (const [k, t] of DESK.active) if (now - t > 5000) DESK.active.delete(k); deskCheck(); }
     return;
@@ -985,6 +987,13 @@ const PROMESSA = { tools: new Map(), cont: new Map(), tent: new Map() };
 const PROMESSA_RE = /(estou (abrindo|acessando|entrando|fazendo|criando|verificando|buscando|procurando|preparando|gerando|enviando|lendo|analisando|pesquisando)|vou (abrir|acessar|entrar|fazer|criar|verificar|buscar|procurar|preparar|gerar|enviar|ler|analisar|checar|pesquisar|conferir)|um momento|s[oó] um instante|aguarde|j[aá] (te )?(volto|retorno|envio|mando)|em instantes|agora mesmo)/i;
 const PROMESSA_MSG = "[Aviso da Central] Sua última resposta anunciou uma ação, mas a rodada terminou sem executar nenhuma ferramenta. Faça AGORA o que foi pedido, de verdade, usando as ferramentas. Não anuncie de novo: execute e responda só com o resultado real. Se faltar uma informação indispensável, pergunte de forma objetiva.";
 const textoMsg = (m) => { const c = m?.content; if (typeof c === "string") return c; return Array.isArray(c) ? c.filter(b => b?.type === "text").map(b => b.text || "").join("\n") : ""; };
+// Mascote na área de trabalho: mostra o que o agente está fazendo e recebe tarefas rápidas.
+const mascote = criarMascote({
+  DIR, DATA, porta: PORT, nomeApp: () => brand.appName(), ocReq, textoMsg,
+  temJanela: () => OC.listeners.size > 0,
+  avisarApp: (ev) => ocBroadcast(ev),
+  abrirApp: () => openAppWindow(`http://127.0.0.1:${PORT}`),
+});
 OC_HOOKS.add((ev, p) => {
   try {
     if (!p?.runId || p?.isHeartbeat === true || DESK.hbRuns.has(p.runId)) return;
@@ -1029,6 +1038,8 @@ const DATA_DIR = path.join(DATA, "dados");
 // ---------- Conectores: catálogo pronto (serviços oficiais com login próprio — a Central nunca vê senha) ----------
 const CONECTORES_LOGIN = new Map();
 const CONECTORES_STATUS = { t: 0, porNome: {}, rodando: null, erro: "" };
+// Conector do GitHub (próprio da Central, sem dependências): escrito em motor/conectores ao conectar.
+const CENTRAL_GITHUB_MJS = "// Central de Agentes — conector do GitHub (MCP por stdio, sem dependências).\n// Repositórios, arquivos, commits, issues, pull requests, GitHub Actions (CI) e releases, pela API oficial do GitHub.\n// O token fica guardado criptografado pelo Windows (DPAPI) em github.json; só este usuário deste PC abre.\n// Uso: node central-github.mjs --config <github.json> [--testar]\nimport fs from \"node:fs\";\nimport { execFile } from \"node:child_process\";\n\nconst arg = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : \"\"; };\nlet CFG = {}; try { CFG = JSON.parse(fs.readFileSync(arg(\"--config\"), \"utf8\")); } catch {}\nconst API = \"https://api.github.com\";\nconst LOG = (s) => { try { process.stderr.write(\"[central-github] \" + s + \"\\n\"); } catch {} };\n\nfunction ps(script, input = \"\", timeout = 30000) {\n  return new Promise((resolve) => {\n    const c = execFile(\"powershell.exe\", [\"-NoProfile\", \"-NonInteractive\", \"-ExecutionPolicy\", \"Bypass\", \"-Command\", \"$ErrorActionPreference='Stop';\" + script], { timeout, windowsHide: true }, (err, out) => resolve({ ok: !err, out: String(out || \"\") }));\n    if (input) c.stdin.write(input); c.stdin.end();\n  });\n}\nlet TOKEN = null;\nasync function token() {\n  if (TOKEN) return TOKEN;\n  if (process.env.CDA_GITHUB_TESTE_TOKEN) return (TOKEN = process.env.CDA_GITHUB_TESTE_TOKEN);\n  if (!CFG.tokenDpapi) throw new Error(\"GitHub não conectado. Peça ao dono para abrir Conectores > GitHub na Central.\");\n  const r = await ps(\"Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect($b,$null,'CurrentUser')))\", CFG.tokenDpapi);\n  if (!r.ok || !r.out.trim()) throw new Error(\"Não consegui abrir o token guardado do GitHub. Peça ao dono para conectar de novo em Conectores > GitHub.\");\n  return (TOKEN = Buffer.from(r.out.trim(), \"base64\").toString(\"utf8\").trim());\n}\nasync function gh(metodo, rota, corpo, aceitar) {\n  const r = await fetch(rota.startsWith(\"http\") ? rota : API + rota, {\n    method: metodo,\n    headers: { authorization: \"Bearer \" + (await token()), accept: aceitar || \"application/vnd.github+json\", \"x-github-api-version\": \"2022-11-28\", \"user-agent\": \"CentralDeAgentes\", ...(corpo ? { \"content-type\": \"application/json\" } : {}) },\n    body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(45000),\n  });\n  if (r.status === 204) return {};\n  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch {}\n  if (!r.ok) {\n    const msg = j?.message || txt.slice(0, 200);\n    if (r.status === 401) throw new Error(\"O token do GitHub é inválido ou venceu. Peça ao dono para gerar outro e conectar de novo em Conectores > GitHub.\");\n    if (r.status === 403 && /rate limit/i.test(msg)) throw new Error(\"Limite de uso da API do GitHub atingido; tente de novo em alguns minutos.\");\n    if (r.status === 403 || r.status === 404) throw new Error(`Sem acesso (${r.status}): ${msg}. Confira se o repositório existe e se o token tem permissão para ele.`);\n    if (r.status === 422) throw new Error(\"O GitHub recusou: \" + msg + (j?.errors ? \" — \" + JSON.stringify(j.errors).slice(0, 300) : \"\"));\n    throw new Error(`GitHub respondeu ${r.status}: ${msg}`);\n  }\n  return j ?? txt;\n}\nconst repoDe = (r) => { r = String(r || \"\").trim().replace(/^https?:\\/\\/github\\.com\\//i, \"\").replace(/\\.git$/, \"\").replace(/\\/+$/, \"\"); if (!r) throw new Error('Informe o repositório (\"dono/nome\").'); return r.includes(\"/\") ? r : `${CFG.usuario}/${r}`; };\nconst dt = (s) => (s ? new Date(s).toLocaleString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", dateStyle: \"short\", timeStyle: \"short\" }) : \"-\");\nconst corta = (s, n = 1500) => { s = String(s || \"\").trim(); return s.length > n ? s.slice(0, n) + \"… (cortado)\" : s; };\nconst n = (x, def, max) => Math.min(max, Math.max(1, Number(x) || def));\nconst STATUS = { success: \"✅ sucesso\", failure: \"❌ falhou\", cancelled: \"⏹ cancelado\", skipped: \"⏭ pulado\", timed_out: \"⏱ tempo esgotado\", action_required: \"⚠️ precisa de ação\", neutral: \"• neutro\", startup_failure: \"❌ falhou ao iniciar\" };\nconst st = (run) => (run.status === \"completed\" ? STATUS[run.conclusion] || run.conclusion : run.status === \"in_progress\" ? \"⏳ rodando\" : \"🕓 \" + run.status);\n\nconst T = (name, description, properties = {}, required = [], escreve = false) => ({ name, description, inputSchema: { type: \"object\", properties, required }, annotations: { readOnlyHint: !escreve, destructiveHint: escreve } });\nconst R = { repo: { type: \"string\", description: 'Repositório \"dono/nome\" (ou só \"nome\" se for do dono)' } };\nconst TOOLS = [\n  T(\"github_eu\", \"Quem está conectado no GitHub e um resumo da conta.\"),\n  T(\"github_repos_listar\", \"Lista repositórios do dono (ou de uma organização), do mais recente para o mais antigo.\", { dono: { type: \"string\", description: \"usuário ou organização (padrão: o dono)\" }, busca: { type: \"string\" }, quantidade: { type: \"number\" } }),\n  T(\"github_repo_info\", \"Detalhes de um repositório: descrição, branch principal, estrelas, issues e PRs abertos, último push.\", R, [\"repo\"]),\n  T(\"github_arquivo_ler\", \"Lê um arquivo (ou lista uma pasta) do repositório.\", { ...R, caminho: { type: \"string\", description: \"caminho no repositório; vazio = raiz\" }, ref: { type: \"string\", description: \"branch, tag ou commit (padrão: principal)\" } }, [\"repo\"]),\n  T(\"github_commits_listar\", \"Últimos commits de um repositório/branch.\", { ...R, branch: { type: \"string\" }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_issues_listar\", \"Lista issues (sem os PRs).\", { ...R, estado: { type: \"string\", enum: [\"abertas\", \"fechadas\", \"todas\"] }, quantidade: { type: \"number\" }, rotulo: { type: \"string\" } }, [\"repo\"]),\n  T(\"github_issue_ver\", \"Mostra uma issue ou PR com os comentários.\", { ...R, numero: { type: \"number\" } }, [\"repo\", \"numero\"]),\n  T(\"github_prs_listar\", \"Lista pull requests.\", { ...R, estado: { type: \"string\", enum: [\"abertos\", \"fechados\", \"todos\"] }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_pr_ver\", \"Detalhes de um pull request: arquivos alterados, revisões e situação do CI.\", { ...R, numero: { type: \"number\" } }, [\"repo\", \"numero\"]),\n  T(\"github_actions_listar\", \"Últimas execuções do GitHub Actions (CI): status, branch, quando e link.\", { ...R, branch: { type: \"string\" }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_actions_detalhe\", \"Jobs e etapas de uma execução do Actions, mostrando onde falhou (e o final do log da etapa que falhou).\", { ...R, run_id: { type: \"number\" } }, [\"repo\", \"run_id\"]),\n  T(\"github_releases_listar\", \"Lista as versões publicadas (releases).\", { ...R, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_buscar_codigo\", \"Busca um texto no código (em um repositório ou em todos do dono).\", { consulta: { type: \"string\" }, repo: { type: \"string\" } }, [\"consulta\"]),\n  T(\"github_issue_criar\", \"Cria uma issue. (Pede confirmação do dono.)\", { ...R, titulo: { type: \"string\" }, texto: { type: \"string\" }, rotulos: { type: \"array\", items: { type: \"string\" } } }, [\"repo\", \"titulo\"], true),\n  T(\"github_comentar\", \"Comenta numa issue ou pull request. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, texto: { type: \"string\" } }, [\"repo\", \"numero\", \"texto\"], true),\n  T(\"github_issue_estado\", \"Fecha ou reabre uma issue/PR. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, estado: { type: \"string\", enum: [\"fechar\", \"reabrir\"] } }, [\"repo\", \"numero\", \"estado\"], true),\n  T(\"github_pr_criar\", \"Abre um pull request de uma branch para outra. (Pede confirmação do dono.)\", { ...R, titulo: { type: \"string\" }, de: { type: \"string\", description: \"branch com as mudanças\" }, para: { type: \"string\", description: \"branch de destino (padrão: principal)\" }, texto: { type: \"string\" }, rascunho: { type: \"boolean\" } }, [\"repo\", \"titulo\", \"de\"], true),\n  T(\"github_pr_merge\", \"Faz o merge de um pull request. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, metodo: { type: \"string\", enum: [\"merge\", \"squash\", \"rebase\"] } }, [\"repo\", \"numero\"], true),\n  T(\"github_actions_reexecutar\", \"Roda de novo uma execução do Actions (só os jobs que falharam, por padrão). (Pede confirmação do dono.)\", { ...R, run_id: { type: \"number\" }, tudo: { type: \"boolean\" } }, [\"repo\", \"run_id\"], true),\n  T(\"github_release_criar\", \"Publica uma versão (release) a partir de uma tag. (Pede confirmação do dono.)\", { ...R, tag: { type: \"string\" }, titulo: { type: \"string\" }, texto: { type: \"string\" }, rascunho: { type: \"boolean\" }, gerar_notas: { type: \"boolean\" } }, [\"repo\", \"tag\"], true),\n];\n\nasync function executar(nome, a) {\n  if (nome === \"github_eu\") { const u = await gh(\"GET\", \"/user\"); return `Conectado como ${u.login}${u.name ? \" (\" + u.name + \")\" : \"\"} · ${u.public_repos} repositórios públicos${u.total_private_repos != null ? \", \" + u.total_private_repos + \" privados\" : \"\"} · ${u.html_url}`; }\n  if (nome === \"github_repos_listar\") {\n    const q = n(a.quantidade, 20, 100); const dono = String(a.dono || \"\").trim();\n    let l = dono && dono.toLowerCase() !== String(CFG.usuario || \"\").toLowerCase() ? await gh(\"GET\", `/users/${encodeURIComponent(dono)}/repos?sort=pushed&per_page=100`) : await gh(\"GET\", `/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member`);\n    if (a.busca) l = l.filter((r) => (r.full_name + \" \" + (r.description || \"\")).toLowerCase().includes(String(a.busca).toLowerCase()));\n    if (!l.length) return \"Nenhum repositório encontrado.\";\n    return l.slice(0, q).map((r) => `• ${r.full_name}${r.private ? \" 🔒\" : \"\"} — ${r.description || \"sem descrição\"} · último push ${dt(r.pushed_at)} · ${r.open_issues_count} issues/PRs abertos`).join(\"\\n\");\n  }\n  if (nome === \"github_repo_info\") {\n    const r = await gh(\"GET\", `/repos/${repoDe(a.repo)}`);\n    const prs = await gh(\"GET\", `/repos/${r.full_name}/pulls?state=open&per_page=100`).catch(() => []);\n    return `${r.full_name}${r.private ? \" (privado)\" : \"\"}\\n${r.description || \"\"}\\nBranch principal: ${r.default_branch} · ⭐ ${r.stargazers_count} · issues abertas: ${r.open_issues_count - prs.length} · PRs abertos: ${prs.length}\\nLinguagem: ${r.language || \"-\"} · último push: ${dt(r.pushed_at)}\\n${r.html_url}`;\n  }\n  if (nome === \"github_arquivo_ler\") {\n    const c = await gh(\"GET\", `/repos/${repoDe(a.repo)}/contents/${String(a.caminho || \"\").replace(/^\\/+/, \"\").split(\"/\").map(encodeURIComponent).join(\"/\")}${a.ref ? \"?ref=\" + encodeURIComponent(a.ref) : \"\"}`);\n    if (Array.isArray(c)) return c.map((x) => `${x.type === \"dir\" ? \"📁\" : \"📄\"} ${x.path}${x.type === \"file\" ? \" (\" + x.size + \" bytes)\" : \"\"}`).join(\"\\n\") || \"(pasta vazia)\";\n    if (c.encoding === \"base64\") { const t = Buffer.from(c.content, \"base64\").toString(\"utf8\"); return `${c.path} (${c.size} bytes)\\n\\n${corta(t, 60000)}`; }\n    return `${c.path}: arquivo grande ou binário (${c.size} bytes). Baixe em ${c.download_url || c.html_url}`;\n  }\n  if (nome === \"github_commits_listar\") {\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/commits?per_page=${n(a.quantidade, 15, 100)}${a.branch ? \"&sha=\" + encodeURIComponent(a.branch) : \"\"}`);\n    return l.map((c) => `• ${c.sha.slice(0, 7)} ${dt(c.commit.author?.date)} ${c.commit.author?.name || \"\"}: ${c.commit.message.split(\"\\n\")[0]}`).join(\"\\n\") || \"Sem commits.\";\n  }\n  if (nome === \"github_issues_listar\") {\n    const est = { abertas: \"open\", fechadas: \"closed\", todas: \"all\" }[a.estado] || \"open\";\n    const l = (await gh(\"GET\", `/repos/${repoDe(a.repo)}/issues?state=${est}&per_page=100${a.rotulo ? \"&labels=\" + encodeURIComponent(a.rotulo) : \"\"}`)).filter((i) => !i.pull_request);\n    if (!l.length) return \"Nenhuma issue.\";\n    return l.slice(0, n(a.quantidade, 20, 100)).map((i) => `• #${i.number} ${i.state === \"open\" ? \"🟢\" : \"⚪\"} ${i.title} — ${i.user?.login} · ${dt(i.updated_at)}${i.labels?.length ? \" · \" + i.labels.map((x) => x.name).join(\", \") : \"\"}${i.comments ? \" · 💬\" + i.comments : \"\"}`).join(\"\\n\");\n  }\n  if (nome === \"github_issue_ver\") {\n    const repo = repoDe(a.repo); const i = await gh(\"GET\", `/repos/${repo}/issues/${Number(a.numero)}`);\n    const cs = i.comments ? await gh(\"GET\", `/repos/${repo}/issues/${Number(a.numero)}/comments?per_page=30`) : [];\n    return `#${i.number} ${i.pull_request ? \"(PR) \" : \"\"}${i.title} — ${i.state === \"open\" ? \"aberta\" : \"fechada\"}\\nPor ${i.user?.login} em ${dt(i.created_at)}${i.assignees?.length ? \" · responsável: \" + i.assignees.map((x) => x.login).join(\", \") : \"\"}\\n${i.html_url}\\n\\n${corta(i.body, 4000) || \"(sem descrição)\"}${cs.length ? \"\\n\\nComentários:\\n\" + cs.map((c) => `— ${c.user?.login} (${dt(c.created_at)}): ${corta(c.body, 800)}`).join(\"\\n\") : \"\"}`;\n  }\n  if (nome === \"github_prs_listar\") {\n    const est = { abertos: \"open\", fechados: \"closed\", todos: \"all\" }[a.estado] || \"open\";\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/pulls?state=${est}&per_page=${n(a.quantidade, 20, 100)}`);\n    return l.map((p) => `• #${p.number} ${p.draft ? \"📝 \" : \"\"}${p.title} — ${p.user?.login} · ${p.head.ref} → ${p.base.ref} · ${p.merged_at ? \"✅ merge feito\" : p.state === \"open\" ? \"🟢 aberto\" : \"⚪ fechado\"} · ${dt(p.updated_at)}`).join(\"\\n\") || \"Nenhum pull request.\";\n  }\n  if (nome === \"github_pr_ver\") {\n    const repo = repoDe(a.repo), num = Number(a.numero);\n    const p = await gh(\"GET\", `/repos/${repo}/pulls/${num}`);\n    const [arqs, revs, checks] = await Promise.all([gh(\"GET\", `/repos/${repo}/pulls/${num}/files?per_page=100`).catch(() => []), gh(\"GET\", `/repos/${repo}/pulls/${num}/reviews`).catch(() => []), gh(\"GET\", `/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=50`).catch(() => ({ check_runs: [] }))]);\n    const cr = checks.check_runs || [];\n    return `PR #${p.number}: ${p.title} (${p.head.ref} → ${p.base.ref}) — ${p.merged ? \"merge feito\" : p.state === \"open\" ? \"aberto\" : \"fechado\"}${p.draft ? \" · rascunho\" : \"\"}\\nPor ${p.user?.login} · ${dt(p.created_at)} · pode fazer merge: ${p.mergeable === null ? \"calculando\" : p.mergeable ? \"sim\" : \"NÃO (conflito)\"}\\n+${p.additions} −${p.deletions} em ${p.changed_files} arquivo(s)\\n${p.html_url}\\n\\n${corta(p.body, 2500) || \"(sem descrição)\"}\\n\\nArquivos:\\n${arqs.slice(0, 40).map((f) => `• ${f.filename} (${f.status}, +${f.additions} −${f.deletions})`).join(\"\\n\")}${arqs.length > 40 ? `\\n… e mais ${arqs.length - 40}` : \"\"}\\n\\nRevisões: ${revs.length ? revs.map((r) => `${r.user?.login}: ${r.state}`).join(\" · \") : \"nenhuma\"}\\nCI: ${cr.length ? cr.map((c) => `${c.name} ${c.status === \"completed\" ? STATUS[c.conclusion] || c.conclusion : \"⏳ \" + c.status}`).join(\" · \") : \"sem verificações\"}`;\n  }\n  if (nome === \"github_actions_listar\") {\n    const j = await gh(\"GET\", `/repos/${repoDe(a.repo)}/actions/runs?per_page=${n(a.quantidade, 10, 50)}${a.branch ? \"&branch=\" + encodeURIComponent(a.branch) : \"\"}`);\n    const l = j.workflow_runs || [];\n    return l.map((r) => `• run ${r.id} · ${st(r)} · ${r.name} · ${r.head_branch} · ${r.event} · ${dt(r.created_at)} · ${r.html_url}`).join(\"\\n\") || \"Nenhuma execução do Actions.\";\n  }\n  if (nome === \"github_actions_detalhe\") {\n    const repo = repoDe(a.repo), id = Number(a.run_id);\n    const run = await gh(\"GET\", `/repos/${repo}/actions/runs/${id}`);\n    const jobs = (await gh(\"GET\", `/repos/${repo}/actions/runs/${id}/jobs?per_page=50`)).jobs || [];\n    let out = `Run ${id} · ${run.name} · ${st(run)} · ${run.head_branch} @ ${run.head_sha.slice(0, 7)} · ${dt(run.created_at)}\\n${run.html_url}\\n`;\n    for (const jb of jobs) {\n      out += `\\nJob \"${jb.name}\": ${st(jb)}`;\n      const falhas = (jb.steps || []).filter((s) => s.conclusion === \"failure\");\n      for (const s of falhas) out += `\\n   ❌ etapa ${s.number}: ${s.name}`;\n      if (jb.conclusion === \"failure\") {\n        try { const log = await gh(\"GET\", `/repos/${repo}/actions/jobs/${jb.id}/logs`, null, \"text/plain\"); const linhas = String(log).split(/\\r?\\n/).map((l) => l.replace(/^\\S+Z /, \"\")); const k = linhas.findIndex((l) => /##\\[error\\]/.test(l)); const trecho = k >= 0 ? linhas.slice(Math.max(0, k - 25), k + 5) : linhas.slice(-30); out += \"\\n   Trecho do log:\\n\" + trecho.map((l) => \"   | \" + l.slice(0, 220)).join(\"\\n\"); } catch (e) { out += `\\n   (não consegui ler o log: ${e.message})`; }\n      }\n    }\n    return out;\n  }\n  if (nome === \"github_releases_listar\") {\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/releases?per_page=${n(a.quantidade, 10, 50)}`);\n    return l.map((r) => `• ${r.tag_name}${r.name && r.name !== r.tag_name ? \" — \" + r.name : \"\"}${r.draft ? \" (rascunho)\" : \"\"}${r.prerelease ? \" (pré-versão)\" : \"\"} · ${dt(r.published_at || r.created_at)} · ${r.assets?.length || 0} arquivo(s) · ${r.html_url}`).join(\"\\n\") || \"Nenhuma release.\";\n  }\n  if (nome === \"github_buscar_codigo\") {\n    const q = String(a.consulta || \"\").trim(); if (!q) throw new Error(\"Diga o que procurar.\");\n    const escopo = a.repo ? `repo:${repoDe(a.repo)}` : `user:${CFG.usuario}`;\n    const j = await gh(\"GET\", `/search/code?per_page=20&q=${encodeURIComponent(q + \" \" + escopo)}`);\n    return (j.items || []).map((i) => `• ${i.repository.full_name}: ${i.path} — ${i.html_url}`).join(\"\\n\") || \"Nada encontrado (a busca do GitHub só indexa a branch principal).\";\n  }\n  // ---- ações que mudam algo (a Central pede a confirmação do dono antes) ----\n  if (nome === \"github_issue_criar\") { const i = await gh(\"POST\", `/repos/${repoDe(a.repo)}/issues`, { title: String(a.titulo), body: String(a.texto || \"\"), ...(a.rotulos?.length ? { labels: a.rotulos } : {}) }); return `Issue criada: #${i.number} ${i.title} — ${i.html_url}`; }\n  if (nome === \"github_comentar\") { const c = await gh(\"POST\", `/repos/${repoDe(a.repo)}/issues/${Number(a.numero)}/comments`, { body: String(a.texto) }); return `Comentário publicado: ${c.html_url}`; }\n  if (nome === \"github_issue_estado\") { const i = await gh(\"PATCH\", `/repos/${repoDe(a.repo)}/issues/${Number(a.numero)}`, { state: a.estado === \"reabrir\" ? \"open\" : \"closed\" }); return `#${i.number} agora está ${i.state === \"open\" ? \"aberta\" : \"fechada\"}: ${i.html_url}`; }\n  if (nome === \"github_pr_criar\") {\n    const repo = repoDe(a.repo); const base = a.para || (await gh(\"GET\", `/repos/${repo}`)).default_branch;\n    const p = await gh(\"POST\", `/repos/${repo}/pulls`, { title: String(a.titulo), head: String(a.de), base, body: String(a.texto || \"\"), draft: !!a.rascunho });\n    return `Pull request aberto: #${p.number} ${p.title} (${p.head.ref} → ${p.base.ref}) — ${p.html_url}`;\n  }\n  if (nome === \"github_pr_merge\") { const r = await gh(\"PUT\", `/repos/${repoDe(a.repo)}/pulls/${Number(a.numero)}/merge`, { merge_method: [\"squash\", \"rebase\"].includes(a.metodo) ? a.metodo : \"merge\" }); return r.merged ? `Merge feito no PR #${a.numero} (${r.sha?.slice(0, 7)}).` : \"O GitHub não fez o merge: \" + (r.message || \"\"); }\n  if (nome === \"github_actions_reexecutar\") { await gh(\"POST\", `/repos/${repoDe(a.repo)}/actions/runs/${Number(a.run_id)}/${a.tudo ? \"rerun\" : \"rerun-failed-jobs\"}`); return `Execução ${a.run_id} mandada rodar de novo${a.tudo ? \"\" : \" (só os jobs que falharam)\"}. Confira em alguns minutos com github_actions_listar.`; }\n  if (nome === \"github_release_criar\") { const r = await gh(\"POST\", `/repos/${repoDe(a.repo)}/releases`, { tag_name: String(a.tag), name: String(a.titulo || a.tag), body: String(a.texto || \"\"), draft: !!a.rascunho, generate_release_notes: a.gerar_notas !== false && !a.texto }); return `Release ${r.draft ? \"(rascunho) \" : \"\"}criada: ${r.tag_name} — ${r.html_url}`; }\n  throw new Error(\"Ferramenta desconhecida: \" + nome);\n}\n\nconst responder = (id, result, error) => process.stdout.write(JSON.stringify(error ? { jsonrpc: \"2.0\", id, error } : { jsonrpc: \"2.0\", id, result }) + \"\\n\");\nasync function tratar(msg) {\n  const { id, method, params } = msg;\n  if (method === \"initialize\") return responder(id, { protocolVersion: params?.protocolVersion || \"2025-06-18\", capabilities: { tools: {} }, serverInfo: { name: \"central-github\", version: \"1.0.0\" }, instructions: `GitHub do dono (${CFG.usuario || \"?\"}). Ler é livre; criar issue, comentar, fechar, abrir PR, merge, rodar CI de novo e publicar release mudam o GitHub e passam pela confirmação do dono. Repositório \"nome\" sem dono = do próprio dono.` });\n  if (method === \"ping\") return responder(id, {});\n  if (method === \"tools/list\") return responder(id, { tools: TOOLS });\n  if (method === \"tools/call\") {\n    try { return responder(id, { content: [{ type: \"text\", text: String(await executar(params?.name, params?.arguments || {})) }] }); }\n    catch (e) { return responder(id, { content: [{ type: \"text\", text: \"Erro: \" + (e?.message || e) }], isError: true }); }\n  }\n  if (id !== undefined && id !== null) responder(id, null, { code: -32601, message: \"Método não suportado: \" + method });\n}\nif (process.argv.includes(\"--testar\")) {\n  executar(\"github_eu\", {}).then((t) => { process.stdout.write(\"OK\\n\" + t + \"\\n\"); process.exit(0); }, (e) => { process.stdout.write(\"ERRO \" + (e?.message || e) + \"\\n\"); process.exit(1); });\n} else {\n  let entrada = \"\"; process.stdin.setEncoding(\"utf8\");\n  process.stdin.on(\"data\", (d) => { entrada += d; let i; while ((i = entrada.indexOf(\"\\n\")) >= 0) { const l = entrada.slice(0, i).trim(); entrada = entrada.slice(i + 1); if (!l) continue; try { tratar(JSON.parse(l)); } catch (e) { LOG(\"mensagem inválida: \" + e.message); } } });\n  process.stdin.on(\"end\", () => process.exit(0));\n}\n";
 const CONECTORES_CATALOGO = [
   { id: "notion", nome: "Notion", url: "https://mcp.notion.com/mcp", cat: "Organização", desc: "Ler e escrever páginas, anotações e bancos de dados do Notion." },
   { id: "clickup", nome: "ClickUp", url: "https://mcp.clickup.com/mcp", cat: "Organização", desc: "Criar e acompanhar tarefas, listas e prazos." },
@@ -1554,6 +1565,7 @@ const server = http.createServer(async (req, res) => {
       if (!brand.isOwner() && !brand.clientFeatures().includes("suporte")) return send(res, 404, { error: "não encontrado" });
       return send(res, 200, support.panelHtml(), "text/html; charset=utf-8");
     }
+    if (req.method === "GET" && u.pathname.startsWith("/mascote/") && mascote.arquivo(u, res)) return;
     if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "não encontrado" });
     // Every API call must carry this header. Other websites cannot send it to localhost without a CORS preflight, which this server never approves.
     // EventSource cannot send headers; other origins still cannot read this stream because it carries no CORS headers.
@@ -1562,6 +1574,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.headers["x-central"] !== "1" && u.pathname !== "/api/openclaw/events" && u.pathname !== "/api/browser/live") return send(res, 403, { error: "acesso negado" });
     const p = u.pathname;
+    if (p.startsWith("/api/mascote/")) {
+      const b = req.method === "POST" ? await readBody(req, 65536) : {};
+      try { const r = await mascote.rota(p, req.method, b || {}, remote.isRemote(req)); if (r) return send(res, 200, r); }
+      catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: "rota desconhecida" });
+    }
     // Versão de cliente sem licença válida: a Central abre, mas o agente não trabalha.
     const LICENSED = ["/api/chat", "/api/openclaw/rpc", "/api/routines"];
     if (LICENSED.includes(p) && req.method === "POST") { const L = brand.licenseState(); if (!L.ok) return send(res, 402, { error: "Sua licença não está ativa. Abra Configurações → Cobrança para assinar ou ativar.", code: "license" }); }
@@ -1569,7 +1587,7 @@ const server = http.createServer(async (req, res) => {
     // remoto, Claude, administração) nem existe para ele, mesmo que alguém chame direto.
     if (!brand.isOwner()) {
       const feats = brand.clientFeatures();
-      const ok = ["/api/status", "/api/healthz", "/api/state", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
+      const ok = ["/api/status", "/api/healthz", "/api/state", "/api/state/excluir", "/api/voz", "/api/voz/amostra", "/api/chat", "/api/search", "/api/search/web", "/api/page", "/api/save", "/api/remove", "/api/xlsx", "/api/open-folder",
         "/api/brand", "/api/enviar-arquivo", "/api/abrir-chrome", "/api/license/activate", "/api/license/claim", "/api/license/portal", "/api/license/usage", "/api/openclaw/events", "/api/openclaw/rpc", "/api/openclaw/reconnect",
         "/api/update", "/api/browser/live", "/api/browser/input", "/api/browser/extract", "/api/browser/network", "/api/browser/extension-info", "/api/browser/open-extension", "/api/browser/activate-extension", "/api/browser/launch-with-extension", "/api/agent/exec", "/api/vision/som", "/api/rpc/actuator", "/api/skills/bank", "/api/skills/search", "/api/knowledge/search", "/api/audio/transcribe", "/api/agent-skills", "/api/seguranca", "/api/conectores", "/api/modo-visivel", "/api/skills/register", "/api/orchestrator/run", "/api/orchestrator/hitl", "/api/orchestrator/routing", "/api/orchestrator/telemetry", "/api/image/generate", "/api/email", "/api/overlay/show", "/api/overlay/hide", "/api/restart", "/api/startup", "/api/system", "/api/motor"].includes(p)
         || (feats.includes("canais") && (p.startsWith("/api/channels") || p.startsWith("/api/business")))
@@ -1620,11 +1638,26 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) { return send(res, 400, { error: e.message }); }
     }
-    if (p === "/api/state" && req.method === "GET") return send(res, 200, Object.fromEntries(STATE_KEYS.map(k => [k, readState(k)])));
+    // Tarefas excluídas ("lápides"): ficam guardadas no PC para que nenhuma janela (app, navegador, celular) com a lista
+    // antiga traga de volta o que o dono apagou.
+    if (p === "/api/state" && req.method === "GET") { const st = Object.fromEntries(STATE_KEYS.map(k => [k, readState(k)])); const exc = readState("excluidas") || {}; if (Array.isArray(st.tasks)) st.tasks = st.tasks.filter(t => !(t && exc[t.id] && !(t.id === "whatsapp" && (t.updated || 0) > exc[t.id]))); st.excluidas = exc; return send(res, 200, st); }
+    if (p === "/api/state/excluir" && req.method === "POST") {
+      const b = await readBody(req);
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter(x => x && x.length < 80).slice(0, 2000);
+      if (!ids.length) return send(res, 400, { error: "nada para excluir" });
+      const exc = readState("excluidas") || {}; const agora = Date.now();
+      for (const id of ids) exc[id] = agora;
+      const ord = Object.entries(exc).sort((a, c) => c[1] - a[1]).slice(0, 3000); writeState("excluidas", Object.fromEntries(ord));
+      const tasks = readState("tasks"); if (Array.isArray(tasks)) writeState("tasks", tasks.filter(t => !(t && ids.includes(String(t.id)))));
+      ocBroadcast({ type: "state", key: "tasks", from: String(b.from || "") });
+      return send(res, 200, { ok: true, excluidas: ids.length });
+    }
     if (p === "/api/state" && req.method === "POST") {
       const b = await readBody(req);
       if (!STATE_KEYS.includes(b.key)) return send(res, 400, { error: "chave inválida" });
-      writeState(b.key, b.value ?? null);
+      let valor = b.value ?? null;
+      if (b.key === "tasks" && Array.isArray(valor)) { const exc = readState("excluidas") || {}; valor = valor.filter(t => !(t && exc[t.id] && !(t.id === "whatsapp" && (t.updated || 0) > exc[t.id]))); }
+      writeState(b.key, valor);
       if (b.key === "skills" || b.key === "memory" || b.key === "prefs") syncKnowledgeSoon();
       ocBroadcast({ type: "state", key: b.key, from: String(b.from || "") });
       return send(res, 200, { ok: true });
@@ -2488,6 +2521,9 @@ const server = http.createServer(async (req, res) => {
       const emailCfgF = path.join(conDir, "email.json");
       const lerEmailCfg = () => { try { return JSON.parse(fs.readFileSync(emailCfgF, "utf8")); } catch { return null; } };
       const agendaCfgF = path.join(conDir, "agenda.json");
+      const githubCfgF = path.join(conDir, "github.json");
+      const lerGithubCfg = () => { try { return JSON.parse(fs.readFileSync(githubCfgF, "utf8")); } catch { return null; } };
+      const instalarGithub = () => { fs.mkdirSync(conDir, { recursive: true }); const f = path.join(conDir, "central-github.mjs"); try { if (!fs.existsSync(f) || fs.readFileSync(f, "utf8") !== CENTRAL_GITHUB_MJS) fs.writeFileSync(f, CENTRAL_GITHUB_MJS, "utf8"); return f; } catch { return ""; } };
       const lerAgendaCfg = () => { try { return JSON.parse(fs.readFileSync(agendaCfgF, "utf8")); } catch { return { outlook: false, ics: [] }; } };
       // Guarda um segredo (senha, endereço secreto da agenda) criptografado pelo Windows: só este usuário deste PC abre.
       const protegerDpapi = (texto) => new Promise((ok) => { if (process.platform !== "win32") return ok(""); const c = execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser')))"], { windowsHide: true, timeout: 30000 }, (e, out) => ok(e ? "" : String(out || "").trim())); c.stdin.end(Buffer.from(String(texto), "utf8").toString("base64")); });
@@ -2546,12 +2582,14 @@ const server = http.createServer(async (req, res) => {
           const conectado = !s || s.enabled === false ? false : auth === null ? null : (auth.hasTokens === true || auth.state === "authenticated");
           return { ...c, ligado: !!s && s.enabled !== false, conectado, entrando: !!(login && !login.fim && Date.now() - login.inicio < 10 * 60000), erro: login?.fim && !login.ok ? login.erro : "" };
         });
-        const outros = servidores.filter(s => s.name !== "email" && s.name !== "agenda" && !CONECTORES_CATALOGO.some(c => c.id === s.name)).map(s => ({ id: s.name, nome: s.name, url: s.launch || "", conectado: s.auth !== "oauth" || s.authStatus?.hasTokens === true || s.authStatus?.state === "authenticated", oauth: s.auth === "oauth" }));
+        const outros = servidores.filter(s => s.name !== "email" && s.name !== "agenda" && s.name !== "github" && !CONECTORES_CATALOGO.some(c => c.id === s.name)).map(s => ({ id: s.name, nome: s.name, url: s.launch || "", conectado: s.auth !== "oauth" || s.authStatus?.hasTokens === true || s.authStatus?.state === "authenticated", oauth: s.auth === "oauth" }));
         const ec = lerEmailCfg();
         const ag = lerAgendaCfg();
         const agenda = { configurado: !!porNome.agenda, outlook: !!ag.outlook, ics: (ag.ics || []).map(x => ({ nome: x.nome })) };
         let pastas = []; try { pastas = motor.pastasNuvem(); } catch {}
-        return send(res, 200, { ok: true, aviso, atualizando: !!CS.rodando, agenda, pastas, conectores: lista, outros, email: ec ? { configurado: !!porNome.email, modo: ec.modo, email: ec.email, nome: ec.nome || "", imapHost: ec.imapHost || "", imapPort: ec.imapPort || 993, smtpHost: ec.smtpHost || "", smtpPort: ec.smtpPort || 465, smtpTls: ec.smtpTls || "", temSenha: !!ec.senhaDpapi } : { configurado: false } });
+        const ghc = lerGithubCfg();
+        const github = { configurado: !!(ghc && porNome.github), usuario: ghc?.usuario || "" };
+        return send(res, 200, { ok: true, aviso, atualizando: !!CS.rodando, agenda, pastas, github, conectores: lista, outros, email: ec ? { configurado: !!porNome.email, modo: ec.modo, email: ec.email, nome: ec.nome || "", imapHost: ec.imapHost || "", imapPort: ec.imapPort || 993, smtpHost: ec.smtpHost || "", smtpPort: ec.smtpPort || 465, smtpTls: ec.smtpTls || "", temSenha: !!ec.senhaDpapi } : { configurado: false } });
       }
       const b = await readBody(req);
       const acao = String(b.acao || "");
@@ -2583,6 +2621,7 @@ const server = http.createServer(async (req, res) => {
           await ocJson(["mcp", "unset", b.id]);
           if (b.id === "email") { try { fs.rmSync(emailCfgF, { force: true }); } catch {} }
           if (b.id === "agenda") { try { fs.rmSync(agendaCfgF, { force: true }); } catch {} }
+          if (b.id === "github") { try { fs.rmSync(githubCfgF, { force: true }); } catch {} }
           return send(res, 200, { ok: true });
         }
         if (acao === "adicionar") { // outro serviço pela URL (avançado)
@@ -2634,6 +2673,22 @@ const server = http.createServer(async (req, res) => {
             }
           } catch {}
           return send(res, 200, { ok: true, nome: dom, imapHost: "mail." + dom, imapPort: 993, smtpHost: "mail." + dom, smtpPort: 465, smtpTls: "ssl", palpite: true, aviso: "Não achei os dados do seu provedor; preenchi o mais comum. Se não conectar, confira com quem cuida do seu e-mail (servidor IMAP e SMTP)." });
+        }
+        // GitHub: o dono cola um token pessoal (gerado por ele no site do GitHub). Fica criptografado pelo Windows; testa antes de ligar.
+        if (acao === "github-salvar") {
+          const tok = String(b.token || "").trim();
+          if (!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,}$/.test(tok)) return send(res, 200, { ok: false, error: "Isso não parece um token do GitHub (começa com github_pat_ ou ghp_). Gere um em github.com → Settings → Developer settings → Personal access tokens." });
+          if (process.platform !== "win32") return send(res, 200, { ok: false, error: "Guardar o token com segurança só funciona no Windows." });
+          const enc = await protegerDpapi(tok);
+          if (!enc) return send(res, 500, { error: "Não consegui proteger o token no Windows." });
+          const script = instalarGithub(); if (!script) return send(res, 500, { error: "Não consegui preparar o conector do GitHub." });
+          fs.writeFileSync(githubCfgF + ".novo", JSON.stringify({ tokenDpapi: enc }, null, 2));
+          const teste = await new Promise((ok) => execFile(process.execPath, [script, "--config", githubCfgF + ".novo", "--testar"], { windowsHide: true, timeout: 60000 }, (e, out) => ok(String(out || "") || (e?.message || ""))));
+          const usuario = (/Conectado como (\S+)/.exec(teste) || [])[1] || "";
+          if (!/^OK/.test(teste) || !usuario) { try { fs.rmSync(githubCfgF + ".novo", { force: true }); } catch {} return send(res, 200, { ok: false, error: teste.replace(/^ERRO\s*/, "").trim().slice(0, 300) || "O GitHub não aceitou o token." }); }
+          fs.writeFileSync(githubCfgF, JSON.stringify({ usuario, tokenDpapi: enc }, null, 2)); try { fs.rmSync(githubCfgF + ".novo", { force: true }); } catch {}
+          await ocJson(["mcp", "set", "github", JSON.stringify({ command: process.execPath, args: [script, "--config", githubCfgF], transport: "stdio", requestTimeoutMs: 120000 })]);
+          return send(res, 200, { ok: true, usuario, amostra: teste.replace(/^OK\s*/, "").trim().split(/\r?\n/)[0] });
         }
         if (acao === "email-salvar") {
           const modo = b.modo === "outlook" ? "outlook" : "imap";
@@ -2706,6 +2761,45 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
     }
+    // Voz das respostas em áudio (WhatsApp): o usuário escolhe nas Configurações e ouve uma amostra antes.
+    if (p === "/api/voz" || p === "/api/voz/amostra") {
+      const VOZES = [
+        { id: "pt-BR-FranciscaNeural", nome: "Francisca", desc: "Feminina, clara" },
+        { id: "pt-BR-ThalitaMultilingualNeural", nome: "Thalita", desc: "Feminina, a mais natural" },
+        { id: "pt-BR-AntonioNeural", nome: "Antonio", desc: "Masculina" }
+      ];
+      const motorDir = path.join(DATA, "motor");
+      const cf = path.join(motorDir, "casa", ".openclaw", "openclaw.json");
+      if (p === "/api/voz/amostra") {
+        const v = VOZES.find(x => x.id === u.searchParams.get("voz"));
+        if (!v) return send(res, 400, { error: "voz inválida" });
+        const dirA = path.join(DATA, "dados", "voz-amostras"); fs.mkdirSync(dirA, { recursive: true });
+        const f = path.join(dirA, v.id + ".mp3");
+        if (!fs.existsSync(f) || fs.statSync(f).size < 2000) {
+          try {
+            const { createRequire } = await import("node:module");
+            const reqM = createRequire(path.join(motorDir, "package.json"));
+            const { EdgeTTS } = await import((await import("node:url")).pathToFileURL(reqM.resolve("node-edge-tts")).href);
+            await new EdgeTTS({ voice: v.id, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", timeout: 30000 })
+              .ttsPromise(`Oi! Eu sou a voz ${v.nome}. É assim que vou te responder quando você mandar um áudio.`, f);
+          } catch (e) { try { fs.rmSync(f, { force: true }); } catch {} return send(res, 502, { error: "Não consegui gerar a amostra agora: " + (e?.message || e) }); }
+        }
+        return send(res, 200, fs.readFileSync(f), "audio/mpeg");
+      }
+      let c = null; try { c = JSON.parse(fs.readFileSync(cf, "utf8")); } catch {}
+      if (req.method === "POST") {
+        const b = await readBody(req);
+        const v = VOZES.find(x => x.id === String(b.voz || ""));
+        if (!v) return send(res, 400, { error: "voz inválida" });
+        if (!c) return send(res, 503, { error: "O agente ainda está ligando. Tente de novo em instantes." });
+        c.tts ||= {}; c.tts.auto ||= "inbound"; c.tts.provider = "microsoft"; c.tts.providers ||= {};
+        c.tts.providers.microsoft = { enabled: true, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", rate: "+0%", ...(c.tts.providers.microsoft || {}), speakerVoice: v.id };
+        if (/ogg|opus/i.test(c.tts.providers.microsoft.outputFormat || "")) c.tts.providers.microsoft.outputFormat = "audio-24khz-48kbitrate-mono-mp3";
+        try { fs.writeFileSync(cf, JSON.stringify(c, null, 2)); } catch (e) { return send(res, 500, { error: "não consegui salvar: " + e.message }); }
+        return send(res, 200, { ok: true, voz: v.id });
+      }
+      return send(res, 200, { vozes: VOZES, atual: c?.tts?.providers?.microsoft?.speakerVoice || VOZES[0].id });
+    }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);
       const allowed = ["chat.send", "chat.abort", "chat.history", "exec.approval.resolve", "plugin.approval.resolve", "sessions.messages.subscribe", "sessions.list"];
@@ -2773,9 +2867,10 @@ server.listen(PORT, process.env.CDA_HOST || "127.0.0.1", () => {
   remote.boot();
   support.boot();
   syncKnowledgeSoon();
+  if (!NUVEM) setTimeout(() => mascote.iniciar().catch(() => {}), 5000);
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); setTimeout(() => process.exit(0), 300); });
-process.on("exit", () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); live.shutdown(); });
+process.on("exit", () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); live.shutdown(); try { mascote.parar(); } catch {} });
 server.on("error", (e) => {
   if (e.code === "EADDRINUSE") {
     console.log(`\n  A porta ${PORT} já está em uso por outro programa.`);

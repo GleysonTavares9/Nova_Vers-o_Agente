@@ -1,4 +1,4 @@
-// Central de Agentes — Acesso com o PC bloqueado (versão do site).
+﻿// Central de Agentes — Acesso com o PC bloqueado (versão do site).
 //
 // O Windows protege a tela de senha: programas do usuário (como a Central) não conseguem clicar nem digitar nela.
 // Este componente roda como serviço do sistema e abre um "ajudante" na sessão de quem está no PC, com permissão
@@ -348,8 +348,23 @@ static class Json {
 }
 
 static class Programa {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int MessageBoxW(IntPtr h, string texto, string titulo, uint tipo);
     static void Main(string[] a) {
         if (a.Length > 0 && a[0] == "ajudante") { Ajudante.Rodar(); return; }
+        // Aberto com dois cliques (não pelo Windows como serviço): explica e oferece instalar, em vez do erro técnico do .NET.
+        if (Environment.UserInteractive) {
+            string pasta = AppDomain.CurrentDomain.BaseDirectory;
+            string inst = Path.Combine(pasta, "instalar-acesso-bloqueado.cmd");
+            const string titulo = "Acesso com o PC bloqueado";
+            if (!File.Exists(inst)) {
+                MessageBoxW(IntPtr.Zero, "Este arquivo é um componente interno e não precisa ser aberto.\n\nPara ligar o acesso com o PC bloqueado, abra o arquivo instalar-acesso-bloqueado.cmd da pasta da Central.", titulo, 0x40);
+                return;
+            }
+            int r = MessageBoxW(IntPtr.Zero, "Este arquivo é um componente interno: ele roda sozinho como serviço do Windows.\n\nQuer instalar agora o acesso com o PC bloqueado? O Windows vai pedir a sua permissão de administrador.", titulo, 0x4 | 0x20);
+            if (r == 6) { try { Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + inst + "\"\"") { UseShellExecute = true, WorkingDirectory = pasta }); } catch { } }
+            return;
+        }
         ServiceBase.Run(new Servico());
     }
 }

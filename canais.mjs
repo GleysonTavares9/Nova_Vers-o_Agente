@@ -62,7 +62,28 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
                   'const _normBr = (v) => String(v || "").replace(/\\D/g, "").replace(/^55(\\d{2})9(\\d{8})$/, "55$1$2");\n\tconst isSamePhone = (value) => { if (typeof value !== "string" || typeof params.selfE164 !== "string") return false; if (value === params.selfE164) return true; const a = _normBr(value); const b = _normBr(params.selfE164); return Boolean(a && b && (a === b || a.endsWith(b) || b.endsWith(a))); };');
                 fs.writeFileSync(full, txt, "utf8");
               }
-            } else if (ent.name.endsWith(".mjs") && ent.name.startsWith("targets-runtime-")) {
+            }
+            // Resposta em voz: o plugin novo converte MP3 para Opus com o ffmpeg, que não existe no Windows. Sem ele o
+            // áudio não era enviado. Sem ffmpeg, manda o próprio MP3 (voz natural) como áudio comum do WhatsApp.
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("monitor-")) {
+              let txt = fs.readFileSync(full, "utf8");
+              if (txt.includes("prepareWhatsAppOutboundMedia(await loadWebMedia(mediaUrl") && !txt.includes("CDA_SEM_FFMPEG")) {
+                const novo = txt
+                  .replace(/const media = await prepareWhatsAppOutboundMedia\(await loadWebMedia\(mediaUrl, \{\s*maxBytes: maxMediaBytes,\s*localRoots: params\.mediaLocalRoots\s*\}\), mediaUrl\);/,
+                    'const _cdaRaw = await loadWebMedia(mediaUrl, { maxBytes: maxMediaBytes, localRoots: params.mediaLocalRoots }); let media; try { media = await prepareWhatsAppOutboundMedia(_cdaRaw, mediaUrl); } catch (_cdaErr) { if (!/ffmpeg|ffprobe/i.test(String(_cdaErr?.message || _cdaErr))) throw _cdaErr; media = { buffer: _cdaRaw.buffer, kind: "audio", mimetype: _cdaRaw.contentType || "audio/mpeg", ..._cdaRaw.fileName ? { fileName: _cdaRaw.fileName } : {} }; } /* CDA_SEM_FFMPEG */')
+                  .replace(/audio: media\.buffer,\s*ptt: true/, 'audio: media.buffer,\n\t\t\t\tptt: /ogg|opus/i.test(String(media.mimetype || ""))');
+                if (novo !== txt && novo.includes("CDA_SEM_FFMPEG")) fs.writeFileSync(full, novo, "utf8");
+              }
+              // Áudio duplicado: quando o agente também usa a ferramenta de voz, a mesma resposta virava 2 áudios.
+              // Manda só 1 áudio por conversa a cada 30 s.
+              txt = fs.readFileSync(full, "utf8");
+              if (!txt.includes("CDA_AUDIO_UNICO") && /const quote = getQuote\(\);\s*const mediaContent = media\.kind === "image"/.test(txt)) {
+                const novo = txt.replace(/const quote = getQuote\(\);(\s*)const mediaContent = media\.kind === "image"/,
+                  'if (media.kind === "audio") { const _cdaA = (globalThis.__cdaAudio ||= {}); const _cdaK = String(conversationId); if (_cdaA[_cdaK] && Date.now() - _cdaA[_cdaK] < 30000) return; _cdaA[_cdaK] = Date.now(); } /* CDA_AUDIO_UNICO */$1const quote = getQuote();$1const mediaContent = media.kind === "image"');
+                if (novo !== txt) fs.writeFileSync(full, novo, "utf8");
+              }
+            }
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("targets-runtime-")) {
               let txt = fs.readFileSync(full, "utf8");
               if (txt.includes('normalizeE164(String(entry)) === normalizedSelf') && !txt.includes('_normBr')) {
                 txt = txt.replace(/const normalizedSelf = normalizeE164\(selfE164\);[\s\S]*?return allowFrom\.some\(\(entry\) => entry !== "\*" && normalizeE164\(String\(entry\)\) === normalizedSelf\);/g,
@@ -122,14 +143,15 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
           cfgData.channels ||= {};
           cfgData.channels.whatsapp ||= {};
           cfgData.channels.whatsapp.enabled = true;
-          cfgData.channels.whatsapp.dmPolicy = "open";
+          // O agente atende SÓ o dono no WhatsApp pessoal. Com "*" (qualquer pessoa) ele respondia contatos e robôs
+          // de empresas (Claro etc.) e entrava em conversa sem fim — além de contar a um contato coisas de outro.
+          cfgData.channels.whatsapp.dmPolicy = B.waOwner ? "allowlist" : "open";
           cfgData.channels.whatsapp.selfChatMode = true;
           cfgData.commands ||= {};
-          cfgData.commands.ownerAllowFrom = ["*"];
           if (B.waOwner) {
             const clean = B.waOwner.replace(/[^\d+]/g, "");
             const raw = clean.replace(/\D/g, "");
-            const list = ["*", clean, raw, "+" + raw];
+            const list = [clean, raw, "+" + raw];
             if (raw.startsWith("55") && raw.length === 13 && raw[4] === "9") {
               const without9 = "55" + raw.slice(2, 4) + raw.slice(5);
               list.push(without9, "+" + without9);
@@ -139,6 +161,7 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
             }
             cfgData.channels.whatsapp.allowFrom = Array.from(new Set(list)).filter(Boolean);
           }
+          cfgData.commands.ownerAllowFrom = ["*"]; // aprovações pelo painel/Telegram; quem chega no WhatsApp já é só o dono
           fs.writeFileSync(opc, JSON.stringify(cfgData, null, 2), "utf8");
         } catch {}
       }

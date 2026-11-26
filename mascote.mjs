@@ -1,0 +1,177 @@
+// Mascote da Central na área de trabalho do Windows.
+// - Gera os quadros (PNG) dos mascotes em <dados>/mascote/ a partir de mascote-sprites.mjs.
+// - Abre a janela flutuante (mascote.ps1) e diz a ela o que o agente está fazendo.
+// - Recebe do mascote: tarefa rápida, voz, abrir a Central, pausar o agente, configurações.
+import fs from "node:fs";
+import path from "node:path";
+import { exec } from "node:child_process";
+import { gerarPngs, MASCOTES, ANIM } from "./mascote-sprites.mjs";
+
+const VERSAO_QUADROS = "3"; // 3: estado "olhando" (olha para a barra/chat)
+const ESCALA = 3;
+const TAMANHOS = { P: 110, M: 150, G: 190 };
+
+export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avisarApp, abrirApp, textoMsg }) {
+  const PASTA = path.join(DATA, "mascote");
+  const CFG_F = path.join(DATA, "dados", "mascote.json");
+  const LOG_F = path.join(PASTA, "mascote.log");
+  const log = (m) => { try { fs.mkdirSync(PASTA, { recursive: true }); fs.appendFileSync(LOG_F, new Date().toISOString() + " [central] " + m + "\n"); } catch {} };
+  const ler = () => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } };
+  const cfg = { on: true, id: "verdinho", tamanho: "M", ...ler() };
+  if (!MASCOTES.some((m) => m.id === cfg.id)) cfg.id = "verdinho";
+  if (!TAMANHOS[cfg.tamanho]) cfg.tamanho = "M";
+  const salvar = () => { try { fs.mkdirSync(path.dirname(CFG_F), { recursive: true }); fs.writeFileSync(CFG_F, JSON.stringify(cfg, null, 1)); } catch (e) { log("não salvei a configuração: " + e.message); } };
+
+  // ---------- o que o agente está fazendo ----------
+  const M = { estado: "parado", ate: 0, balao: "", seq: 0, uso: Date.now(), sinal: 0, evt: 0, seg: 0, fila: [], hb: new Set() };
+  function por(estado, balao = "", ms = 0) {
+    if (M.estado !== estado || M.balao !== balao) M.seq++;
+    M.estado = estado; M.balao = balao; M.ate = ms ? Date.now() + ms : 0; M.seg = ms ? Math.round(ms / 1000) : 0; M.uso = Date.now(); M.sinal = Date.now();
+  }
+  function atual() {
+    const agora = Date.now();
+    if (M.ate && agora > M.ate) { M.estado = "parado"; M.balao = ""; M.ate = 0; M.seq++; }
+    // Ocupado sem nenhum sinal do motor há 3 min: considera que acabou.
+    if (["pensando", "trabalhando"].includes(M.estado) && agora - M.sinal > 180000) { M.estado = "parado"; M.balao = ""; M.seq++; }
+    return M;
+  }
+  const FERRAMENTA = [
+    [/computer|screen|mouse|click|desktop/i, "Usando o computador…"],
+    [/browser|navegador|web_fetch|web_search|fetch/i, "Navegando na internet…"],
+    [/powerbi|pbit|pbix/i, "Montando o Power BI…"],
+    [/exec|process|shell|bash|powershell/i, "Rodando um comando…"],
+    [/write|edit|apply_patch|save/i, "Criando um arquivo…"],
+    [/read|list|glob|grep/i, "Lendo os arquivos…"],
+    [/whatsapp|telegram|message|send/i, "Mandando mensagem…"],
+  ];
+  // Resposta no balão: as primeiras frases (até ~200 letras), sem a formatação do chat. A resposta inteira fica na Central.
+  const resumo = (t) => {
+    t = String(t || "").replace(/```[\s\S]*?```/g, " ").replace(/^#{1,6}\s+/gm, "").replace(/[*_#`>|]/g, "").replace(/^\s*[-•]\s+/gm, "• ").replace(/\s+/g, " ").trim();
+    if (t.length <= 200) return t;
+    let r = ""; for (const f of t.split(/(?<=[.!?:])\s/)) { if ((r + " " + f).trim().length > 200) break; r = (r + " " + f).trim(); }
+    return (r || t.slice(0, 197)) + "…";
+  };
+  const ERRO_RE = /^\s*(⚠️|❌)|n[ãa]o consegui terminar|tive um problema para responder|tente de novo em (instantes|alguns minutos)|muitos pedidos agora/i;
+
+  // Chamado para cada evento do motor (já sem as checagens automáticas do motor).
+  function evento(ev, p) {
+    if (!p) return;
+    if (p.isHeartbeat === true) { if (p.runId) M.hb.add(p.runId); return; }
+    if (p.runId && M.hb.has(p.runId)) { if (ev === "chat" && ["final", "aborted", "error"].includes(p.state)) M.hb.delete(p.runId); return; }
+    M.evt = Date.now();
+    if (ev === "chat") {
+      // A resposta do agente fica 30 s no balão (clicar nele abre a Central com a resposta inteira).
+      if (p.state === "final") { let t = ""; try { t = textoMsg ? textoMsg(p.message) : ""; } catch {}
+        if (t && ERRO_RE.test(t)) por("erro", resumo(t.replace(/^\s*(⚠️|❌)\s*/, "")), 15000);
+        else por("feito", t ? resumo(t) : "Pronto!", t ? 30000 : 7000); }
+      else if (p.state === "error") por("erro", "Algo deu errado. Veja na Central.", 8000);
+      else if (p.state === "aborted") por("parado", "Parei.", 3000);
+      else if (M.estado !== "trabalhando") por("pensando", "Pensando…");
+      else M.sinal = Date.now();
+      return;
+    }
+    let s = ""; try { s = JSON.stringify(p).slice(0, 4000); } catch {}
+    if (/tool/i.test(ev) || /"(stream|kind|type)":"tool|"toolCall|"tool_call/i.test(s)) {
+      const nome = (s.match(/"(?:name|tool|toolName)":"([^"]{1,60})"/) || [])[1] || "";
+      const fr = (FERRAMENTA.find(([re]) => re.test(nome)) || [null, "Trabalhando…"])[1];
+      if (M.estado !== "trabalhando" || M.balao !== fr) por("trabalhando", fr); else M.sinal = Date.now();
+    } else if (p.runId && ["parado", "feito"].includes(atual().estado) && !M.ate) por("pensando", "Pensando…");
+  }
+  // O aviso verde de "usando o computador" ligou ou desligou (confirmação pelo motor).
+  // Não apaga a resposta que está no balão, e não acende por uma tarefa "presa" no motor (sem nenhum evento há 3 min).
+  function ocupado(sim) {
+    if (!sim) return;
+    const s = atual(), agora = Date.now();
+    if (s.estado === "trabalhando" || (s.ate && agora < s.ate) || agora - M.evt > 180000) return;
+    por("trabalhando", "Trabalhando…");
+  }
+
+  // ---------- quadros e janela ----------
+  let gerando = null;
+  function quadros() {
+    if (gerando) return gerando;
+    const info = path.join(PASTA, "mascotes.json"), marca = path.join(PASTA, "versao.txt");
+    let ok = false; try { ok = fs.readFileSync(marca, "utf8").trim() === VERSAO_QUADROS && fs.existsSync(info); } catch {}
+    if (ok) return (gerando = Promise.resolve(true));
+    gerando = gerarPngs(PASTA, ESCALA).then(() => { fs.writeFileSync(marca, VERSAO_QUADROS); log("quadros gerados"); return true; })
+      .catch((e) => { log("falha ao gerar quadros: " + e.message); gerando = null; return false; });
+    return gerando;
+  }
+  let filho = null;
+  async function iniciar() {
+    if (process.platform !== "win32" || !cfg.on || filho) return;
+    if (!(await quadros())) return;
+    const ps = path.join(DIR, "mascote.ps1");
+    if (!fs.existsSync(ps)) { log("mascote.ps1 não encontrado"); return; }
+    try {
+      // Igual ao aviso verde da tela: via exec (cmd), que o Windows deixa abrir janelas; a saída vai para o log.
+      const nome = String(nomeApp() || "Central de Agentes").replace(/["`$%^&|<>]/g, "");
+      const cmd = `powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "${ps}" -Porta ${Number(porta)} -Pasta "${PASTA}" -Pai ${process.pid} -Nome "${nome}"`;
+      const t0 = Date.now();
+      filho = exec(cmd, { windowsHide: true, timeout: 0, maxBuffer: 4 * 1048576 }, (err, out, er) => {
+        const txt = (String(out || "") + String(er || "")).trim();
+        log(`janela do mascote fechou depois de ${Math.round((Date.now() - t0) / 1000)}s` + (err && err.code ? ` (código ${err.code})` : "") + (txt ? "\n" + txt.slice(-3000) : ""));
+        filho = null;
+      });
+      log("janela do mascote aberta");
+    } catch (e) { log("não abri a janela: " + e.message); }
+  }
+  function parar() { try { if (filho) filho.kill(); } catch {} filho = null; }
+
+  function pedirApp(item) {
+    M.fila.push({ ...item, em: Date.now() });
+    M.fila = M.fila.filter((x) => Date.now() - x.em < 10 * 60000).slice(-10);
+    if (temJanela()) avisarApp({ type: "mascote", acao: "fila" });
+    else abrirApp();
+  }
+
+  // ---------- rotas ----------
+  const PNG_RE = /^\/mascote\/([a-z]+)\/([a-z]+)_(\d{1,2})\.png$/;
+  function arquivo(u, res) {
+    const m = u.pathname.match(PNG_RE);
+    if (!m || !MASCOTES.some((x) => x.id === m[1]) || !ANIM[m[2]]) return false;
+    const f = path.join(PASTA, m[1], `${m[2]}_${m[3]}.png`);
+    quadros().then(() => {
+      try { const b = fs.readFileSync(f); res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=3600" }); res.end(b); }
+      catch { res.writeHead(404, { "content-type": "text/plain" }); res.end("não encontrado"); }
+    });
+    return true;
+  }
+  const publico = () => ({ ...cfg, px: TAMANHOS[cfg.tamanho] });
+  async function rota(p, metodo, b, remoto) {
+    if (p === "/api/mascote/estado" && metodo === "GET") { const s = atual(); return { estado: s.estado, balao: s.balao, seq: s.seq, seg: s.ate ? Math.max(1, Math.round((s.ate - Date.now()) / 1000)) : 0, ocioso: Math.round((Date.now() - s.uso) / 1000), cfg: publico() }; }
+    if (p === "/api/mascote/config" && metodo === "GET") return { cfg: publico(), mascotes: MASCOTES.map(({ id, nome, frase }) => ({ id, nome, frase })), anim: ANIM, suportado: process.platform === "win32" };
+    if (metodo !== "POST") return null;
+    if (remoto) throw new Error("Faça isso no próprio computador.");
+    if (p === "/api/mascote/config") {
+      if (typeof b.on === "boolean") cfg.on = b.on;
+      if (MASCOTES.some((m) => m.id === b.id)) cfg.id = b.id;
+      if (TAMANHOS[b.tamanho]) cfg.tamanho = b.tamanho;
+      salvar(); M.seq++;
+      if (cfg.on) iniciar(); else setTimeout(parar, 2500); // a janela lê "on: false" e fecha sozinha; garante depois
+      return { ok: true, cfg: publico() };
+    }
+    if (p === "/api/mascote/tarefa") {
+      const texto = String(b.texto || "").trim().slice(0, 4000);
+      if (!texto) throw new Error("Escreva a tarefa.");
+      pedirApp({ tipo: "tarefa", texto }); por("pensando", "Deixa comigo!");
+      return { ok: true };
+    }
+    if (p === "/api/mascote/voz") { pedirApp({ tipo: "voz" }); M.uso = Date.now(); return { ok: true }; }
+    if (p === "/api/mascote/abrir") { const tela = /^[a-z]{2,20}$/.test(String(b.tela || "")) ? b.tela : ""; if (tela) pedirApp({ tipo: "tela", tela }); else if (!temJanela()) abrirApp(); M.uso = Date.now(); return { ok: true }; }
+    if (p === "/api/mascote/fila") { const itens = M.fila; M.fila = []; return { itens }; }
+    if (p === "/api/mascote/pausar") {
+      let n = 0;
+      try {
+        const r = await ocReq("sessions.list", { limit: 50 }, 8000);
+        const lista = Array.isArray(r) ? r : (r?.sessions || []);
+        for (const s of lista) if (s && (s.hasActiveRun === true || s.status === "running") && s.key) { await ocReq("chat.abort", { sessionKey: s.key }, 15000).catch(() => {}); n++; }
+      } catch (e) { throw new Error("Não consegui falar com o agente: " + e.message); }
+      por("parado", n ? "Parei a tarefa." : "Não tinha nenhuma tarefa rodando.", 4000);
+      return { ok: true, parados: n };
+    }
+    return null;
+  }
+
+  return { iniciar, parar, evento, ocupado, rota, arquivo, quadros };
+}

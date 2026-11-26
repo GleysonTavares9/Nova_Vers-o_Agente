@@ -296,7 +296,7 @@ class Program {
 
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
-    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao"];
+    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao", "mascote.mjs", "mascote-sprites.mjs", "mascote.ps1"];
     // Limpa a montagem anterior. No Windows a pasta pode ter caminhos longos (motor\node_modules) ou um arquivo preso
     // por antivírus/indexador: tenta de novo, depois esvazia com robocopy e, se ainda assim não der, usa uma pasta nova.
     let stage = path.join(os.tmpdir(), "cda_montagem");
@@ -558,6 +558,9 @@ Ao aceitar, você concorda com estes termos.
     const imgs = ["grande-1.bmp", "grande-2.bmp", "pequena-1.bmp", "pequena-2.bmp"].map(f => path.join(stage, f));
     const hasImgs = () => imgs.every(f => fs.existsSync(f));
     const ver = /^\d+\.\d+\.\d+$/.test(version) ? version : "1.0.0";
+    // Assinatura digital (opcional): se existir "assinar.cmd" na pasta do projeto, o instalador e o desinstalador
+    // saem assinados. O certificado e a senha ficam só no assinar.cmd do dono (nunca neste código).
+    const assinar = fs.existsSync(path.join(dir, "assinar.cmd")) ? path.join(dir, "assinar.cmd") : "";
     const kill = (app) => `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${app}\\*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
     const iss = () => `; Gerado pela Central de Agentes
 #define Nome "${q(name)}"
@@ -590,6 +593,7 @@ SolidCompression=yes
 WizardStyle=modern
 WizardSizePercent=110
 UninstallDisplayName={#Nome}
+${assinar ? "SignTool=assinar\nSignedUninstaller=yes" : ""}
 ${ico ? `SetupIconFile=${ico}\nUninstallDisplayIcon={app}\\marca\\logo.ico` : ""}
 ${hasImgs() ? `WizardImageFile=${imgs[0]},${imgs[1]}\nWizardSmallImageFile=${imgs[2]},${imgs[3]}\nWizardImageStretch=no` : ""}
 [Languages]
@@ -600,7 +604,7 @@ pt.FinishedLabel=O [name] está pronto. Ele abre numa janela própria e continua
 [Tasks]
 Name: "desktop"; Description: "Criar atalho na área de trabalho"
 Name: "autostart"; Description: "Ligar junto com o Windows (o agente fica pronto para rotinas e mensagens)"
-Name: "ollama"; Description: "Configurar IA Local Offline (Ollama + Llama 3.2 leve para rodar sem internet)"
+Name: "ollama"; Description: "Configurar IA Local Offline (Ollama + Llama 3.2 leve para rodar sem internet)"; Check: not ModoLoja
 [Registry]
 Root: HKCU; Subkey: "Software\\Google\\Chrome\\NativeMessagingHosts\\ai.openclaw.browser_bootstrap"; ValueType: string; ValueData: "{app}\\ai.openclaw.browser_bootstrap.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\\Google\\Chrome\\Extensions\\adkfapjngbpkfmmijfmjghgfcjkmjnpa"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Flags: uninsdeletekey
@@ -617,13 +621,22 @@ Filename: "{app}\\preparar-ollama.cmd"; Tasks: ollama; StatusMsg: "Configurando 
 ; Abre pela area de trabalho do Windows (explorer), e nao como filho do instalador: o instalador liga uma protecao
 ; contra atalhos de pasta que seria herdada pela Central e quebraria o plugin do WhatsApp.
 Filename: "{win}\\explorer.exe"; Parameters: """{app}\\{#Nome}.exe"""; Description: "Abrir o {#Nome} agora"; Flags: postinstall nowait skipifsilent
-Filename: "{win}\\explorer.exe"; Parameters: """{app}\\{#Nome}.exe"""; Flags: nowait; Check: WizardSilent
+Filename: "{win}\\explorer.exe"; Parameters: """{app}\\{#Nome}.exe"""; Flags: nowait; Check: WizardSilent and not ModoLoja
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ""${kill("{app}").replace(/\{ /g, "{{ ").replace(/"/g, '""')}"""; Flags: runhidden; RunOnceId: "Parar"
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\\motor"
 Type: files; Name: "{app}\\registro.txt"
 [Code]
+// /LOJA: instalação feita pela Microsoft Store. Nada é baixado durante a instalação (sem o Ollama)
+// e o programa não abre sozinho (a loja mostra o botão Abrir).
+function ModoLoja(): Boolean;
+var I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/LOJA') = 0 then Result := True;
+end;
 procedure PararApp();
 var R: Integer;
 begin
@@ -636,7 +649,7 @@ begin
 end;
 `;
     const runtimeOk = fs.existsSync(path.join(runtimeDir, "node.exe"));
-    return { stage, app, slug, ver, iss, imgs, runtimeOk, issFile: path.join(stage, "instalador.iss") };
+    return { stage, app, slug, ver, iss, imgs, runtimeOk, assinar, issFile: path.join(stage, "instalador.iss") };
   }
   // Telas do instalador com a sua logo e o seu nome (desenhadas pelo próprio Windows).
   function makeImages(st) {
@@ -700,7 +713,15 @@ Fazer 138 140 $env:CDA_O4 $false
     makeImages(st).then(() => {
       fs.writeFileSync(st.issFile, "﻿" + st.iss().replace(/\r?\n/g, "\r\n"));
       B.detail = "Compilando o instalador (leva 1 a 3 minutos)…";
-      execFile(iscc, ["/Qp", st.issFile], { timeout: 45 * 60000, windowsHide: true, maxBuffer: 8 * 1048576 }, (err, out, er) => {
+      // Com assinar.cmd: assina os .exe do programa antes de empacotar, e o Inno assina instalador/desinstalador.
+      if (st.assinar) {
+        for (const f of fs.readdirSync(st.app).filter(x => /\.exe$/i.test(x))) {
+          const a = spawnSync("cmd.exe", ["/c", st.assinar, path.join(st.app, f)], { windowsHide: true, timeout: 180000, encoding: "utf8" });
+          if (a.status !== 0) { B.state = "error"; B.detail = "A assinatura digital de " + f + " falhou (confira o assinar.cmd)."; B.log = String(a.stdout || "") + String(a.stderr || ""); return; }
+        }
+      }
+      const argsIscc = ["/Qp", ...(st.assinar ? [`/Sassinar=cmd.exe /c $q${st.assinar}$q $f`] : []), st.issFile];
+      execFile(iscc, argsIscc, { timeout: 45 * 60000, windowsHide: true, maxBuffer: 8 * 1048576 }, (err, out, er) => {
         B.log = (String(out || "") + String(er || "")).slice(-3000);
         const file = path.join(BUILDS, `${st.slug}-instalador-${st.ver}.exe`);
         if (err || !fs.existsSync(file)) { B.state = "error"; B.detail = "A compilação falhou. Veja o registro."; log("Instalador: falhou"); return; }

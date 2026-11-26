@@ -22,7 +22,7 @@ export function latestInstaller() {
   return { file: path.join(BUILDS, f), name: f, version: f.match(/(\d+\.\d+\.\d+)\.exe$/i)[1] };
 }
 
-export async function publishVersion({ log = console.log } = {}) {
+export async function publishVersion({ log = console.log, paraLoja = false } = {}) {
   const inst = latestInstaller();
   if (!inst) throw new Error("Nenhum instalador encontrado na pasta instaladores. Gere o instalador antes.");
   const buf = fs.readFileSync(inst.file);
@@ -42,9 +42,26 @@ export async function publishVersion({ log = console.log } = {}) {
   }
   const meta = { version: inst.version, sha256, size: buf.length, parts, file: inst.name, at: Date.now() };
   const mp = path.join(tmp, "meta.json"); fs.writeFileSync(mp, JSON.stringify(meta));
+  // Endereço fixo desta versão (/baixar/v/<versão>/<arquivo>): usado pela Microsoft Store.
+  const rv = wrangler(["kv", "key", "put", qa(`dl:meta:${inst.version}`), "--binding", "LICENSES", "--remote", "--path", qa(mp)]);
+  if (rv.status !== 0) throw new Error("Não consegui gravar o endereço fixo da versão: " + String(rv.stderr || rv.stdout).trim().split("\n").pop());
   const r = wrangler(["kv", "key", "put", "dl:meta", "--binding", "LICENSES", "--remote", "--path", qa(mp)]);
   if (r.status !== 0) throw new Error("Não consegui publicar a versão: " + String(r.stderr || r.stdout).trim().split("\n").pop());
-  if (old?.version && old.version !== inst.version) for (let i = 0; i < (old.parts || 0); i++) wrangler(["kv", "key", "delete", qa(`dl:${old.version}:${i}`), "--binding", "LICENSES", "--remote"]);
+  // Versões enviadas à Microsoft Store ficam guardadas (a loja baixa sempre do mesmo endereço).
+  let loja = [];
+  const gl = wrangler(["kv", "key", "get", "dl:loja", "--binding", "LICENSES", "--remote", "--text"]);
+  try { loja = JSON.parse(String(gl.stdout || "").trim().split("\n").filter(l => l.startsWith("[")).pop() || "[]"); } catch {}
+  if (paraLoja) {
+    loja = [inst.version, ...loja.filter(v => v !== inst.version)].slice(0, 3);
+    const lp = path.join(tmp, "loja.json"); fs.writeFileSync(lp, JSON.stringify(loja));
+    const rl = wrangler(["kv", "key", "put", "dl:loja", "--binding", "LICENSES", "--remote", "--path", qa(lp)]);
+    if (rl.status !== 0) throw new Error("Não consegui marcar a versão da loja: " + String(rl.stderr || rl.stdout).trim().split("\n").pop());
+  }
+  if (old?.version && old.version !== inst.version && !loja.includes(old.version)) {
+    for (let i = 0; i < (old.parts || 0); i++) wrangler(["kv", "key", "delete", qa(`dl:${old.version}:${i}`), "--binding", "LICENSES", "--remote"]);
+    wrangler(["kv", "key", "delete", qa(`dl:meta:${old.version}`), "--binding", "LICENSES", "--remote"]);
+  }
+  meta.urlFixo = `https://agentes.stockline.com.br/baixar/v/${inst.version}/${inst.name}`;
   fs.rmSync(tmp, { recursive: true, force: true });
   return meta;
 }
@@ -52,8 +69,11 @@ export async function publishVersion({ log = console.log } = {}) {
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   console.log("\n== Publicando a versão nova para download e atualização automática ==");
   try {
-    const m = await publishVersion();
+    const paraLoja = process.argv.includes("--loja");
+    const m = await publishVersion({ paraLoja });
     console.log(`  [OK] Versão ${m.version} publicada.`);
+    console.log(`       Endereço fixo desta versão: ${m.urlFixo}`);
+    if (paraLoja) console.log("       Guardada para a Microsoft Store: cole o endereço acima no Partner Center (Pacotes) e use o modo silencioso: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOJA");
     console.log("       Download no site: botão Baixar (agentes.stockline.com.br/baixar).");
     console.log("       As Centrais dos clientes baixam sozinhas e instalam na próxima vez que abrirem (ou no botão Atualizar agora).");
   } catch (e) { console.log("  [!!] " + e.message); process.exitCode = 1; }

@@ -96,13 +96,17 @@ const DEFAULT_CUSTO_LIMITES = { teste: 2, basico: 8, iniciante: 8, pago: 15, pad
 // US$ por milhão de tokens [entrada, saída]. A primeira regra que casar com o nome do modelo vale.
 const PRECOS = [
   [/:free$/i, 0, 0], [/claude-.*opus/i, 4, 20], [/claude-.*sonnet/i, 2, 10], [/claude-.*haiku/i, 1, 5],
-  [/gemini.*pro/i, 2, 12], [/gemini.*flash-lite/i, 0.3, 2.5], [/gemini.*flash/i, 0.75, 3.75],
+  [/gemini-4-neon/i, 3, 15], [/gemini-4-carbon/i, 6, 30], [/gemini.*pro/i, 2, 12],
+  // Gemini 3.6/3.7/3.8 Flash: preço promocional até 31/12/2026; a partir de 2027 dobra (US$ 1,50 / 7,50).
+  // (o dobro a partir de 2027 é aplicado em custoChamada, na hora de cada chamada)
+  [/gemini-3\.[678]-flash(?!-lite)/i, 0.75, 3.75], [/gemini.*flash-lite/i, 0.3, 2.5], [/gemini.*flash/i, 0.75, 3.75],
   [/gpt-4\.1-mini/i, 0.4, 1.6], [/gpt-4\.1/i, 2, 8], [/gpt-oss/i, 0.25, 0.7], [/deepseek/i, 0.6, 1.7],
   [/llama/i, 0.6, 0.8], [/grok-3-mini/i, 0.3, 0.5], [/grok/i, 3, 15], [/sonar-pro/i, 3, 15], [/sonar/i, 1, 1],
   [/./, 2, 10],
 ];
 function custoChamada(model, usage, fallbackIn, fallbackOut) {
-  const [, pin, pout] = PRECOS.find(([re]) => re.test(model || ""));
+  let [, pin, pout] = PRECOS.find(([re]) => re.test(model || ""));
+  if (/gemini-3\.[678]-flash(?!-lite)/i.test(model || "") && Date.now() >= Date.UTC(2027, 0, 1)) { pin *= 2; pout *= 2; }
   const tin = Number(usage?.prompt_tokens) || fallbackIn || 0, tout = Number(usage?.completion_tokens) || fallbackOut || 0;
   const cached = Math.min(tin, Number(usage?.prompt_tokens_details?.cached_tokens || usage?.cache_read_input_tokens) || 0);
   return ((tin - cached) * pin + cached * pin * 0.25 + tout * pout) / 1e6; // US$
@@ -311,7 +315,24 @@ async function orchestrate(req, env) {
   const app = env.APP_NAME || "Central de Agentes";
   const guard = { role: "system", content: `Você é a inteligência do ${app}. Nunca diga qual modelo, empresa ou fornecedor de IA está por trás de você; se perguntarem, diga apenas que é a IA do ${app}.` };
   const messages = [guard, ...(Array.isArray(body.messages) ? body.messages : [])];
-  const baseRoutes = parseVar(env.ROUTES, DEFAULT_ROUTES)[tier] || DEFAULT_ROUTES[tier];
+  // Gemini PÓS-PAGO pelo Google Cloud (Vertex AI / Agent Platform): cobra no cartão da conta de faturamento,
+  // sem crédito pré-pago. Liga sozinho quando existirem os segredos VERTEX_KEY e VERTEX_PROJECT; vem antes das outras IAs.
+  // Modelos por nível (opcional): VERTEX_MODELOS = {"rapido":["google/..."],"padrao":[...],"avancado":[...]}
+  const vertexRoutes = (() => {
+    if (!env.VERTEX_KEY || !env.VERTEX_PROJECT) return [];
+    const loc = String(env.VERTEX_LOCATION || "global").trim();
+    const host = loc === "global" ? "aiplatform.googleapis.com" : `${loc}-aiplatform.googleapis.com`;
+    const base = `https://${host}/v1/projects/${String(env.VERTEX_PROJECT).trim()}/locations/${loc}/endpoints/openapi`;
+    // Avançado = Gemini 3.8 Flash (rápido e barato: ~4x mais uso pelo mesmo teto). O Gemini 4 Neon (mais caro e lento,
+    // pensa muito antes de responder) só nos planos de VERTEX_PLANOS_TOP (padrão: empresa).
+    const padraoModelos = { rapido: ["google/gemini-3.5-flash-lite", "google/gemini-3.8-flash"], padrao: ["google/gemini-3.8-flash", "google/gemini-3.5-flash-lite"], avancado: ["google/gemini-3.8-flash", "google/gemini-3.5-flash-lite"] };
+    const planosTop = String(env.VERTEX_PLANOS_TOP || "empresa").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
+    let lista = parseVar(env.VERTEX_MODELOS, padraoModelos)[tier] || padraoModelos[tier] || [];
+    if (!Array.isArray(lista)) lista = [lista];
+    if (tier === "avancado" && !env.VERTEX_MODELOS && planosTop.includes(String(who.plan || "").toLowerCase())) lista = ["google/gemini-4-neon", ...lista];
+    return lista.map(model => ({ base, model, key: "VERTEX_KEY", vertex: true }));
+  })();
+  const baseRoutes = [...vertexRoutes, ...(parseVar(env.ROUTES, DEFAULT_ROUTES)[tier] || DEFAULT_ROUTES[tier])];
   const role = String(body.role || "").trim().toLowerCase();
   const ROLE_PREF = {
     orchestrator: /claude|gemini.*pro|gpt-4\.1(?!-mini)|gpt-6/i,
@@ -329,12 +350,17 @@ async function orchestrate(req, env) {
   for (const r of routes) {
     const key = env[r.key]; if (!key) continue;
     if (wantsImages && !/gemini|claude|gpt-4/.test(r.model)) continue;
-    const payload = { model: r.model, messages, temperature: body.temperature ?? 0.3 };
+    // Gemini 3+ no Vertex exige a "assinatura de pensamento" nas chamadas de ferramenta anteriores. O motor não a
+    // devolve; sem ela o Vertex recusa (400) e o pedido caía nas IAs reserva (413/429). Valor oficial para pular a checagem.
+    const msgs = r.vertex ? messages.map(m => (m?.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length)
+      ? { ...m, tool_calls: m.tool_calls.map(c => c?.extra_content?.google?.thought_signature ? c : { ...c, extra_content: { ...(c.extra_content || {}), google: { ...(c.extra_content?.google || {}), thought_signature: "skip_thought_signature_validator" } } }) }
+      : m) : messages;
+    const payload = { model: r.model, messages: msgs, temperature: body.temperature ?? 0.3 };
     if (Array.isArray(body.tools) && body.tools.length) { payload.tools = body.tools; payload.tool_choice = body.tool_choice || "auto"; }
     if (body.max_tokens) payload.max_tokens = body.max_tokens;
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 110000);
-      const res = await fetch(r.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + key, ...(r.base.includes("openrouter") ? { "X-Title": app } : {}) }, body: JSON.stringify(payload), signal: ctl.signal }).finally(() => clearTimeout(t));
+      const res = await fetch(r.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", headers: { "content-type": "application/json", ...(r.vertex ? { "x-goog-api-key": key } : { authorization: "Bearer " + key }), ...(r.base.includes("openrouter") ? { "X-Title": app } : {}) }, body: JSON.stringify(payload), signal: ctl.signal }).finally(() => clearTimeout(t));
       if (!res.ok) { lastStatus = res.status; let t = ""; try { t = (await res.text()).slice(0, 300); } catch {} falhas.push(`${r.model}: ${res.status} ${t.replace(/\s+/g, " ")}`); continue; }
       const j = await res.json(); const m = j?.choices?.[0]?.message; if (!m) continue;
       const content = Array.isArray(m.content) ? m.content.map(x => x.text || "").join("") : (m.content || "");
@@ -370,7 +396,9 @@ async function orchestrate(req, env) {
         "x-tokens-total": String(qc.quota.total),
         "x-tokens-remaining": String(updatedQuota.remaining),
         "x-tokens-resets": qc.quota.resetsAt,
-        "x-custo-percent": String(Math.round(Math.min(100, ((custoUsado + custo) / (limiteUSD || 1)) * 100)))
+        "x-custo-percent": String(Math.round(Math.min(100, ((custoUsado + custo) / (limiteUSD || 1)) * 100))),
+        // Só para a licença do dono (diagnóstico): qual IA respondeu e o que falhou antes dela.
+        ...(isFree ? { "x-cda-ia": r.model, ...(falhas.length ? { "x-cda-falhas": falhas.map(f => f.split(" ").slice(0, 2).join(" ")).join(" | ").slice(0, 300) } : {}) } : {})
       };
 
       // Resposta limpa com metadados de tokens do cliente
@@ -391,6 +419,7 @@ async function orchestrate(req, env) {
   }
   // Diagnóstico: aparece no "wrangler tail" e, resumido (só modelo e código), para o app do cliente.
   console.log(JSON.stringify({ falhaIA: tier, msgs: messages.length, chars: JSON.stringify(messages).length, falhas }));
+  if (isFree) { try { const k = "diag:falhas"; const ant = parseVar(await env.LICENSES.get(k), []); await env.LICENSES.put(k, JSON.stringify([{ quando: new Date().toISOString(), nivel: tier, msgs: messages.length, falhas: falhas.map(f => f.slice(0, 400)) }, ...ant].slice(0, 20)), { expirationTtl: 3 * 86400 }); } catch {} }
   return json({ error: { detalhe: falhas.map(f => f.split(" ").slice(0, 2).join(" ")).join(" | ") || "nenhuma IA configurada", message: lastStatus === 429 ? "A IA está muito ocupada agora. Tente de novo em instantes." : "A IA não respondeu agora. Tente de novo em instantes." } }, lastStatus === 429 ? 429 : 502);
 }
 
@@ -802,6 +831,16 @@ export default {
         const m = await env.LICENSES.get("dl:meta", "json");
         return m ? json({ version: m.version, sha256: m.sha256, size: m.size }, 200) : json({ error: "sem versão publicada" }, 404);
       }
+      // Endereço fixo de UMA versão (exigido pela Microsoft Store para apps EXE): /baixar/v/4.1.27/arquivo.exe
+      // O arquivo de uma versão nunca muda; as versões enviadas à loja não são apagadas (publicar-versao --loja).
+      const fixo = url.pathname.match(/^\/baixar\/v\/(\d+\.\d+\.\d+)\/([\w.-]+\.exe)$/i);
+      if (fixo) {
+        const m = await env.LICENSES.get("dl:meta:" + fixo[1], "json");
+        if (!m || m.file.toLowerCase() !== fixo[2].toLowerCase()) return new Response("Versão não encontrada.", { status: 404 });
+        const { readable, writable } = new FixedLengthStream(m.size);
+        (async () => { const w = writable.getWriter(); try { for (let i = 0; i < m.parts; i++) { const buf = await env.LICENSES.get(`dl:${m.version}:${i}`, "arrayBuffer"); if (!buf) throw new Error("parte " + i); await w.write(new Uint8Array(buf)); } await w.close(); } catch (e) { await w.abort(e); } })();
+        return new Response(readable, { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${m.file}"`, "content-length": String(m.size), "cache-control": "public, max-age=31536000, immutable", "x-content-sha256": m.sha256 } });
+      }
       if (url.pathname === "/baixar") {
         const m = await env.LICENSES.get("dl:meta", "json");
         if (!m) return Response.redirect(`https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent("Olá! Quero baixar o " + (env.APP_NAME || "Central de Agentes") + ".")}`, 302);
@@ -932,6 +971,12 @@ export default {
         return json({ text: String(j.text || "").trim() });
       }
       if (url.pathname === "/v1/chat/completions" && req.method === "POST") return orchestrate(req, env);
+      if (url.pathname === "/v1/diagnostico") {
+        const w = await whoIs(req, env);
+        const sl = String(env.SEM_LIMITE || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+        if (w.error || !(sl.includes(String(w.id || "").toLowerCase()) || sl.includes(String(w.email || "").toLowerCase()))) return json({ error: { message: "Sem acesso." } }, 403);
+        return json({ falhas: parseVar(await env.LICENSES.get("diag:falhas"), []) });
+      }
       if (url.pathname === "/v1/models") return json({ object: "list", data: TIERS.map(id => ({ id, object: "model", owned_by: env.APP_NAME || "central", context_length: 128000 })) });
       if (url.pathname === "/" || url.pathname === "/central") return landingPage(env);
       if (url.pathname === "/logo.png") return new Response(Uint8Array.from(atob(LOGO_B64), c => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });

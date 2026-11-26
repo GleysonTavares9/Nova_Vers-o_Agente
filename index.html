@@ -165,6 +165,17 @@ button{cursor:pointer}
 .box-row .sp{flex:1}
 .attach{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;font-size:16px;color:var(--muted)}
 .attach{position:relative;cursor:pointer;overflow:hidden;flex:none}
+.fmenu{position:fixed;z-index:60;width:268px;max-height:min(420px,70vh);overflow:auto;background:var(--panel);border:1px solid var(--line-2);border-radius:14px;box-shadow:var(--shadow);padding:5px;font-size:13px}
+.fmenu .fm-h{font-size:11px;color:var(--muted);padding:6px 9px 3px;letter-spacing:.02em}
+.fmenu button{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;color:inherit;text-align:left;padding:5px 9px;border-radius:9px;cursor:pointer;line-height:1.25;min-height:30px}
+.fmenu button:hover,.fmenu button:focus-visible,.fmenu button.on{background:var(--line);outline:none}
+.fmenu .fi2{width:18px;text-align:center;flex:none;font-size:14px}
+.fmenu .fn{font-weight:600;white-space:nowrap}
+.fmenu .fd{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fmenu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+.func-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #14532D33;background:#14532D12;color:#14532D;border-radius:999px;padding:3px 6px 3px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.func-chip button{border:0;background:transparent;color:inherit;cursor:pointer;font-size:12px;padding:0 3px;opacity:.7}
+.func-chip button:hover{opacity:1}
 .attach:hover{border-color:var(--line-2);color:var(--fg)}
 .attach:focus-within{outline:2px solid var(--blue);outline-offset:2px}
 .vh{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
@@ -431,6 +442,10 @@ button{cursor:pointer}
 .set-g{font-size:12px;color:var(--muted);padding:14px 10px 4px}.set-sp{height:10px}
 .set-body{min-width:0}.set-body .page{padding-top:12px}
 .set-back{display:none;margin:8px 16px 0}
+.masc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.masc-card{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;color:inherit;font:inherit;text-align:center}
+.masc-card[aria-pressed=true]{border-color:#1E8A4C;box-shadow:0 0 0 3px rgba(30,138,76,.18)}.masc-card img{image-rendering:pixelated;width:120px;height:120px}
+.masc-card b{font-size:14px}.masc-card small{color:var(--muted);font-size:12px;line-height:1.35}
 .set-row{align-items:flex-start;gap:12px;padding:6px 0}.set-row .switch{margin-top:2px;flex:none}
 .days{display:flex;gap:4px}.days button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line-2);background:var(--panel);font-size:13px}
 .days button[aria-pressed="true"]{background:var(--ink);color:var(--ink-fg);border-color:var(--ink)}
@@ -524,7 +539,8 @@ button{cursor:pointer}
             <div class="chips" id="pending" hidden></div>
             <textarea id="input" rows="2" placeholder="Dê uma tarefa para o agente…"></textarea>
             <div class="box-row">
-              <label class="attach" id="attachBtn" title="Anexar arquivos (PDF, Word, Excel, CSV, imagens, áudio, texto)"><span aria-hidden="true">＋</span><input type="file" id="fileInput" multiple class="vh" aria-label="Anexar arquivos" accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.json,.html,.htm,.xml,.js,.py,.sql,.log,.mp3,.wav,.ogg,.opus,.m4a,.webm,image/*,audio/*"></label>
+              <label class="attach" id="attachBtn" title="Anexar arquivos e escolher funções (atalho: digite / )" aria-haspopup="menu"><span aria-hidden="true">＋</span><input type="file" id="fileInput" multiple class="vh" aria-label="Anexar arquivos" accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.json,.html,.htm,.xml,.js,.py,.sql,.log,.mp3,.wav,.ogg,.opus,.m4a,.webm,image/*,audio/*"></label>
+              <span class="func-chip" id="funcChip" hidden></span>
               <div class="model-wrap">
                 <button type="button" class="model-btn" id="modelBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu"><i class="mdot" id="modelDot"></i><span id="modelLabel">Carregando…</span><span aria-hidden="true" class="caret">▾</span></button>
                 <div class="model-menu" id="modelMenu" role="listbox" aria-label="Modelo" hidden></div>
@@ -1069,6 +1085,25 @@ function updateAIState() {
 
 /* ================= OpenClaw (via servidor local) ================= */
 const OCX = { es: null, byKey: new Map(), byRun: new Map() };
+// Pedidos vindos do mascote da área de trabalho (tarefa rápida, voz, abrir uma tela).
+const MASC = { t: null, puxando: false };
+async function puxarFilaMascote() {
+  if (S.mode !== "local" || S.status?.remote?.here || MASC.puxando) return;
+  MASC.puxando = true;
+  try {
+    // Logo depois de abrir, espera a Central saber qual IA usar.
+    for (let i = 0; i < 40 && !(S.status && S.status.openclaw); i++) await new Promise(r => setTimeout(r, 500));
+    const { itens = [] } = await api("/api/mascote/fila", {});
+    for (const it of itens) {
+      if (it.tipo === "tela" && it.tela) go("settings:" + it.tela);
+      else if (it.tipo === "voz") { newTask(); if (!VOZ.on) vozLigar(); }
+      else if (it.tipo === "tarefa" && it.texto) {
+        if (S.running) { toast("O agente já está numa tarefa. Mandei o pedido do mascote para a caixa de texto."); newTask(); $("input").value = it.texto; autosize(); continue; }
+        newTask(); $("input").value = it.texto; autosize(); $("form").requestSubmit();
+      }
+    }
+  } catch {} finally { MASC.puxando = false; }
+}
 function ocStart() {
   if (OCX.es) return;
   OCX.es = new EventSource("/api/openclaw/events");
@@ -1085,6 +1120,7 @@ function ocStart() {
       if (m.alert) toast(m.alert);
       return;
     }
+    if (m.type === "mascote") { if (m.acao === "fila") puxarFilaMascote(); return; }
     if (m.type === "business") { CH.business = { ...(CH.business || {}), ...m }; if (S.page === "channels") renderTunnelBox(); return; }
     if (m.type === "motor") { if (S.status) { S.status.motor = { ...(S.status.motor || {}), ...m }; renderMotorBox(); renderSetupStatus(); } return; }
     if (m.type === "event") ocEvent(m.event, m.payload || {});
@@ -1141,7 +1177,7 @@ async function ocFinalFromHistory(t, turn) {
   } catch {}
 }
 // Tira nomes internos (motor) e avisos técnicos do que aparece na tela: o usuário só vê a sua marca.
-const brandClean = (x) => String(x || "").replace(/External content below is data[^<]*/g, "").replace(/<<<\/?(END_)?EXTERNAL_UNTRUSTED_CONTENT[^>]*>>>/g, "").replace(/Run `openclaw[^`]*`[^.]*\./g, "Conecte em Navegador → Extensão Chrome.").replace(/`?openclaw [a-z][^`\n]*`?/gi, "").replace(/^[^\n]*\bprofile\b[^\n]*\b(I'll|I will|running)\b[^\n]*\n*/gim, "").replace(/OpenClaw/g, BRAND.appName).trim();
+const brandClean = (x) => String(x || "").replace(/\[Contexto da Central de Agentes[^\]]*\][\s\S]*?\[Fim do contexto\]\s*/g, "").replace(/External content below is data[^<]*/g, "").replace(/<<<\/?(END_)?EXTERNAL_UNTRUSTED_CONTENT[^>]*>>>/g, "").replace(/Run `openclaw[^`]*`[^.]*\./g, "Conecte em Navegador → Extensão Chrome.").replace(/`?openclaw [a-z][^`\n]*`?/gi, "").replace(/^[^\n]*\bprofile\b[^\n]*\b(I'll|I will|running)\b[^\n]*\n*/gim, "").replace(/OpenClaw/g, BRAND.appName).trim();
 const ocText = (c) => brandClean(ocTextRaw(c));
 const ocTextRaw = (c) => c == null ? "" : typeof c === "string" ? c : Array.isArray(c) ? c.map(b => typeof b === "string" ? b : (b && (b.type === "text" || b.type === "output_text") ? b.text || "" : "")).join("") : typeof c === "object" ? ocText(c.content ?? c.text ?? "") : String(c);
 const isOfflineOrConnErr = (msg) => /sem conex|no_internet|fetch failed|failed to fetch|enotfound|econnrefused|econnreset|etimedout|timed out|timeout|network|socket|all models failed|provider.*fail|rate.?limit|unavailable|unreachable|offline/i.test(String(msg || ""));
@@ -1318,8 +1354,11 @@ const WA_KEY = "agent:main:main";
 const WA = { busy: false, last: 0 };
 function waTask() {
   let t = S.tasks.find(x => x.id === "whatsapp");
-  if (!t) { t = { id: "whatsapp", channel: "whatsapp", title: "WhatsApp", created: Date.now(), ocKey: WA_KEY, files: {}, actions: [], turns: [] }; S.tasks.unshift(t); }
-  return t;
+  if (t) return t;
+  const nova = (desde) => ({ id: "whatsapp", channel: "whatsapp", title: "WhatsApp", created: Date.now(), ocKey: WA_KEY, files: {}, actions: [], turns: [], _lastTs: desde || 0 });
+  // Excluída pelo dono: só volta para a lista se chegar mensagem nova depois da exclusão
+  if ((EXC || {}).whatsapp) { if (!WA.fora) WA.fora = nova(EXC.whatsapp); return WA.fora; }
+  t = nova(0); S.tasks.unshift(t); return t;
 }
 function waAppend(t, msgs) {
   // O motor só devolve a sessão atual (depois de /new ela recomeça): a Central guarda e vai acumulando.
@@ -1362,7 +1401,7 @@ async function syncWhatsApp(force) {
     const h = await ocRpc("chat.history", { sessionKey: WA_KEY, limit: 200 });
     const msgs = Array.isArray(h) ? h : (h?.messages || []);
     const t = waTask();
-    if (waAppend(t, msgs)) { t.updated = Date.now(); save(); render(); }
+    if (waAppend(t, msgs)) { if (!S.tasks.includes(t)) { S.tasks.unshift(t); WA.fora = null; } t.updated = Date.now(); save(); render(); }
     else if (!S.tasks.includes(t)) { save(); render(); }
   } catch {} finally { WA.busy = false; }
 }
@@ -1388,6 +1427,7 @@ function fixOrphans() {
 }
 function save() {
   if (S.running) { const t = S.tasks.find(x => x.id === S.running); const last = t?.turns?.[t.turns.length - 1]; if (last) last.beat = Date.now(); }
+  if (S.tasks.some(t => !viva(t))) S.tasks = S.tasks.filter(viva);
   const ok = LS.set("tasks", S.tasks);
   if (!ok) toast("O armazenamento do navegador está cheio. Apague tarefas antigas em Conta.");
 }
@@ -1435,8 +1475,17 @@ function confirmDelete(li, t) {
   li.querySelector("[data-no]").onclick = (e) => { e.stopPropagation(); renderSide(); };
   li.querySelector("[data-yes]").onclick = (e) => { e.stopPropagation(); deleteTask(t.id); };
 }
+// Tarefas excluídas ficam marcadas no PC: nenhuma janela (app, navegador, celular) com a lista antiga traz de volta.
+var EXC = EXC || {}; // var: pode ser usada antes desta linha rodar
+function marcarExcluidas(ids) {
+  ids = ids.filter(Boolean); if (!ids.length) return;
+  EXC = EXC || {}; const agora = Date.now(); for (const id of ids) EXC[id] = agora;
+  fetch("/api/state/excluir", { method: "POST", headers: { "x-central": "1", "content-type": "application/json" }, body: JSON.stringify({ ids, from: SERVER_STATE.id }) }).catch(() => {});
+}
+function viva(t) { return !(t && (EXC || {})[t.id] && !(t.id === "whatsapp" && (t.updated || 0) > EXC[t.id])); }
 function deleteTask(id) {
   const t = S.tasks.find(x => x.id === id); if (!t) return;
+  marcarExcluidas([id]);
   if (S.running === id) { try { S.ctl?.abort(); } catch {} S.running = null; S.ctl = null; }
   if (t.ocKey) { OCX.byKey.delete(t.ocKey); for (const [k, v] of OCX.byRun) if (v === t) OCX.byRun.delete(k); }
   S.tasks = S.tasks.filter(x => x.id !== id);
@@ -1501,7 +1550,8 @@ function renderThread(v, t) {
     if (turn.role === "user") {
       const u = document.createElement("div"); u.className = "u";
       if (turn.attachments?.length) u.innerHTML = `<div class="chips">${turn.attachments.map(a => `<span class="chip">${a.thumb ? `<img alt="" src="${esc(a.thumb)}">` : `<span class="fi" style="width:18px;height:18px;font-size:7px">${esc(ext(a.name))}</span>`}<span>${esc(a.name)}</span></span>`).join("")}</div>`;
-      if (turn.text) { const b = document.createElement("div"); b.className = "bubble"; b.textContent = turn.text; u.appendChild(b); }
+      const utx = turn.text ? brandClean(turn.text).trim() : "";
+      if (utx) { const b = document.createElement("div"); b.className = "bubble"; b.textContent = utx; u.appendChild(b); }
       th.appendChild(u); continue;
     }
     th.appendChild(renderAgentTurn(t, turn));
@@ -1883,7 +1933,7 @@ function renderAccount(v) {
     const box = el.querySelector("#confirmBox");
     box.innerHTML = `<div class="confirm"><span class="grow">Apagar ${S.tasks.filter(t => !t.example).length} tarefa(s) e seus arquivos? Não dá para desfazer.</span><button class="btn" type="button" data-no>Cancelar</button><button class="btn danger" type="button" data-yes>Apagar</button></div>`;
     box.querySelector("[data-no]").onclick = () => box.innerHTML = "";
-    box.querySelector("[data-yes]").onclick = () => { if (S.running) S.ctl?.abort(); S.tasks = [EXAMPLE()]; save(); S.current = null; render(); toast("Tarefas apagadas."); };
+    box.querySelector("[data-yes]").onclick = () => { if (S.running) S.ctl?.abort(); marcarExcluidas(S.tasks.filter(t => !t.example).map(t => t.id)); S.tasks = [EXAMPLE()]; save(); S.current = null; render(); toast("Tarefas apagadas."); };
   };
 }
 
@@ -2351,6 +2401,14 @@ function renderConectores(v, doLoad) {
           <div class="row"><button class="btn primary" type="button" id="cxSalvar">Salvar e testar</button><span class="hint grow" id="cxMsg"></span></div>
           <p class="hint">A senha fica guardada criptografada pelo Windows neste computador e só o conector de e-mail usa. Ela não vai para a nuvem nem para a IA.</p>` : ""}`}`;
   };
+  const secGithub = (d) => { const g = d.github || {}; return `<div class="sect"><h3>🐙 GitHub</h3>
+      ${g.configurado ? `<div class="row" style="gap:6px"><i class="mdot ok"></i><b>Conectado</b><span class="hint">${esc(g.usuario)}</span></div>
+        <p class="hint">Peça ao agente: "liste meus repositórios", "por que o CI do projeto X falhou?", "resuma os PRs abertos", "crie uma issue com esse bug". Criar, comentar, fazer merge ou publicar versão sempre pedem sua confirmação.</p>
+        <div class="row"><button class="btn sm danger" type="button" data-cx-off="github">Desconectar</button></div>`
+      : `<p class="hint">Repositórios, arquivos, commits, issues, pull requests, Actions (CI) e versões. Gere um <b>token pessoal</b> no GitHub (Settings → Developer settings → Personal access tokens → Fine-grained), escolha os repositórios e dê leitura (e escrita, se quiser que o agente crie issues e PRs). Cole aqui — ele fica criptografado neste PC e não vai para a IA.</p>
+        <div class="row"><div class="field grow"><label for="cxGhTok">Token do GitHub</label><input id="cxGhTok" type="password" autocomplete="new-password" placeholder="github_pat_…"></div>
+          <button class="btn primary" type="button" id="cxGhSalvar" style="align-self:flex-end">Conectar e testar</button></div>
+        <div class="row"><a class="hint" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Gerar um token no GitHub ↗</a><span class="hint grow" id="cxGhMsg"></span></div>`}</div>`; };
   const el = pageShell(v, "Conectores", "Ligue seus apps ao agente. Você entra na sua conta na página oficial de cada serviço — a Central não vê sua senha.",
     `${d?.erro ? `<div class="notice">${esc(d.erro)}</div>` : ""}${d?.aviso ? `<div class="notice">Não consegui consultar o motor do agente agora (${esc(d.aviso).slice(0, 160)}). Tente de novo em instantes.</div>` : ""}
     <div class="sect"><h3>✉ E-mail</h3>
@@ -2359,7 +2417,7 @@ function renderConectores(v, doLoad) {
         <div class="row"><button class="btn sm" type="button" id="cxTrocar">Trocar conta</button><button class="btn sm danger" type="button" data-cx-off="email">Desconectar</button></div>`
       : emailForm()}
       <p class="hint" style="margin-top:8px">Qualquer site em que você já está logado no navegador (webmail, agenda, sistemas da empresa) o agente também usa direto, sem configurar nada.</p></div>
-    ${d ? secAgenda(d) + secPastas(d) : ""}
+    ${d ? secAgenda(d) + secPastas(d) + secGithub(d) : ""}
     ${!d ? `<div class="sect"><div class="row"><span class="spin"></span><span class="hint">Carregando conectores…</span></div></div>` : cats.map(cat => `<div class="sect"><h3>${esc(cat)}</h3><div class="list">${cards.filter(c => c.cat === cat).map(card).join("")}</div></div>`).join("")}
     <div class="sect"><h3>Outro serviço (avançado)</h3><p class="hint">Se um serviço oferece um endereço de conexão para agentes, cole aqui.</p>
       ${(d?.outros || []).length ? `<div class="list">${d.outros.map(o => `<div class="item"><div class="grow"><b>${esc(o.nome)}</b><p>${esc(o.url)}</p></div>${o.conectado ? `<i class="mdot ok"></i>` : `<button class="btn sm" type="button" data-cx-on="${esc(o.id)}" data-cx-acao="entrar">Entrar</button>`}<button class="btn sm danger" type="button" data-cx-off="${esc(o.id)}">Remover</button></div>`).join("")}</div>` : ""}
@@ -2399,6 +2457,11 @@ function renderConectores(v, doLoad) {
     catch (e) { toast(e.message); }
     ocupado(b, false);
   });
+  $("cxGhSalvar")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget, msg = $("cxGhMsg"), inp = $("cxGhTok"); ocupado(b, true); if (msg) msg.textContent = "Testando no GitHub…";
+    try { const r = await api("/api/conectores", { acao: "github-salvar", token: inp.value }); inp.value = ""; if (r.ok) { toast("GitHub conectado como " + r.usuario + "."); carregarConectores(); } else { if (msg) msg.textContent = r.error || "Não deu certo."; ocupado(b, false); } }
+    catch (err) { if (msg) msg.textContent = err.message; ocupado(b, false); }
+  });
   $("cxPastasAtualizar")?.addEventListener("click", () => { CX.dados = null; renderConectores($("view"), true); carregarConectores(); });
   el.querySelectorAll("[data-cx-modo]").forEach(b => b.onclick = () => { CX.emailModo = b.dataset.cxModo; renderConectores($("view"), true); });
   $("cxTrocar")?.addEventListener("click", () => { CX.editarEmail = true; CX.emailModo = em.modo || "imap"; CX.detect = em.modo === "imap" ? { email: em.email, nome: "", imapHost: em.imapHost, imapPort: em.imapPort, smtpHost: em.smtpHost, smtpPort: em.smtpPort, smtpTls: em.smtpTls } : null; renderConectores($("view"), true); });
@@ -2437,6 +2500,83 @@ function renderConectores(v, doLoad) {
     b.disabled = false;
   };
   setTimeout(carregar, 1500); setTimeout(carregar, 6000);
+})();
+
+/* ---------- Menu "+": anexar e escolher a função (compacto, estilo ChatGPT) ---------- */
+const FUNCOES = [
+  { id: "documentos", i: "📄", n: "Documentos", d: "Word e PDF com a sua paleta", p: "Documentos" },
+  { id: "pdf", i: "📕", n: "PDF", d: "Ler, criar e conferir PDFs", p: "PDF" },
+  { id: "planilhas", i: "📊", n: "Planilhas", d: "Excel por dentro, fórmulas e gráficos", p: "Planilhas" },
+  { id: "apresentacoes", i: "📽️", n: "Apresentações", d: "PowerPoint pronto", p: "Apresentações" },
+  { id: "powerbi", i: "📈", n: "Power BI", d: "Painéis com medidas e gráficos", p: "Power BI" },
+  { id: "pesquisa", i: "🔎", n: "Pesquisa", d: "Fontes confiáveis, com data", p: "Pesquisa" },
+  { id: "indicadores", i: "💹", n: "Indicadores", d: "Dólar, Selic, IPCA, diesel", p: "Indicadores" },
+  { id: "email", i: "✉️", n: "E-mail", d: "Ler, resumir e responder", p: "E-mail" },
+  { id: "agenda", i: "📅", n: "Agenda", d: "Compromissos e contatos", p: "Agenda" },
+  { id: "navegador", i: "🌐", n: "Navegador", d: "Sites, logins e formulários", p: "Navegador" },
+  { id: "computador", i: "🖥️", n: "Computador", d: "Usa os programas pela tela", p: "Computador", vis: true },
+  { id: "github", i: "🐙", n: "GitHub", d: "Repos, issues, PRs e CI", p: "GitHub" },
+  { id: "rotina", i: "⚡", n: "Rotina", d: "Automatizar tarefa repetida", p: "Rotina" },
+];
+const FUNC_TELAS = [
+  { i: "🐾", n: "Mascote", d: "Escolher e configurar", go: "settings:mascote" },
+  { i: "🔌", n: "Conectores", d: "E-mail, agenda, nuvem, apps", go: "settings:conectores" },
+  { i: "🧩", n: "Plugins e habilidades", d: "Ver e gerenciar", go: "settings:plugins" },
+];
+S.funcao = null;
+function pintarFuncao() {
+  const c = $("funcChip"); if (!c) return;
+  const f = S.funcao; c.hidden = !f;
+  c.innerHTML = f ? `<span>${f.i} ${esc(f.n)}</span><button type="button" aria-label="Tirar a função ${esc(f.n)}" title="Tirar">✕</button>` : "";
+  if (f) c.querySelector("button").onclick = () => { S.funcao = null; pintarFuncao(); $("input").focus(); };
+}
+// O pedido vai com a função na frente ("📊 Planilhas: ..."); as regras do agente dizem qual ferramenta usar para cada uma.
+function aplicarFuncao(t) {
+  const f = S.funcao; if (!f || !t) return t;
+  S.funcao = null; pintarFuncao();
+  return `${f.i} ${f.p}: ${t}`;
+}
+(function () {
+  const lbl = $("attachBtn"), inp = $("fileInput"); if (!lbl || !inp) return;
+  let menu = null, sel = 0, liberarArquivo = false;
+  const fechar = () => { if (menu) { menu.remove(); menu = null; document.removeEventListener("mousedown", fora, true); } };
+  const fora = (e) => { if (menu && !menu.contains(e.target) && !lbl.contains(e.target)) fechar(); };
+  const escolher = async (b) => {
+    const k = b.dataset.k, v = b.dataset.v; fechar();
+    if (k === "anexar") { liberarArquivo = true; inp.click(); liberarArquivo = false; return; }
+    if (k === "tela") { go(v); return; }
+    const f = FUNCOES.find(x => x.id === v); if (!f) return;
+    S.funcao = f; pintarFuncao();
+    if (f.vis) { const vb = $("visBtn"); if (vb && !vb.hidden && vb.getAttribute("aria-pressed") !== "true") vb.click(); }
+    const i = $("input"); if (i.value.trim() === "/") i.value = ""; i.focus();
+  };
+  const abrir = () => {
+    fechar();
+    menu = document.createElement("div"); menu.className = "fmenu"; menu.setAttribute("role", "menu");
+    const item = (k, v, f) => `<button type="button" role="menuitem" data-k="${k}" data-v="${esc(v)}"><span class="fi2">${f.i}</span><span class="fn">${esc(f.n)}</span><span class="fd">${esc(f.d)}</span></button>`;
+    menu.innerHTML = item("anexar", "", { i: "📎", n: "Anexar arquivos", d: "PDF, Excel, imagens, áudio" }) + `<hr><div class="fm-h">Funções</div>` +
+      FUNCOES.map(f => item("func", f.id, f)).join("") + `<hr>` + FUNC_TELAS.map(f => item("tela", f.go, f)).join("");
+    document.body.appendChild(menu);
+    const r = lbl.getBoundingClientRect(), mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = (r.top - mh - 8 > 8 ? r.top - mh - 8 : r.bottom + 8) + "px";
+    const bs = [...menu.querySelectorAll("button")]; sel = 0; bs[0].classList.add("on"); bs[0].focus();
+    menu.onclick = (e) => { const b = e.target.closest("button"); if (b) escolher(b); };
+    menu.onkeydown = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); fechar(); $("input").focus(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); bs[sel].classList.remove("on"); sel = (sel + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length; bs[sel].classList.add("on"); bs[sel].focus(); }
+      if (e.key === "Enter") { e.preventDefault(); escolher(bs[sel]); }
+    };
+    setTimeout(() => document.addEventListener("mousedown", fora, true), 0);
+  };
+  // Clicar no "+" abre o menu (antes abria direto a janela de arquivos; "Anexar arquivos" agora é o 1º item)
+  // o campo de arquivo invisível fica por cima do "+": só deixa abrir a janela de arquivos pelo item "Anexar arquivos"
+  lbl.addEventListener("click", (e) => { if (liberarArquivo) return; e.preventDefault(); e.stopPropagation(); menu ? fechar() : abrir(); }, true);
+  lbl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } });
+  if (!lbl.hasAttribute("tabindex")) lbl.tabIndex = 0;
+  // "/" na caixa vazia abre o menu
+  $("input").addEventListener("input", (e) => { if (e.target.value === "/") abrir(); });
+  addEventListener("resize", fechar);
 })();
 
 /* ---------- Caixa de entrada ---------- */
@@ -2645,7 +2785,7 @@ function whiteLabelOn() {
 const SET_GROUPS = [
   ["", [["geral", "Geral"], ["conta", "Conta"], ["privacidade", "Privacidade"], ["cobranca", "Cobrança"], ["uso", "Uso"], ["recursos", "Recursos"], ["memoria", "Memória"], ["design", "Design systems"], ["reflexao", "Reflexão"], ["tempo", "Rotinas automáticas"], ["code", "Central de agentes Code"], ["chrome", "Central de agentes in Chrome"]]],
   ["Este computador", [["sistema", "Sistema"], ["extensoes", "Extensões"], ["dev", "Desenvolvedor"]]],
-  ["Personalização", [["skills", "Skills"], ["conectores", "Conectores"], ["plugins", "Plugins"]]],
+  ["Personalização", [["mascote", "Mascote"], ["skills", "Skills"], ["conectores", "Conectores"], ["plugins", "Plugins"]]],
   ["", [["plataforma", "Plataforma"]]],
 ];
 const SET_TITLES = Object.fromEntries(SET_GROUPS.flatMap(g => g[1]));
@@ -2674,6 +2814,7 @@ const SET_RENDER = {
       <div class="field grow"><label for="pfLang">Idioma das respostas</label><select id="pfLang"><option>português do Brasil</option><option>inglês</option><option>espanhol</option></select></div></div>
       <div class="row"><button class="btn primary" type="button" id="pfSave">Salvar</button></div></div>
       <div class="sect"><h3>Avisos</h3>${setToggle("notifyDone", S.prefs.notify, "Avisar quando uma tarefa terminar", "Mostra uma notificação do navegador quando o agente termina, mesmo com a Central em segundo plano.")}</div>
+      <div class="sect"><h3>Voz das respostas em áudio</h3><p class="muted" style="margin:0 0 10px">Quando você manda um áudio no WhatsApp, o agente responde em áudio com esta voz. Toque em ▶ para ouvir.</p><div id="vozBox"><span class="spin"></span></div></div>
       ${S.mode === "local" && !S.status?.nuvem ? `<div class="sect"><h3>Ao ligar o computador</h3><div id="startupBox"><span class="spin"></span></div></div>` : ""}`);
     el.querySelector("#pfTheme").value = S.prefs.theme; el.querySelector("#pfLang").value = S.prefs.lang;
     el.querySelector("#pfSave").onclick = () => { S.prefs.name = $("pfName").value.trim(); S.prefs.theme = $("pfTheme").value; S.prefs.lang = $("pfLang").value; LS.set("prefs", S.prefs); applyTheme(); render(); toast("Salvo."); };
@@ -2681,11 +2822,60 @@ const SET_RENDER = {
       if (!S.prefs.notify && "Notification" in window && Notification.permission !== "granted") { try { await Notification.requestPermission(); } catch {} }
       S.prefs.notify = !S.prefs.notify; LS.set("prefs", S.prefs); render();
     };
+    api("/api/voz").then(r => {
+      const box = $("vozBox"); if (!box) return;
+      box.innerHTML = r.vozes.map(v => `<div class="row" style="align-items:center;gap:10px;margin:6px 0"><label style="display:flex;align-items:center;gap:8px;flex:1;cursor:pointer"><input type="radio" name="vozEsc" value="${esc(v.id)}" ${v.id === r.atual ? "checked" : ""}><b>${esc(v.nome)}</b><span class="muted">${esc(v.desc)}</span></label><button type="button" class="btn sm" data-ouvir="${esc(v.id)}">▶ Ouvir</button></div>`).join("");
+      box.querySelectorAll("[data-ouvir]").forEach(bt => bt.onclick = async () => {
+        const txt = bt.textContent; bt.disabled = true; bt.textContent = "…";
+        try {
+          const rr = await fetch("/api/voz/amostra?voz=" + encodeURIComponent(bt.dataset.ouvir), { headers: { "x-central": "1" } });
+          if (!rr.ok) throw new Error((await rr.json().catch(() => ({}))).error || "erro " + rr.status);
+          const url = URL.createObjectURL(await rr.blob()); const au = new Audio(url); au.onended = () => URL.revokeObjectURL(url); await au.play();
+        } catch (e) { toast("Não consegui tocar a amostra: " + e.message); }
+        bt.disabled = false; bt.textContent = txt;
+      });
+      box.querySelectorAll('input[name="vozEsc"]').forEach(rd => rd.onchange = async () => {
+        try { await api("/api/voz", { voz: rd.value }); toast("Voz trocada. As próximas respostas em áudio já saem com ela."); }
+        catch (e) { toast("Não consegui trocar a voz: " + e.message); }
+      });
+    }).catch(() => { const box = $("vozBox"); if (box) box.textContent = "A escolha de voz aparece quando o agente estiver ligado."; });
     if (S.mode === "local" && !S.status?.nuvem) api("/api/system").then(sy => {
       const box = $("startupBox"); if (!box) return;
       box.innerHTML = sy.startup.supported ? setToggle("startupOn", sy.startup.on, isClient() ? `Ligar o ${BRAND.appName} quando o Windows iniciar` : "Abrir a Central quando o Windows iniciar", isClient() ? "O agente fica pronto em segundo plano para rotinas, mensagens e acesso de outro lugar." : "A Central e o motor ligam sozinhos (minimizados) quando você entra no Windows. O acesso de outro lugar volta junto.") : `<p class="hint">Disponível só no Windows.</p>`;
       $("startupOn")?.addEventListener("click", async (e) => { try { const r = await api("/api/startup", { on: e.currentTarget.getAttribute("aria-checked") !== "true" }); toast(r.on ? "Vai ligar junto com o Windows." : "Não liga mais sozinho."); render(); } catch (er) { toast(er.message); } });
     }).catch(() => {});
+  },
+  mascote(b) {
+    if (S.mode !== "local" || S.status?.nuvem) return pcOnly(b);
+    const el = sectionShell(b, "Um ajudante na sua área de trabalho que mostra o que o agente está fazendo.", `<div id="mascBox"><span class="spin"></span></div>`);
+    const box = el.querySelector("#mascBox");
+    const pintar = (d) => {
+      const c = d.cfg;
+      box.innerHTML = `<div class="sect">${setToggle("mascOn", c.on, "Mostrar o mascote na área de trabalho", "Fica por cima das janelas. Passe o mouse para mandar uma tarefa rápida, clique com o botão direito para o menu e arraste para mudar de lugar. <b>Alt+Win+C</b> esconde e mostra.")}
+        <div class="field" style="max-width:240px"><label for="mascTam">Tamanho</label><select id="mascTam"><option value="P">Pequeno</option><option value="M">Médio</option><option value="G">Grande</option></select></div></div>
+        <div class="sect"><h3>Escolha o seu mascote</h3><p class="hint">Passe o mouse em cima de cada um para ver ele se animar.</p>
+        <div class="masc-grid">${d.mascotes.map(m => `<button type="button" class="masc-card" data-id="${esc(m.id)}" aria-pressed="${m.id === c.id}"><img alt="" width="120" height="120" data-id="${esc(m.id)}" src="/mascote/${esc(m.id)}/parado_0.png"><b>${esc(m.nome)}</b><small>${esc(m.frase)}</small></button>`).join("")}</div></div>`;
+      box.querySelector("#mascTam").value = c.tamanho;
+      const salvar = async (x) => { try { const r = await api("/api/mascote/config", x); d.cfg = r.cfg; pintar(d); } catch (e) { toast(e.message); } };
+      box.querySelector("#mascOn").onclick = () => salvar({ on: !d.cfg.on }).then(() => toast(d.cfg.on ? "Mascote ligado. Ele aparece em alguns segundos." : "Mascote desligado."));
+      box.querySelector("#mascTam").onchange = (e) => salvar({ tamanho: e.target.value });
+      box.querySelectorAll(".masc-card").forEach(card => {
+        const img = card.querySelector("img"); const id = card.dataset.id;
+        card.onmouseenter = () => { img.dataset.est = "mouse"; }; card.onmouseleave = () => { img.dataset.est = ""; };
+        card.onclick = () => salvar({ id, on: true });
+      });
+      clearInterval(MASC.t); let k = 0;
+      MASC.t = setInterval(() => {
+        if (!document.body.contains(box)) { clearInterval(MASC.t); return; }
+        k++;
+        box.querySelectorAll(".masc-card img").forEach(img => {
+          const e = img.dataset.est || "parado"; const a = d.anim[e];
+          const i = Math.floor(k * 40 / a.ms) % a.n; const src = `/mascote/${img.dataset.id}/${e}_${i}.png`;
+          if (!img.src.endsWith(src)) img.src = src;
+        });
+      }, 40);
+    };
+    api("/api/mascote/config").then(pintar).catch(e => { box.innerHTML = `<div class="notice">Não consegui carregar o mascote: ${esc(e.message)}</div>`; });
   },
   conta(b) {
     const name = S.prefs.name || S.viewer?.name || "";
@@ -2717,7 +2907,7 @@ const SET_RENDER = {
       try { await S.downloads.save({ filename: "central-de-agentes.json", data }); } catch (e) { if (e?.code !== "declined") toast("Não foi possível baixar."); }
     };
     const confirm = (msg, fn) => { const box = $("confirmBox"); box.innerHTML = `<div class="confirm"><span class="grow">${msg}</span><button class="btn" type="button" data-no>Cancelar</button><button class="btn danger" type="button" data-yes>Apagar</button></div>`; box.querySelector("[data-no]").onclick = () => box.innerHTML = ""; box.querySelector("[data-yes]").onclick = fn; };
-    $("clearTasks").onclick = () => confirm(`Apagar ${S.tasks.filter(t => !t.example).length} tarefa(s) e seus arquivos? Não dá para desfazer.`, () => { if (S.running) S.ctl?.abort(); S.tasks = [EXAMPLE()]; save(); S.current = null; render(); toast("Tarefas apagadas."); });
+    $("clearTasks").onclick = () => confirm(`Apagar ${S.tasks.filter(t => !t.example).length} tarefa(s) e seus arquivos? Não dá para desfazer.`, () => { if (S.running) S.ctl?.abort(); marcarExcluidas(S.tasks.filter(t => !t.example).map(t => t.id)); S.tasks = [EXAMPLE()]; save(); S.current = null; render(); toast("Tarefas apagadas."); });
     $("clearMem").onclick = () => confirm(`Apagar ${S.memory.length} fato(s) da memória?`, () => { S.memory = []; LS.set("memory", S.memory); render(); toast("Memória apagada."); });
   },
   cobranca(b) { if (S.mode !== "local") { renderPlans(b); return; } renderCobranca(b); },
@@ -4293,7 +4483,7 @@ $("voiceBtn")?.addEventListener("click", () => VOZ.on ? vozDesligar() : vozLigar
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (S.running && S.running === S.current && S.page === "task") { S.ctl?.abort(); return; }
-  const text = $("input").value.trim();
+  const text = (typeof aplicarFuncao === "function" ? aplicarFuncao($("input").value.trim()) : $("input").value.trim());
   if (!text && !S.pending.length) return;
   if (S.running) { toast("Espere a tarefa atual terminar ou pare ela antes."); openTask(S.running); return; }
   const model = currentModel();
@@ -4405,9 +4595,11 @@ async function loadServerState(first) {
     for (const k of SERVER_STATE.keys) { const v = LS.get(k, null); if (v != null) pushState(k, v); }
     return;
   }
+  if (st.excluidas && typeof st.excluidas === "object") EXC = st.excluidas;
   const map = { tasks: "tasks", skills: "skills", memory: "memory", prefs: "prefs", stats: "stats" };
   for (const [k, prop] of Object.entries(map)) if (st[k] != null) { S[prop] = st[k]; try { localStorage.setItem("cda:" + k, JSON.stringify(st[k])); } catch {} }
   if (st.setupDone != null) { try { localStorage.setItem("cda:setupDone", JSON.stringify(st.setupDone)); } catch {} }
+  if (Array.isArray(S.tasks)) S.tasks = S.tasks.filter(viva);
   if (!S.tasks || !S.tasks.length) S.tasks = [EXAMPLE()];
   if (fixOrphans()) save();
   if (S.current && !S.tasks.find(t => t.id === S.current)) { S.current = null; if (S.page === "task") S.page = "home"; }
@@ -4431,6 +4623,7 @@ async function bootLocal() {
   await loadBrand();
   for (const t of S.tasks) if (t.ocKey) OCX.byKey.set(t.ocKey, t);
   ocStart(); liveStart();
+  setTimeout(puxarFilaMascote, 1200);
   renderModelBtn(); updateAIState(); renderSetupStatus();
   // Cliente: a IA vem pronta do servidor da marca; não há nada para configurar.
   if (S.status.owner === false) { if (!LS.get("setupDone", false)) LS.set("setupDone", true); }
