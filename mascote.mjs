@@ -7,7 +7,7 @@ import path from "node:path";
 import { exec } from "node:child_process";
 import { gerarPngs, MASCOTES, ANIM } from "./mascote-sprites.mjs";
 
-const VERSAO_QUADROS = "3"; // 3: estado "olhando" (olha para a barra/chat)
+const VERSAO_QUADROS = "4"; // 4: passeio (andando, olhaCima, olhaLado, acenando)
 const ESCALA = 3;
 const TAMANHOS = { P: 110, M: 150, G: 190 };
 
@@ -17,10 +17,38 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
   const LOG_F = path.join(PASTA, "mascote.log");
   const log = (m) => { try { fs.mkdirSync(PASTA, { recursive: true }); fs.appendFileSync(LOG_F, new Date().toISOString() + " [central] " + m + "\n"); } catch {} };
   const ler = () => { try { return JSON.parse(fs.readFileSync(CFG_F, "utf8")); } catch { return {}; } };
-  const cfg = { on: true, id: "verdinho", tamanho: "M", ...ler() };
+  const cfg = { on: true, id: "verdinho", tamanho: "M", fala: false, passear: true, ...ler() };
   if (!MASCOTES.some((m) => m.id === cfg.id)) cfg.id = "verdinho";
   if (!TAMANHOS[cfg.tamanho]) cfg.tamanho = "M";
   const salvar = () => { try { fs.mkdirSync(path.dirname(CFG_F), { recursive: true }); fs.writeFileSync(CFG_F, JSON.stringify(cfg, null, 1)); } catch (e) { log("não salvei a configuração: " + e.message); } };
+
+  // ---------- mascote falante ----------
+  // Lê em voz alta a resposta do balão, com uma voz que combina com cada mascote (voz neural da Microsoft, a mesma das
+  // respostas em áudio). Não usa IA nem tokens: é só transformar o texto do balão em som, aqui no computador.
+  const VOZ_MASC = {
+    verdinho: { voz: "pt-BR-AntonioNeural", pitch: "+18Hz", rate: "+8%" },        // robozinho: agudo e animado
+    coruja: { voz: "pt-BR-ThalitaMultilingualNeural", pitch: "+0Hz", rate: "-4%" }, // analista: calma
+    planilhinha: { voz: "pt-BR-FranciscaNeural", pitch: "+22Hz", rate: "+10%" },  // alegre
+    engrenagem: { voz: "pt-BR-AntonioNeural", pitch: "-4Hz", rate: "+6%" },        // prático
+    caminhao: { voz: "pt-BR-AntonioNeural", pitch: "-14Hz", rate: "-2%" },         // grave, tranquilo
+    raposa: { voz: "pt-BR-FranciscaNeural", pitch: "+10Hz", rate: "+14%" }         // esperta e rápida
+  };
+  const FALA = { seq: -1, f: "", p: null, pronto: false };
+  const textoFala = (t) => String(t || "").replace(/https?:\/\/\S+/g, "o link").replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}•▲▼✓✔…]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 400);
+  function falar(texto) {
+    const t = textoFala(texto); if (!cfg.fala || !t || process.platform !== "win32") return;
+    const seq = M.seq, dirF = path.join(PASTA, "fala"), f = path.join(dirF, seq + ".mp3"), v = VOZ_MASC[cfg.id] || VOZ_MASC.verdinho;
+    FALA.seq = seq; FALA.f = f; FALA.pronto = false;
+    FALA.p = (async () => {
+      fs.mkdirSync(dirF, { recursive: true });
+      for (const x of fs.readdirSync(dirF)) if (x !== seq + ".mp3") { try { fs.rmSync(path.join(dirF, x), { force: true }); } catch {} }
+      const { createRequire } = await import("node:module");
+      const reqM = createRequire(path.join(DATA, "motor", "package.json"));
+      const { EdgeTTS } = await import((await import("node:url")).pathToFileURL(reqM.resolve("node-edge-tts")).href);
+      await new EdgeTTS({ voice: v.voz, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", pitch: v.pitch, rate: v.rate, timeout: 20000 }).ttsPromise(t, f);
+      if (FALA.seq === seq) FALA.pronto = true;
+    })().catch((e) => { log("fala: " + (e?.message || e)); try { fs.rmSync(f, { force: true }); } catch {} });
+  }
 
   // ---------- o que o agente está fazendo ----------
   const M = { estado: "parado", ate: 0, balao: "", seq: 0, uso: Date.now(), sinal: 0, evt: 0, seg: 0, fila: [], hb: new Set() };
@@ -62,8 +90,8 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
     if (ev === "chat") {
       // A resposta do agente fica 30 s no balão (clicar nele abre a Central com a resposta inteira).
       if (p.state === "final") { let t = ""; try { t = textoMsg ? textoMsg(p.message) : ""; } catch {}
-        if (t && ERRO_RE.test(t)) por("erro", resumo(t.replace(/^\s*(⚠️|❌)\s*/, "")), 15000);
-        else por("feito", t ? resumo(t) : "Pronto!", t ? 30000 : 7000); }
+        if (t && ERRO_RE.test(t)) { por("erro", resumo(t.replace(/^\s*(⚠️|❌)\s*/, "")), 15000); falar(M.balao); }
+        else { por("feito", t ? resumo(t) : "Pronto!", t ? 30000 : 7000); falar(M.balao); } }
       else if (p.state === "error") por("erro", "Algo deu errado. Veja na Central.", 8000);
       else if (p.state === "aborted") por("parado", "Parei.", 3000);
       else if (M.estado !== "trabalhando") por("pensando", "Pensando…");
@@ -127,7 +155,16 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
 
   // ---------- rotas ----------
   const PNG_RE = /^\/mascote\/([a-z]+)\/([a-z]+)_(\d{1,2})\.png$/;
-  function arquivo(u, res) {
+  function arquivo(u, res, req) {
+    const mf = u.pathname.match(/^\/mascote\/fala\/(\d{1,9})\.mp3$/);
+    if (mf) { // a fala só sai para a janela do mascote, neste computador
+      const local = req && /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket?.remoteAddress || "") && !req.headers["x-forwarded-for"] && !req.headers["cf-connecting-ip"];
+      const nao = () => { res.writeHead(404, { "content-type": "text/plain" }); res.end("não encontrado"); };
+      if (!local || Number(mf[1]) !== FALA.seq) { nao(); return true; }
+      if (!FALA.pronto) { res.writeHead(202, { "content-type": "text/plain" }); res.end("gerando"); return true; } // a janela tenta de novo
+      try { const b = fs.readFileSync(FALA.f); res.writeHead(200, { "content-type": "audio/mpeg", "cache-control": "no-store", "content-length": b.length }); res.end(b); } catch { nao(); }
+      return true;
+    }
     const m = u.pathname.match(PNG_RE);
     if (!m || !MASCOTES.some((x) => x.id === m[1]) || !ANIM[m[2]]) return false;
     const f = path.join(PASTA, m[1], `${m[2]}_${m[3]}.png`);
@@ -147,6 +184,8 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
       if (typeof b.on === "boolean") cfg.on = b.on;
       if (MASCOTES.some((m) => m.id === b.id)) cfg.id = b.id;
       if (TAMANHOS[b.tamanho]) cfg.tamanho = b.tamanho;
+      if (typeof b.fala === "boolean") cfg.fala = b.fala;
+      if (typeof b.passear === "boolean") cfg.passear = b.passear;
       salvar(); M.seq++;
       if (cfg.on) iniciar(); else setTimeout(parar, 2500); // a janela lê "on: false" e fecha sozinha; garante depois
       return { ok: true, cfg: publico() };
@@ -155,6 +194,13 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
       const texto = String(b.texto || "").trim().slice(0, 4000);
       if (!texto) throw new Error("Escreva a tarefa.");
       pedirApp({ tipo: "tarefa", texto }); por("pensando", "Deixa comigo!");
+      return { ok: true };
+    }
+    if (p === "/api/mascote/testar-fala") {
+      const mm = MASCOTES.find((x) => x.id === cfg.id) || MASCOTES[0];
+      if (!cfg.on) throw new Error("Ligue o mascote primeiro.");
+      if (!cfg.fala) throw new Error("Ligue a opção \"Mascote fala as respostas\".");
+      por("feito", `Oi! Eu sou ${mm.nome}. ${mm.frase}`, 10000); falar(M.balao);
       return { ok: true };
     }
     if (p === "/api/mascote/voz") { pedirApp({ tipo: "voz" }); M.uso = Date.now(); return { ok: true }; }
@@ -173,5 +219,6 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
     return null;
   }
 
-  return { iniciar, parar, evento, ocupado, rota, arquivo, quadros };
+  const vozAtual = () => ({ ...(VOZ_MASC[cfg.id] || VOZ_MASC.verdinho), mascote: (MASCOTES.find((x) => x.id === cfg.id) || MASCOTES[0]).nome });
+  return { iniciar, parar, evento, ocupado, rota, arquivo, quadros, vozAtual };
 }

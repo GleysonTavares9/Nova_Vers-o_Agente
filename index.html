@@ -2814,7 +2814,7 @@ const SET_RENDER = {
       <div class="field grow"><label for="pfLang">Idioma das respostas</label><select id="pfLang"><option>português do Brasil</option><option>inglês</option><option>espanhol</option></select></div></div>
       <div class="row"><button class="btn primary" type="button" id="pfSave">Salvar</button></div></div>
       <div class="sect"><h3>Avisos</h3>${setToggle("notifyDone", S.prefs.notify, "Avisar quando uma tarefa terminar", "Mostra uma notificação do navegador quando o agente termina, mesmo com a Central em segundo plano.")}</div>
-      <div class="sect"><h3>Voz das respostas em áudio</h3><p class="muted" style="margin:0 0 10px">Quando você manda um áudio no WhatsApp, o agente responde em áudio com esta voz. Toque em ▶ para ouvir.</p><div id="vozBox"><span class="spin"></span></div></div>
+      <div class="sect"><h3>Voz das respostas em áudio</h3><p class="muted" style="margin:0 0 10px">Quando você manda um áudio no WhatsApp, o agente responde em áudio com esta voz. Por padrão é a mesma voz do mascote da tela. Toque em ▶ para ouvir.</p><div id="vozBox"><span class="spin"></span></div></div>
       ${S.mode === "local" && !S.status?.nuvem ? `<div class="sect"><h3>Ao ligar o computador</h3><div id="startupBox"><span class="spin"></span></div></div>` : ""}`);
     el.querySelector("#pfTheme").value = S.prefs.theme; el.querySelector("#pfLang").value = S.prefs.lang;
     el.querySelector("#pfSave").onclick = () => { S.prefs.name = $("pfName").value.trim(); S.prefs.theme = $("pfTheme").value; S.prefs.lang = $("pfLang").value; LS.set("prefs", S.prefs); applyTheme(); render(); toast("Salvo."); };
@@ -2853,12 +2853,18 @@ const SET_RENDER = {
       const c = d.cfg;
       box.innerHTML = `<div class="sect">${setToggle("mascOn", c.on, "Mostrar o mascote na área de trabalho", "Fica por cima das janelas. Passe o mouse para mandar uma tarefa rápida, clique com o botão direito para o menu e arraste para mudar de lugar. <b>Alt+Win+C</b> esconde e mostra.")}
         <div class="field" style="max-width:240px"><label for="mascTam">Tamanho</label><select id="mascTam"><option value="P">Pequeno</option><option value="M">Médio</option><option value="G">Grande</option></select></div></div>
+        <div class="sect"><h3>Jeito do mascote</h3>${setToggle("mascPassear", c.passear !== false, "Passear pela tela", "Quando está à toa, de vez em quando ele anda um pouco, olha para cima e para os lados e acena. Para na hora quando você passa o mouse ou quando ele está trabalhando.")}</div>
+        <div class="sect"><h3>Voz do mascote</h3>${setToggle("mascFala", !!c.fala, "Mascote fala as respostas", "Ele lê em voz alta a resposta que aparece no balão, com uma voz que combina com cada mascote. Não gasta tokens: a voz é gerada de graça.")}
+        <div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="mascTestarFala" ${c.on && c.fala ? "" : "disabled"}>🔊 Ouvir a voz do mascote</button></div></div>
         <div class="sect"><h3>Escolha o seu mascote</h3><p class="hint">Passe o mouse em cima de cada um para ver ele se animar.</p>
         <div class="masc-grid">${d.mascotes.map(m => `<button type="button" class="masc-card" data-id="${esc(m.id)}" aria-pressed="${m.id === c.id}"><img alt="" width="120" height="120" data-id="${esc(m.id)}" src="/mascote/${esc(m.id)}/parado_0.png"><b>${esc(m.nome)}</b><small>${esc(m.frase)}</small></button>`).join("")}</div></div>`;
       box.querySelector("#mascTam").value = c.tamanho;
       const salvar = async (x) => { try { const r = await api("/api/mascote/config", x); d.cfg = r.cfg; pintar(d); } catch (e) { toast(e.message); } };
       box.querySelector("#mascOn").onclick = () => salvar({ on: !d.cfg.on }).then(() => toast(d.cfg.on ? "Mascote ligado. Ele aparece em alguns segundos." : "Mascote desligado."));
       box.querySelector("#mascTam").onchange = (e) => salvar({ tamanho: e.target.value });
+      box.querySelector("#mascPassear").onclick = () => salvar({ passear: d.cfg.passear === false }).then(() => toast(d.cfg.passear !== false ? "O mascote vai passear pela tela." : "O mascote fica parado no lugar."));
+      box.querySelector("#mascFala").onclick = () => salvar({ fala: !d.cfg.fala }).then(() => toast(d.cfg.fala ? "O mascote vai falar as respostas." : "O mascote não fala mais."));
+      box.querySelector("#mascTestarFala").onclick = async () => { try { await api("/api/mascote/testar-fala", {}); toast("Escute o mascote na área de trabalho."); } catch (e) { toast(e.message); } };
       box.querySelectorAll(".masc-card").forEach(card => {
         const img = card.querySelector("img"); const id = card.dataset.id;
         card.onmouseenter = () => { img.dataset.est = "mouse"; }; card.onmouseleave = () => { img.dataset.est = ""; };

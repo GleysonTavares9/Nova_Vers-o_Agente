@@ -1091,10 +1091,12 @@ try {
       if ((cfg.agents.defaults.bootstrapTotalMaxChars || 0) < 90000) { cfg.agents.defaults.bootstrapTotalMaxChars = 90000; changed = true; }
       // Voz: quando o dono manda ÁUDIO, a resposta também vai em áudio (voz neural pt-BR da Microsoft, sem chave). Texto continua texto.
       if (cfg.tts && "maxLength" in cfg.tts) { delete cfg.tts.maxLength; changed = true; }
-      if (!cfg.tts?.provider) { cfg.tts = { ...(cfg.tts || {}), auto: "inbound", provider: "microsoft", providers: { ...(cfg.tts?.providers || {}), microsoft: { enabled: true, speakerVoice: "pt-BR-FranciscaNeural", lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", rate: "+5%" } } }; changed = true; }
+      if (!cfg.tts?.provider) { cfg.tts = { ...(cfg.tts || {}), auto: "inbound", provider: "microsoft", providers: { ...(cfg.tts?.providers || {}), microsoft: { enabled: true, voice: "pt-BR-FranciscaNeural", lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", rate: "+5%" } } }; changed = true; }
       // A voz natural (Microsoft) só sai em MP3: o formato OGG é recusado pelo serviço (erro 1007) e o motor caía numa voz
       // robótica. O MP3 vai como áudio do WhatsApp sem precisar do ffmpeg (ajuste CDA_SEM_FFMPEG no canais.mjs).
       { const ms = cfg.tts?.providers?.microsoft; if (ms && (!ms.outputFormat || /ogg|opus/i.test(ms.outputFormat))) { ms.outputFormat = "audio-24khz-48kbitrate-mono-mp3"; changed = true; } }
+      // a chave certa da voz é "voice"; com "speakerVoice" o motor usava a voz padrão em inglês lendo português
+      { const ms = cfg.tts?.providers?.microsoft; if (ms && ms.speakerVoice) { if (!ms.voice) ms.voice = ms.speakerVoice; delete ms.speakerVoice; changed = true; } if (ms && !ms.lang) { ms.lang = "pt-BR"; changed = true; } }
       // Economia de tokens (~45% por chamada): tira do agente ferramentas e habilidades que a Central não usa.
       {
         const NEGAR = ["theme", "sessions", "sessions_*", "conversations_*", "agents_wait", "subagents", "nodes", "node_*", "dashboard", "mobile_ui", "presence", "transcripts", "plugins", "gateway", "openclaw", "portal", "terminal", "secrets", "skill_workshop", "*_goal", "agents_list", "canvas", "talk_voice", "dir_fetch", "dir_list", "file_fetch", "message", "progress_card", "ask_user"];

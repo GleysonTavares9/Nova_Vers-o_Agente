@@ -2,7 +2,7 @@
 // com contorno, brilho e sombra automáticos + animações geradas por código.
 // Usado pela prévia/configurações (navegador) e para gerar os PNGs da janela flutuante (Node).
 
-export const ESTADOS = ["parado", "mouse", "pensando", "trabalhando", "feito", "erro", "dormindo", "olhando"];
+export const ESTADOS = ["parado", "mouse", "pensando", "trabalhando", "feito", "erro", "dormindo", "olhando", "andando", "olhaCima", "olhaLado", "acenando"];
 export const W = 60, H = 60;
 const OX = 2, OY = 4; // deslocamento do boneco dentro do quadro
 
@@ -138,7 +138,12 @@ export function validar() {
 export const ANIM = {
   parado: { n: 12, ms: 160 }, mouse: { n: 8, ms: 110 }, pensando: { n: 8, ms: 180 }, trabalhando: { n: 8, ms: 100 },
   feito: { n: 10, ms: 110 }, erro: { n: 8, ms: 150 }, dormindo: { n: 8, ms: 260 }, olhando: { n: 8, ms: 170 },
+  // passeio pela tela quando está à toa: andar (olhando para a frente), olhar para cima, olhar para os lados, acenar
+  andando: { n: 8, ms: 110 }, olhaCima: { n: 10, ms: 180 }, olhaLado: { n: 12, ms: 170 }, acenando: { n: 8, ms: 120 },
 };
+// pés/rodas: partes pequenas lá embaixo, sem "tag" (servem para todos os mascotes sem marcar um por um)
+const ehPe = (p) => !p.tag && ((p.f === "r" && p.a[1] >= 41 && p.a[3] <= 9) || (p.f === "e" && p.a[1] >= 44 && p.a[2] <= 5 && p.a[3] <= 5));
+const ladoPe = (p) => ((p.f === "e" ? p.a[0] : p.a[0] + p.a[2] / 2) < 28 ? "peE" : "peD");
 
 // ---------- desenho ----------
 const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -172,6 +177,15 @@ export function quadro(id, estado, i) {
   // "olhando": a barra/chat abriu embaixo — inclina de leve para a frente e olha para baixo
   else if (estado === "olhando") { dy = t % 8 < 4 ? 1 : 2; mexe.bracoE = [0, -1]; mexe.bracoD = [0, -1]; }
   else if (estado === "dormindo") { dy = t % 8 < 4 ? 1 : 0; mexe.bracoE = [0, 1]; mexe.bracoD = [0, 1]; luz = "#6b3a3a"; }
+  else if (estado === "andando") { // passo: um pé sobe enquanto o outro apoia, braços balançam ao contrário
+    const s = t % 8 < 4 ? 0 : 1, meio = t % 4 === 1 || t % 4 === 2;
+    dy = meio ? -1 : 0;
+    mexe.peE = s === 0 ? [1, meio ? -2 : -1] : [-1, 0]; mexe.peD = s === 1 ? [1, meio ? -2 : -1] : [-1, 0];
+    mexe.bracoE = [0, s ? -1 : 1]; mexe.bracoD = [0, s ? 1 : -1]; mexe.cauda = [s ? -1 : 0, 0];
+  }
+  else if (estado === "olhaCima") { dy = t === 0 || t === 9 ? 0 : -1; }
+  else if (estado === "olhaLado") { dx = t % 12 < 6 ? -1 : 1; mexe.cauda = [0, t % 2 ? -1 : 0]; }
+  else if (estado === "acenando") { dy = t % 4 < 2 ? 0 : -1; mexe.bracoD = [(t % 4 < 2 ? 4 : 3), (t % 4 < 2 ? -11 : -9)]; mexe.cauda = [0, t % 2 ? -2 : 0]; }
 
   // sombra no chão
   const rs = 13 * sombraEsc;
@@ -194,10 +208,13 @@ export function quadro(id, estado, i) {
       put(x + ox, y + oy, c);
     }
   };
-  for (const p0 of m.partes(estado, t)) {
+  // acenando: o braço que acena passa por cima da cabeça/corpo (senão fica escondido atrás)
+  const partesQ = m.partes(estado, t);
+  const ordem = estado === "acenando" ? [...partesQ.filter((p) => p.tag !== "bracoD"), ...partesQ.filter((p) => p.tag === "bracoD")] : partesQ;
+  for (const p0 of ordem) {
     let p = p0;
     if ((p.tag === "luz") && luz) p = { ...p, c: luz };
-    const [mx, my] = mexe[p.tag] || [0, 0];
+    const [mx, my] = mexe[p.tag] || (ehPe(p) && mexe[ladoPe(p)]) || [0, 0];
     desenhar(p, OX + dx + mx, OY + dy + my);
   }
 
@@ -214,7 +231,10 @@ export function quadro(id, estado, i) {
   const piscando = estado === "parado" && (t === 9 || t === 10);
   m.olhos.forEach(([ex, ey], k) => {
     if (estado === "dormindo" || piscando) linhaOlho(ex, ey, estado === "dormindo" ? [0, 1, 1, 0] : [1, 1, 1, 1]);
-    else if (estado === "mouse" || estado === "feito") [[-2, 1], [-2, 0], [-1, -1], [0, -1], [1, 0], [1, 1], [-3, 2], [2, 2]].forEach(([x, y]) => put(ex + x + oxf, ey + y + oyf, escuro));
+    else if (estado === "andando") olhoAberto(ex, ey, 1, 0);
+    else if (estado === "olhaCima") { if (t === 6) linhaOlho(ex, ey, [1, 1, 1, 1]); else olhoAberto(ex, ey, 0, -1.5); }
+    else if (estado === "olhaLado") { if (t === 5 || t === 11) linhaOlho(ex, ey, [1, 1, 1, 1]); else olhoAberto(ex, ey, t % 12 < 6 ? -1.6 : 1.6, 0); }
+    else if (estado === "mouse" || estado === "feito" || estado === "acenando") [[-2, 1], [-2, 0], [-1, -1], [0, -1], [1, 0], [1, 1], [-3, 2], [2, 2]].forEach(([x, y]) => put(ex + x + oxf, ey + y + oyf, escuro));
     else if (estado === "pensando") olhoAberto(ex, ey, t % 8 < 4 ? 1 : -1, -1);
     else if (estado === "trabalhando") olhoAberto(ex, ey, 0, 1);
     else if (estado === "olhando") {
@@ -229,11 +249,11 @@ export function quadro(id, estado, i) {
     else if (estado === "erro") { olhoAberto(ex, ey, 0, 0); sobrancelha(ex, ey, k === 0 ? -1 : 1); }
     else olhoAberto(ex, ey);
   });
-  if ((m.bochecha && estado !== "erro") || estado === "feito" || estado === "mouse") m.olhos.forEach(([ex, ey], k) => { const bx = ex + (k === 0 ? -3 : 2), by = ey + 3; put(bx + oxf, by + oyf, "#ff9fb0"); put(bx + 1 + oxf, by + oyf, "#ff9fb0"); });
+  if ((m.bochecha && estado !== "erro") || estado === "feito" || estado === "mouse" || estado === "acenando") m.olhos.forEach(([ex, ey], k) => { const bx = ex + (k === 0 ? -3 : 2), by = ey + 3; put(bx + oxf, by + oyf, "#ff9fb0"); put(bx + 1 + oxf, by + oyf, "#ff9fb0"); });
   if (m.boca) {
     const [bx, by] = m.boca;
     const linha = (perfil) => perfil.forEach((o, k) => put(bx - perfil.length / 2 + k + oxf, by + o + oyf, escuro));
-    if (estado === "mouse" || estado === "feito") { for (let y = 0; y < 3; y++) for (let x = -2; x < 2; x++) if (!(y === 2 && (x === -2 || x === 1))) put(bx + x + oxf, by + y + oyf, y === 2 ? "#ff7a8a" : escuro); }
+    if (estado === "mouse" || estado === "feito" || estado === "acenando") { for (let y = 0; y < 3; y++) for (let x = -2; x < 2; x++) if (!(y === 2 && (x === -2 || x === 1))) put(bx + x + oxf, by + y + oyf, y === 2 ? "#ff7a8a" : escuro); }
     else if (estado === "erro") linha([1, 0, 0, 0, 0, 1]);
     else if (estado === "pensando") linha([0, 0, 0]);
     else if (estado === "dormindo") { put(bx + oxf, by + oyf, escuro); put(bx - 1 + oxf, by + oyf, escuro); }

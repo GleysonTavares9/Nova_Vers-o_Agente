@@ -91,7 +91,7 @@ $bgH = $bg.BeginInvoke()
 
 # ---------- quadros ----------
 $info = Get-Content -LiteralPath (Join-Path $Pasta "mascotes.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-$ESTADOS = @("parado", "mouse", "pensando", "trabalhando", "feito", "erro", "dormindo", "olhando")
+$ESTADOS = @("parado", "mouse", "pensando", "trabalhando", "feito", "erro", "dormindo", "olhando", "andando", "olhaCima", "olhaLado", "acenando")
 function Carregar([string]$id) {
     $q = @{}
     foreach ($e in $ESTADOS) {
@@ -415,6 +415,44 @@ function Sair {
     [System.Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown()
 }
 
+# ---------- passeio: à toa, de vez em quando anda um pouco, olha para cima/para os lados ou acena ----------
+$Flip = New-Object System.Windows.Media.ScaleTransform 1, 1
+$Pet.RenderTransformOrigin = New-Object System.Windows.Point 0.5, 0.5
+$Pet.RenderTransform = $Flip
+$Rnd = New-Object System.Random
+$Pas = @{ acao = $null; ate = [datetime]::MinValue; prox = (Get-Date).AddSeconds(12); alvo = 0.0; dir = 1; ligado = $true }
+function PararPasseio { if ($Pas.acao) { if ($Pas.acao -eq "andando") { SalvarPos }; $Pas.acao = $null; $Pas.prox = (Get-Date).AddSeconds($Rnd.Next(15, 40)) }; $Flip.ScaleX = 1 }
+function Passeio([string]$e, [bool]$aberto) {
+    $tem = $S.quadros["andando"] -and $S.quadros["andando"].Count
+    if (-not $Pas.ligado -or -not $tem -or $e -ne "parado" -or $aberto -or $S.hover -or $Arr.ativo) { PararPasseio; return $e }
+    $agora = Get-Date
+    if (-not $Pas.acao) {
+        if ($agora -lt $Pas.prox -or $Balao.Visibility -eq "Visible") { return $e }
+        $r = $Rnd.Next(100)
+        if ($r -lt 45) {
+            # anda até 300 pontos para um lado, sem sair da área da tela onde ele está
+            $wa = [System.Windows.SystemParameters]::WorkArea
+            $min = $win.Left - 300; $max = $win.Left + 300
+            if ($win.Left -ge $wa.Left -and $win.Left -le $wa.Right) { $min = [math]::Max($min, $wa.Left); $max = [math]::Min($max, $wa.Right - $win.Width) }
+            $Pas.alvo = $min + $Rnd.NextDouble() * ($max - $min)
+            if ([math]::Abs($Pas.alvo - $win.Left) -lt 40) { $Pas.prox = $agora.AddSeconds(5); return $e }
+            $Pas.dir = $(if ($Pas.alvo -gt $win.Left) { 1 } else { -1 }); $Pas.acao = "andando"; $Pas.ate = $agora.AddSeconds(20)
+        }
+        elseif ($r -lt 65) { $Pas.acao = "olhaCima"; $Pas.ate = $agora.AddMilliseconds(1800) }
+        elseif ($r -lt 85) { $Pas.acao = "olhaLado"; $Pas.ate = $agora.AddMilliseconds(2040) }
+        else { $Pas.acao = "acenando"; $Pas.ate = $agora.AddMilliseconds(1920) }
+    }
+    if ($Pas.acao -eq "andando") {
+        $Flip.ScaleX = $Pas.dir
+        $passo = 1.4 * $Pas.dir
+        if ([math]::Abs($Pas.alvo - $win.Left) -le [math]::Abs($passo) -or $agora -gt $Pas.ate) { PararPasseio; return $e }
+        $win.Left = $win.Left + $passo
+        return "andando"
+    }
+    if ($agora -gt $Pas.ate) { PararPasseio; return $e }
+    return $Pas.acao
+}
+
 # ---------- animação (a cada 40 ms) ----------
 $anim = New-Object System.Windows.Threading.DispatcherTimer
 $anim.Interval = [TimeSpan]::FromMilliseconds(40)
@@ -425,6 +463,7 @@ $anim.Add_Tick({
     $aberto = $Rapida.Visibility -eq "Visible" -or $Barra.Visibility -eq "Visible" -or $Pop.IsOpen
     if (($aberto -or $S.hover) -and ($e -eq "parado" -or $e -eq "dormindo")) { $e = $(if ($S.quadros["olhando"] -and $S.quadros["olhando"].Count) { "olhando" } else { "mouse" }) }
     elseif ($e -eq "parado" -and $S.ocioso -gt 600) { $e = "dormindo" }
+    $e = Passeio $e $aberto
     if ($e -ne $S.ef) { $S.ef = $e; $S.i = 0; $S.acc = 0 }
     $lista = $S.quadros[$e]; if (-not $lista -or $lista.Count -eq 0) { $lista = $S.quadros["parado"] }
     $S.acc += 40
@@ -439,7 +478,28 @@ $anim.Add_Tick({
 $ultimo = ""; $checaPai = 0
 $poll = New-Object System.Windows.Threading.DispatcherTimer
 $poll.Interval = [TimeSpan]::FromMilliseconds(500)
+# Busca a fala pronta (a Central leva ~1-2 s para gerar) e toca. Arquivo pequeno e local: não trava a janela.
+function TocarFala {
+    if ($null -eq $S.falaSeq) { return }
+    $S.falaTent++
+    if ($S.falaTent -gt 40) { $S.falaSeq = $null; return }
+    try {
+        $r = [System.Net.HttpWebRequest]::Create("http://127.0.0.1:$Porta/mascote/fala/" + $S.falaSeq + ".mp3")
+        $r.Timeout = 1500; $r.Proxy = $null
+        $resp = $r.GetResponse()
+        try {
+            if ([int]$resp.StatusCode -ne 200) { return }
+            $seqF = $S.falaSeq
+            $arq = Join-Path ([System.IO.Path]::GetFullPath($env:TEMP)) ("cda-fala-" + $seqF + ".mp3")
+            $fs = [System.IO.File]::Create($arq); try { $resp.GetResponseStream().CopyTo($fs) } finally { $fs.Close() }
+            $S.falaSeq = $null
+            Get-ChildItem $env:TEMP -Filter "cda-fala-*.mp3" -EA 0 | Where-Object { $_.Name -ne ("cda-fala-" + $seqF + ".mp3") } | Remove-Item -Force -EA 0
+            $Voz.Stop(); $Voz.Open([Uri]$arq); $Voz.Play()
+        } finally { $resp.Close() }
+    } catch { if ($S.falaTent -gt 40) { $S.falaSeq = $null } }
+}
 $poll.Add_Tick({
+    TocarFala
     if ([MascoteWin]::Atalho -ne $S.atalho) {
         $S.atalho = [MascoteWin]::Atalho
         if ($win.IsVisible) { $S.oculto = $true; $win.Hide() } else { $S.oculto = $false; $win.Show(); $win.Topmost = $true }
@@ -455,6 +515,7 @@ $poll.Add_Tick({
         if ($d.cfg.on -eq $false) { Log "mascote desligado nas configurações"; Sair; return }
         if ($d.cfg.id -ne $S.id) { Mascote $d.cfg.id }
         if ($d.cfg.tamanho -ne $S.tam) { Tamanho $d.cfg.tamanho }
+        $Pas.ligado = $d.cfg.passear -ne $false
     }
     $S.estado = [string]$d.estado; $S.ocioso = [int]$d.ocioso
     $ocupado = $S.estado -eq "pensando" -or $S.estado -eq "trabalhando"
@@ -464,6 +525,10 @@ $poll.Add_Tick({
         if ($d.balao) {
             $seg = if ($S.estado -eq "pensando" -or $S.estado -eq "trabalhando") { 0 } elseif ([int]$d.seg -gt 0) { [int]$d.seg } else { 7 }
             Falar ([string]$d.balao) $seg
+            # Mascote falante: toca a resposta em voz (a Central gera o áudio com a voz deste mascote).
+            if ($d.cfg.fala -and ($S.estado -eq "feito" -or $S.estado -eq "erro")) {
+                $S.falaSeq = [int]$d.seq; $S.falaTent = 0
+            }
         } elseif ($S.estado -eq "parado" -or $S.estado -eq "trabalhando" -or $S.estado -eq "pensando") { if (-not $S.balaoAte) { $Balao.Visibility = "Hidden" } }
     }
 })
@@ -482,7 +547,11 @@ Posicionar
 $anim.Start(); $poll.Start()
 Log ("aberta: " + $S.id + " / " + $S.tam)
 $nomeMasc = ($info.mascotes | Where-Object { $_.id -eq $S.id } | Select-Object -First 1).nome; if (-not $nomeMasc) { $nomeMasc = "seu assistente" }
+$Pas.acao = "acenando"; $Pas.ate = (Get-Date).AddMilliseconds(2900)
 Falar ("Oi, eu sou " + $nomeMasc + " • passe o mouse em mim para mandar uma tarefa.") 6
+$Voz = New-Object System.Windows.Media.MediaPlayer
+$Voz.Volume = 1.0
+$Voz.Add_MediaFailed({ param($remetente, $e) try { Log ("fala não tocou: " + $e.ErrorException.Message) } catch {} })
 $win.Dispatcher.Add_UnhandledException({ param($remetente, $e) try { Log ("ERRO na janela (o mascote continua aberto): " + $e.Exception.Message) } catch {}; $e.Handled = $true })
 $win.ShowDialog() | Out-Null
 $sync.vivo = $false

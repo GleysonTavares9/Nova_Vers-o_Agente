@@ -994,6 +994,32 @@ const mascote = criarMascote({
   avisarApp: (ev) => ocBroadcast(ev),
   abrirApp: () => openAppWindow(`http://127.0.0.1:${PORT}`),
 });
+// Voz das respostas em áudio no WhatsApp. O motor lê "voice" (não "speakerVoice": com a chave errada ele usava a voz
+// padrão em INGLÊS lendo português, por isso soava robótica). Por padrão segue a voz do mascote escolhido.
+const VOZES_ZAP = [
+  { id: "pt-BR-FranciscaNeural", nome: "Francisca", desc: "Feminina, clara" },
+  { id: "pt-BR-ThalitaMultilingualNeural", nome: "Thalita", desc: "Feminina, a mais natural" },
+  { id: "pt-BR-AntonioNeural", nome: "Antonio", desc: "Masculina" }
+];
+const VOZ_F = path.join(DATA, "dados", "voz.json");
+const escolhaVoz = () => { try { const e = JSON.parse(fs.readFileSync(VOZ_F, "utf8")).escolha; if (e === "mascote" || VOZES_ZAP.some((x) => x.id === e)) return e; } catch {} return "mascote"; };
+const vozPor = (id) => id === "mascote" ? mascote.vozAtual() : VOZES_ZAP.some((x) => x.id === id) ? { voz: id, pitch: "+0Hz", rate: "+0%" } : null;
+function aplicarVozZap() {
+  const per = vozPor(escolhaVoz()) || mascote.vozAtual();
+  const cf = path.join(DATA, "motor", "casa", ".openclaw", "openclaw.json");
+  let c; try { c = JSON.parse(fs.readFileSync(cf, "utf8")); } catch { return false; }
+  c.tts ||= {}; c.tts.providers ||= {};
+  const antes = JSON.stringify(c.tts);
+  if (!c.tts.auto) c.tts.auto = "inbound";
+  c.tts.provider = "microsoft";
+  const ms = { ...(c.tts.providers.microsoft || {}) }; delete ms.speakerVoice;
+  Object.assign(ms, { enabled: true, voice: per.voz, lang: "pt-BR", pitch: per.pitch, rate: per.rate, outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
+  c.tts.providers.microsoft = ms;
+  if (JSON.stringify(c.tts) === antes) return true;
+  try { fs.writeFileSync(cf, JSON.stringify(c, null, 2)); return true; } catch { return false; }
+}
+setTimeout(aplicarVozZap, 90000); setInterval(aplicarVozZap, 10 * 60000);
+
 OC_HOOKS.add((ev, p) => {
   try {
     if (!p?.runId || p?.isHeartbeat === true || DESK.hbRuns.has(p.runId)) return;
@@ -1565,7 +1591,7 @@ const server = http.createServer(async (req, res) => {
       if (!brand.isOwner() && !brand.clientFeatures().includes("suporte")) return send(res, 404, { error: "não encontrado" });
       return send(res, 200, support.panelHtml(), "text/html; charset=utf-8");
     }
-    if (req.method === "GET" && u.pathname.startsWith("/mascote/") && mascote.arquivo(u, res)) return;
+    if (req.method === "GET" && u.pathname.startsWith("/mascote/") && mascote.arquivo(u, res, req)) return;
     if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "não encontrado" });
     // Every API call must carry this header. Other websites cannot send it to localhost without a CORS preflight, which this server never approves.
     // EventSource cannot send headers; other origins still cannot read this stream because it carries no CORS headers.
@@ -1576,7 +1602,7 @@ const server = http.createServer(async (req, res) => {
     const p = u.pathname;
     if (p.startsWith("/api/mascote/")) {
       const b = req.method === "POST" ? await readBody(req, 65536) : {};
-      try { const r = await mascote.rota(p, req.method, b || {}, remote.isRemote(req)); if (r) return send(res, 200, r); }
+      try { const r = await mascote.rota(p, req.method, b || {}, remote.isRemote(req)); if (r) { if (p === "/api/mascote/config" && req.method === "POST") aplicarVozZap(); return send(res, 200, r); } }
       catch (e) { return send(res, 400, { error: e.message }); }
       return send(res, 404, { error: "rota desconhecida" });
     }
@@ -2761,44 +2787,34 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
     }
-    // Voz das respostas em áudio (WhatsApp): o usuário escolhe nas Configurações e ouve uma amostra antes.
+    // Voz das respostas em áudio (WhatsApp): por padrão é a mesma voz do mascote da tela; dá para escolher outra.
     if (p === "/api/voz" || p === "/api/voz/amostra") {
-      const VOZES = [
-        { id: "pt-BR-FranciscaNeural", nome: "Francisca", desc: "Feminina, clara" },
-        { id: "pt-BR-ThalitaMultilingualNeural", nome: "Thalita", desc: "Feminina, a mais natural" },
-        { id: "pt-BR-AntonioNeural", nome: "Antonio", desc: "Masculina" }
-      ];
-      const motorDir = path.join(DATA, "motor");
-      const cf = path.join(motorDir, "casa", ".openclaw", "openclaw.json");
       if (p === "/api/voz/amostra") {
-        const v = VOZES.find(x => x.id === u.searchParams.get("voz"));
-        if (!v) return send(res, 400, { error: "voz inválida" });
+        const per = vozPor(u.searchParams.get("voz") || "");
+        if (!per) return send(res, 400, { error: "voz inválida" });
         const dirA = path.join(DATA, "dados", "voz-amostras"); fs.mkdirSync(dirA, { recursive: true });
-        const f = path.join(dirA, v.id + ".mp3");
+        const f = path.join(dirA, `${per.voz}_${per.pitch}_${per.rate}.mp3`.replace(/[^\w.+-]/g, "_"));
         if (!fs.existsSync(f) || fs.statSync(f).size < 2000) {
           try {
             const { createRequire } = await import("node:module");
-            const reqM = createRequire(path.join(motorDir, "package.json"));
+            const reqM = createRequire(path.join(DATA, "motor", "package.json"));
             const { EdgeTTS } = await import((await import("node:url")).pathToFileURL(reqM.resolve("node-edge-tts")).href);
-            await new EdgeTTS({ voice: v.id, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", timeout: 30000 })
-              .ttsPromise(`Oi! Eu sou a voz ${v.nome}. É assim que vou te responder quando você mandar um áudio.`, f);
+            await new EdgeTTS({ voice: per.voz, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", pitch: per.pitch, rate: per.rate, timeout: 30000 })
+              .ttsPromise(`Oi! É assim que vou te responder quando você mandar um áudio.`, f);
           } catch (e) { try { fs.rmSync(f, { force: true }); } catch {} return send(res, 502, { error: "Não consegui gerar a amostra agora: " + (e?.message || e) }); }
         }
         return send(res, 200, fs.readFileSync(f), "audio/mpeg");
       }
-      let c = null; try { c = JSON.parse(fs.readFileSync(cf, "utf8")); } catch {}
       if (req.method === "POST") {
         const b = await readBody(req);
-        const v = VOZES.find(x => x.id === String(b.voz || ""));
-        if (!v) return send(res, 400, { error: "voz inválida" });
-        if (!c) return send(res, 503, { error: "O agente ainda está ligando. Tente de novo em instantes." });
-        c.tts ||= {}; c.tts.auto ||= "inbound"; c.tts.provider = "microsoft"; c.tts.providers ||= {};
-        c.tts.providers.microsoft = { enabled: true, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", rate: "+0%", ...(c.tts.providers.microsoft || {}), speakerVoice: v.id };
-        if (/ogg|opus/i.test(c.tts.providers.microsoft.outputFormat || "")) c.tts.providers.microsoft.outputFormat = "audio-24khz-48kbitrate-mono-mp3";
-        try { fs.writeFileSync(cf, JSON.stringify(c, null, 2)); } catch (e) { return send(res, 500, { error: "não consegui salvar: " + e.message }); }
-        return send(res, 200, { ok: true, voz: v.id });
+        const id = String(b.voz || "");
+        if (id !== "mascote" && !VOZES_ZAP.some((x) => x.id === id)) return send(res, 400, { error: "voz inválida" });
+        try { fs.mkdirSync(path.dirname(VOZ_F), { recursive: true }); fs.writeFileSync(VOZ_F, JSON.stringify({ escolha: id })); } catch (e) { return send(res, 500, { error: "não consegui salvar: " + e.message }); }
+        if (!aplicarVozZap()) return send(res, 503, { error: "O agente ainda está ligando. Tente de novo em instantes." });
+        return send(res, 200, { ok: true, voz: id });
       }
-      return send(res, 200, { vozes: VOZES, atual: c?.tts?.providers?.microsoft?.speakerVoice || VOZES[0].id });
+      const va = mascote.vozAtual();
+      return send(res, 200, { vozes: [{ id: "mascote", nome: "Igual ao mascote", desc: `a mesma voz do ${va.mascote}, da tela` }, ...VOZES_ZAP], atual: escolhaVoz() });
     }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);
