@@ -269,9 +269,25 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
     syncRun = (async () => {
       let changed = await syncModelsNow(force);
       while (syncAgain) { syncAgain = false; changed = (await syncModelsNow(false)) || changed; }
+      try { await desligarAgendamentosDoAgente(); } catch {}
       return changed;
     })().finally(() => { syncRun = null; });
     return syncRun;
+  }
+  // Agendamentos só pelas ROTINAS da Central (que o dono vê e controla). O agente chegou a criar sozinho um
+  // agendamento no motor (ex.: cotação do dólar todo dia às 8h) que não aparecia em lugar nenhum. A ferramenta de
+  // agendar do motor fica negada (NEGAR) e os agendamentos que o agente já criou são desligados uma vez.
+  async function desligarAgendamentosDoAgente() {
+    if (meta.cronAgenteDesligado) return;
+    const r = await oc(["cron", "list", "--all", "--json"], { timeout: 60000 });
+    if (!r.ok) return;
+    let lista = []; try { const i = r.out.indexOf("{"), j = r.out.lastIndexOf("}"); const o = JSON.parse(r.out.slice(i, j + 1)); lista = o.jobs || o.items || []; } catch { return; }
+    for (const job of lista) {
+      if (!job?.id || job.declarationKey || job.enabled === false) continue; // os do próprio motor (heartbeat, memória) ficam
+      const d = await oc(["cron", "disable", job.id], { timeout: 60000 });
+      push(d.ok ? `Agendamento criado pelo agente desligado: ${job.name || job.id}` : `Não consegui desligar o agendamento ${job.name || job.id}: ` + d.out.slice(0, 200));
+    }
+    meta.cronAgenteDesligado = true; saveMeta();
   }
   async function detectLocalOllamaModel() {
     try {
@@ -296,7 +312,7 @@ export function createMotor({ dir, getProviders, onChange, log, nuvem = false, c
         w.ref = `ollama/${localOllamaModel}`;
       }
     }
-    const sig = "v9:" + want.map(w => w.ref + "@" + (w.p.base || "")).join(",") + "|ol:" + localOllamaModel;
+    const sig = "v10:" + want.map(w => w.ref + "@" + (w.p.base || "")).join(",") + "|ol:" + localOllamaModel;
     if (!force && meta.modelSig === sig) return false;
     const extra = [];
     for (const w of want) if (w.p.id !== "claude-cli" && ocProvider(w.p).startsWith("central-")) {
@@ -1099,7 +1115,7 @@ try {
       { const ms = cfg.tts?.providers?.microsoft; if (ms && ms.speakerVoice) { if (!ms.voice) ms.voice = ms.speakerVoice; delete ms.speakerVoice; changed = true; } if (ms && !ms.lang) { ms.lang = "pt-BR"; changed = true; } }
       // Economia de tokens (~45% por chamada): tira do agente ferramentas e habilidades que a Central não usa.
       {
-        const NEGAR = ["theme", "sessions", "sessions_*", "conversations_*", "agents_wait", "subagents", "nodes", "node_*", "dashboard", "mobile_ui", "presence", "transcripts", "plugins", "gateway", "openclaw", "portal", "terminal", "secrets", "skill_workshop", "*_goal", "agents_list", "canvas", "talk_voice", "dir_fetch", "dir_list", "file_fetch", "message", "progress_card", "ask_user"];
+        const NEGAR = ["theme", "sessions", "sessions_*", "conversations_*", "agents_wait", "subagents", "nodes", "node_*", "dashboard", "mobile_ui", "presence", "transcripts", "plugins", "gateway", "openclaw", "portal", "terminal", "secrets", "skill_workshop", "*_goal", "agents_list", "canvas", "talk_voice", "dir_fetch", "dir_list", "file_fetch", "message", "progress_card", "ask_user", "cron"];
         cfg.tools ||= {};
         const atual = Array.isArray(cfg.tools.deny) ? cfg.tools.deny : [];
         if (NEGAR.some(n => !atual.includes(n))) { cfg.tools.deny = Array.from(new Set([...atual, ...NEGAR])); changed = true; }
