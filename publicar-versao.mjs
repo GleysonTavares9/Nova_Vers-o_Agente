@@ -11,6 +11,12 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const LIC = path.join(DIR, "servidor-de-licencas");
 const BUILDS = path.join(DIR, "instaladores");
 const PART = 20 * 1024 * 1024; // o KV aceita até 25 MB por item
+// Token do Cloudflare: o login automático do Wrangler parou de funcionar; usa o token que o dono guardou
+// (guardar-token-cloudflare.cmd, criptografado só para o usuário dele). Nunca fica escrito em arquivo aberto.
+if (!process.env.CLOUDFLARE_API_TOKEN && process.platform === "win32") {
+  const t = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(path.dirname(fileURLToPath(import.meta.url)), "carregar-token-cloudflare.ps1")], { encoding: "utf8", windowsHide: true });
+  if (t.status === 0 && String(t.stdout || "").trim().length > 20) process.env.CLOUDFLARE_API_TOKEN = String(t.stdout).trim();
+}
 const wrangler = (args) => spawnSync("npx --yes wrangler " + args.join(" "), [], { cwd: LIC, encoding: "utf8", shell: true, timeout: 600000 });
 const qa = (s) => `"${String(s).replace(/"/g, "")}"`;
 
