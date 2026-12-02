@@ -11,6 +11,10 @@ if not exist assinar.cmd (
   exit /b 1
 )
 echo.
+echo  Conferindo o numero da versao...
+node subir-versao.mjs
+if errorlevel 1 goto fim
+echo.
 echo  Gerando o instalador assinado (leva alguns minutos, nao feche esta janela)...
 node gerar-instalador.mjs
 if errorlevel 1 goto fim

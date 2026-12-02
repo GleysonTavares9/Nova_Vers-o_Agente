@@ -34,7 +34,7 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
     raposa: { voz: "pt-BR-FranciscaNeural", pitch: "+10Hz", rate: "+14%" }         // esperta e rápida
   };
   const FALA = { seq: -1, f: "", p: null, pronto: false };
-  const textoFala = (t) => String(t || "").replace(/https?:\/\/\S+/g, "o link").replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}•▲▼✓✔…]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 400);
+  const textoFala = (t) => String(t || "").replace(/https?:\/\/\S+/g, "o link").replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}•▲▼✓✔…]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 2500);
   function falar(texto) {
     const t = textoFala(texto); if (!cfg.fala || !t || process.platform !== "win32") return;
     const seq = M.seq, dirF = path.join(PASTA, "fala"), f = path.join(dirF, seq + ".mp3"), v = VOZ_MASC[cfg.id] || VOZ_MASC.verdinho;
@@ -45,7 +45,7 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
       const { createRequire } = await import("node:module");
       const reqM = createRequire(path.join(DATA, "motor", "package.json"));
       const { EdgeTTS } = await import((await import("node:url")).pathToFileURL(reqM.resolve("node-edge-tts")).href);
-      await new EdgeTTS({ voice: v.voz, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", pitch: v.pitch, rate: v.rate, timeout: 20000 }).ttsPromise(t, f);
+      await new EdgeTTS({ voice: v.voz, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", pitch: v.pitch, rate: v.rate, timeout: 90000 }).ttsPromise(t, f);
       if (FALA.seq === seq) FALA.pronto = true;
     })().catch((e) => { log("fala: " + (e?.message || e)); try { fs.rmSync(f, { force: true }); } catch {} });
   }
@@ -72,18 +72,18 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
     [/read|list|glob|grep/i, "Lendo os arquivos…"],
     [/whatsapp|telegram|message|send/i, "Mandando mensagem…"],
   ];
-  // Resposta no balão: as primeiras frases (até ~200 letras), sem a formatação do chat. A resposta inteira fica na Central.
-  const resumo = (t) => {
-    t = String(t || "").replace(/```[\s\S]*?```/g, " ").replace(/^#{1,6}\s+/gm, "").replace(/[*_#`>|]/g, "").replace(/^\s*[-•]\s+/gm, "• ").replace(/\s+/g, " ").trim();
-    if (t.length <= 200) return t;
-    let r = ""; for (const f of t.split(/(?<=[.!?:])\s/)) { if ((r + " " + f).trim().length > 200) break; r = (r + " " + f).trim(); }
-    return (r || t.slice(0, 197)) + "…";
-  };
+  // Resposta no balão: o texto sem a formatação do chat. O balão rola quando é longo e o mascote lê a resposta inteira.
+  const limpo = (t) => String(t || "").replace(/```[\s\S]*?```/g, " ").replace(/^#{1,6}\s+/gm, "").replace(/[*_#`>|]/g, "").replace(/^\s*[-•]\s+/gm, "• ").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
+  const resumo = (t) => { t = limpo(t); return t.length <= 1500 ? t : t.slice(0, 1497) + "…"; };
+  const tempoBalao = (t) => Math.min(180000, Math.max(30000, String(t || "").length * 75));
   const ERRO_RE = /^\s*(⚠️|❌)|n[ãa]o consegui terminar|tive um problema para responder|tente de novo em (instantes|alguns minutos)|muitos pedidos agora/i;
 
   // Chamado para cada evento do motor (já sem as checagens automáticas do motor).
   function evento(ev, p) {
     if (!p) return;
+    // Pedido de autorização aberto: o agente está parado esperando o dono, não "trabalhando".
+    if (/^(plugin|exec)\.approval\.requested$/.test(ev)) { M.evt = Date.now(); por("pensando", "Esperando sua autorização 👍 (no WhatsApp ou na Central)"); return; }
+    if (/^(plugin|exec)\.approval\.resolved$/.test(ev)) { M.evt = Date.now(); const d = String(p.decision || ""); por("trabalhando", /deny/.test(d) ? "Cancelado." : "Autorizado. Continuando…"); return; }
     if (p.isHeartbeat === true) { if (p.runId) M.hb.add(p.runId); return; }
     if (p.runId && M.hb.has(p.runId)) { if (ev === "chat" && ["final", "aborted", "error"].includes(p.state)) M.hb.delete(p.runId); return; }
     M.evt = Date.now();
@@ -91,7 +91,7 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
       // A resposta do agente fica 30 s no balão (clicar nele abre a Central com a resposta inteira).
       if (p.state === "final") { let t = ""; try { t = textoMsg ? textoMsg(p.message) : ""; } catch {}
         if (t && ERRO_RE.test(t)) { por("erro", resumo(t.replace(/^\s*(⚠️|❌)\s*/, "")), 15000); falar(M.balao); }
-        else { por("feito", t ? resumo(t) : "Pronto!", t ? 30000 : 7000); falar(M.balao); } }
+        else { por("feito", t ? resumo(t) : "Pronto!", t ? tempoBalao(t) : 7000); falar(t ? limpo(t) : M.balao); } }
       else if (p.state === "error") por("erro", "Algo deu errado. Veja na Central.", 8000);
       else if (p.state === "aborted") por("parado", "Parei.", 3000);
       else if (M.estado !== "trabalhando") por("pensando", "Pensando…");
@@ -142,6 +142,8 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
         filho = null;
       });
       log("janela do mascote aberta");
+      // Saudação com voz quando o mascote aparece (a janela mostra o mesmo texto; aqui ela também fala).
+      if (cfg.fala) setTimeout(() => { if (!filho || !["parado", "feito"].includes(M.estado)) return; const mm = MASCOTES.find((x) => x.id === cfg.id) || MASCOTES[0]; por("feito", `Oi, eu sou ${mm.nome}! Passe o mouse em mim para mandar uma tarefa.`, 8000); falar(M.balao); }, 6000);
     } catch (e) { log("não abri a janela: " + e.message); }
   }
   function parar() { try { if (filho) filho.kill(); } catch {} filho = null; }

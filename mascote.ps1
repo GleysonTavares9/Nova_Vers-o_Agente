@@ -115,7 +115,7 @@ $nomeX = [System.Security.SecurityElement]::Escape($Nome)
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="CentralDeAgentesMascote" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" Width="320" Height="380"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" Width="320" Height="560"
         FontFamily="Segoe UI" UseLayoutRounding="True">
   <Window.Resources>
     <Style x:Key="Bot" TargetType="Button">
@@ -140,10 +140,10 @@ $nomeX = [System.Security.SecurityElement]::Escape($Nome)
   </Window.Resources>
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="104"/></Grid.RowDefinitions>
-    <Border x:Name="Balao" Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="10,0,10,2" MaxWidth="250"
+    <Border x:Name="Balao" Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="10,0,10,2" MaxWidth="320"
             Background="#FFFFFF" CornerRadius="12" Padding="11,7" Visibility="Hidden" Cursor="Hand" ToolTip="Clique para ver a resposta inteira na Central">
       <Border.Effect><DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.28"/></Border.Effect>
-      <TextBlock x:Name="BalaoTxt" TextWrapping="Wrap" FontSize="12.5" FontWeight="SemiBold" Foreground="#13261B" TextTrimming="CharacterEllipsis" MaxHeight="118"/>
+      <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="BalaoTxt" TextWrapping="Wrap" FontSize="12.5" FontWeight="SemiBold" Foreground="#13261B"/></ScrollViewer>
     </Border>
     <Grid x:Name="Alvo" Grid.Row="1" Background="#01FFFFFF" HorizontalAlignment="Center" Cursor="Hand">
       <Image x:Name="Pet" Width="150" Height="150" RenderOptions.BitmapScalingMode="NearestNeighbor" ToolTip="$nomeX"/>
@@ -232,7 +232,7 @@ function Posicionar {
     try {
         if (Test-Path -LiteralPath $PosF) {
             $v = (Get-Content -LiteralPath $PosF -Raw).Trim() -split ";"
-            $px = [double]$v[0]; $py = [double]$v[1]
+            $px = [double]$v[0]; $py = [double]$v[1]; if ($v.Count -lt 3) { $py -= 180 }  # janela ficou 180 px mais alta (balão maior): o mascote fica no mesmo lugar
             $vl = [System.Windows.SystemParameters]::VirtualScreenLeft; $vt = [System.Windows.SystemParameters]::VirtualScreenTop
             $vw = [System.Windows.SystemParameters]::VirtualScreenWidth; $vh = [System.Windows.SystemParameters]::VirtualScreenHeight
             if ($px -gt $vl - 100 -and $px -lt $vl + $vw - 100 -and $py -gt $vt - 150 -and $py -lt $vt + $vh - 150) { $x = $px; $y = $py }
@@ -240,7 +240,7 @@ function Posicionar {
     } catch {}
     $win.Left = $x; $win.Top = $y
 }
-function SalvarPos { try { Set-Content -LiteralPath $PosF -Value ("{0};{1}" -f [int]$win.Left, [int]$win.Top) -Encoding ASCII } catch {} }
+function SalvarPos { try { Set-Content -LiteralPath $PosF -Value ("{0};{1};560" -f [int]$win.Left, [int]$win.Top) -Encoding ASCII } catch {} }
 
 # com o chat aberto a barra sai do lugar (Collapsed) para o chat não ser empurrado e cortado; sem chat ela só some (Hidden)
 function MostrarBarra([bool]$sim) { $Barra.Visibility = if ($Rapida.Visibility -eq "Visible") { "Collapsed" } elseif ($sim) { "Visible" } else { "Hidden" } }

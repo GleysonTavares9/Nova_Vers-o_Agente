@@ -19,6 +19,12 @@ if (!process.env.CLOUDFLARE_API_TOKEN && process.platform === "win32") {
 }
 const wrangler = (args) => spawnSync("npx --yes wrangler " + args.join(" "), [], { cwd: LIC, encoding: "utf8", shell: true, timeout: 600000 });
 const qa = (s) => `"${String(s).replace(/"/g, "")}"`;
+const wranglerErr = (r) => {
+  const txt = `${r.stderr || ""}\n${r.stdout || ""}`.trim();
+  const lines = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const errLine = lines.find(l => /\[ERROR\]|Authentication error|Invalid API Token/i.test(l));
+  return (errLine || lines.slice(-3).join(" | ")).slice(0, 300);
+};
 
 export function latestInstaller() {
   if (!fs.existsSync(BUILDS)) return null;
@@ -44,15 +50,15 @@ export async function publishVersion({ log = console.log, paraLoja = false } = {
     const p = path.join(tmp, `parte-${i}.bin`); fs.writeFileSync(p, buf.subarray(i * PART, (i + 1) * PART));
     log(`  Enviando parte ${i + 1} de ${parts}…`);
     const r = wrangler(["kv", "key", "put", qa(`dl:${inst.version}:${i}`), "--binding", "LICENSES", "--remote", "--path", qa(p)]);
-    if (r.status !== 0) throw new Error("Não consegui enviar a parte " + (i + 1) + ": " + String(r.stderr || r.stdout).trim().split("\n").slice(-2).join(" | ").slice(0, 300));
+    if (r.status !== 0) throw new Error("Não consegui enviar a parte " + (i + 1) + ": " + wranglerErr(r));
   }
   const meta = { version: inst.version, sha256, size: buf.length, parts, file: inst.name, at: Date.now() };
   const mp = path.join(tmp, "meta.json"); fs.writeFileSync(mp, JSON.stringify(meta));
   // Endereço fixo desta versão (/baixar/v/<versão>/<arquivo>): usado pela Microsoft Store.
   const rv = wrangler(["kv", "key", "put", qa(`dl:meta:${inst.version}`), "--binding", "LICENSES", "--remote", "--path", qa(mp)]);
-  if (rv.status !== 0) throw new Error("Não consegui gravar o endereço fixo da versão: " + String(rv.stderr || rv.stdout).trim().split("\n").pop());
+  if (rv.status !== 0) throw new Error("Não consegui gravar o endereço fixo da versão: " + wranglerErr(rv));
   const r = wrangler(["kv", "key", "put", "dl:meta", "--binding", "LICENSES", "--remote", "--path", qa(mp)]);
-  if (r.status !== 0) throw new Error("Não consegui publicar a versão: " + String(r.stderr || r.stdout).trim().split("\n").pop());
+  if (r.status !== 0) throw new Error("Não consegui publicar a versão: " + wranglerErr(r));
   // Versões enviadas à Microsoft Store ficam guardadas (a loja baixa sempre do mesmo endereço).
   let loja = [];
   const gl = wrangler(["kv", "key", "get", "dl:loja", "--binding", "LICENSES", "--remote", "--text"]);
@@ -61,7 +67,7 @@ export async function publishVersion({ log = console.log, paraLoja = false } = {
     loja = [inst.version, ...loja.filter(v => v !== inst.version)].slice(0, 3);
     const lp = path.join(tmp, "loja.json"); fs.writeFileSync(lp, JSON.stringify(loja));
     const rl = wrangler(["kv", "key", "put", "dl:loja", "--binding", "LICENSES", "--remote", "--path", qa(lp)]);
-    if (rl.status !== 0) throw new Error("Não consegui marcar a versão da loja: " + String(rl.stderr || rl.stdout).trim().split("\n").pop());
+    if (rl.status !== 0) throw new Error("Não consegui marcar a versão da loja: " + wranglerErr(rl));
   }
   if (old?.version && old.version !== inst.version && !loja.includes(old.version)) {
     for (let i = 0; i < (old.parts || 0); i++) wrangler(["kv", "key", "delete", qa(`dl:${old.version}:${i}`), "--binding", "LICENSES", "--remote"]);

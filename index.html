@@ -2174,6 +2174,8 @@ function renderChannels(v, fromLoad) {
       <div class="list">${(p.pending || []).length ? p.pending.map(x => `<div class="item"><span class="chbadge">${x.channel === "whatsapp" ? "WhatsApp" : "Telegram"}</span><div class="grow"><b>${esc(x.who)}</b><p>código ${esc(x.code)}</p></div><button class="btn sm primary" type="button" data-appr="${esc(x.channel)}|${esc(x.code)}">Aprovar</button></div>`).join("") : `<div class="hint">Nenhum pedido pendente.</div>`}</div>
       <div class="row"><button class="btn sm" type="button" id="chRefresh">Atualizar</button></div></div>`}
 
+    <div class="sect-group">WhatsApp da empresa (o agente lê e responde quando você pedir)</div>
+    <div class="sect"><h3>💬 WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     <div class="sect-group">Para sua empresa (APIs oficiais da Meta)</div>
     <div class="sect"><h3>Atendimento automático</h3><p class="hint">O robô responde seus clientes só sobre a sua empresa, com as informações abaixo. Quando não souber ou o cliente pedir uma pessoa, ele pausa e avisa você na Caixa de entrada.</p>
       <div class="field"><label for="bzName">Nome da empresa</label><input id="bzName" value="${esc(b.name || "")}" placeholder="Ex.: Minha Empresa"></div>
@@ -2214,6 +2216,7 @@ function renderChannels(v, fromLoad) {
   el.querySelectorAll("[data-go]").forEach(x => x.onclick = () => go(x.dataset.go));
   bindCopy(el);
   renderTunnelBox();
+  waEmpDesenhar();
   if (CH.qr) renderQR();
   const busy = (btn, on) => { if (btn) { btn.disabled = on; } };
   $("waConnect")?.addEventListener("click", async (e) => { busy(e.currentTarget, true); CH.qrBusy = true; renderQR(); try { const r = await api("/api/channels/whatsapp/login", {}); if (r.connected) { toast("WhatsApp conectado."); CH.qr = null; loadChannels(); return; } CH.qr = r.qrDataUrl; renderQR(); pollQR(); } catch (err) { toast(err.message); CH.qr = null; } finally { CH.qrBusy = false; renderQR(); busy(e.currentTarget, false); } });
@@ -2367,6 +2370,26 @@ function secPastas(d) {
     ${temG ? "" : `<div class="item"><div class="grow"><b>Google Drive</b><p>Instale o Google Drive para computador e entre na sua conta. A pasta aparece aqui sozinha.</p></div><button class="btn sm primary" type="button" data-cx-baixar="gdrive">Baixar</button></div>`}</div>
     <div class="row"><button class="btn sm" type="button" id="cxPastasAtualizar">Atualizar</button></div></div>`;
 }
+// WhatsApp da empresa (2º número) como conector: o agente lê as conversas e só envia o que o dono confirmar.
+const WE = { st: null, timer: null, ligando: false };
+async function waEmpDesenhar(buscar = true) {
+  const box = $("cxWaEmp"); if (!box) { clearTimeout(WE.timer); return; }
+  if (buscar) { try { WE.st = await api("/api/whatsapp-empresa"); } catch (e) { WE.st = { estado: "erro", erro: e.message }; } }
+  const st = WE.st || {}; const b2 = $("cxWaEmp"); if (!b2) return;
+  const dica = `<p class="hint">Conecte o WhatsApp <b>da empresa</b> (outro número, como o WhatsApp Business do escritório) para o agente <b>ler e resumir as conversas</b> e <b>responder quando você pedir</b>. Os seus comandos continuam pelo seu WhatsApp pessoal. O agente <b>nunca responde ninguém sozinho</b>: antes de enviar, ele mostra o contato e o texto e espera você confirmar. As mensagens ficam guardadas só neste computador.</p>`;
+  if (st.estado === "conectado") b2.innerHTML = `<div class="row" style="gap:6px"><i class="mdot ok"></i><b>Conectado</b><span class="hint">${esc(st.numero || "")}${st.nome ? " · " + esc(st.nome) : ""} · ${Number(st.mensagens || 0)} mensagens guardadas</span></div>
+      <p class="hint">Peça ao agente: "o que chegou hoje no WhatsApp da empresa?", "tem cliente sem resposta?", "leia a conversa com o André", "responda o André que amanhã validamos".</p>
+      <div class="row"><button class="btn sm danger" type="button" id="waEmpOff">Desconectar</button></div>`;
+  else if (st.estado === "aguardando_qr" && st.qr) b2.innerHTML = `<p class="hint">No celular <b>da empresa</b>: WhatsApp → <b>Dispositivos conectados</b> → <b>Conectar dispositivo</b> e leia o código abaixo.</p>
+      <div style="background:#fff;padding:14px;display:inline-block;border-radius:10px"><img src="${st.qr}" alt="QR Code" style="width:280px;height:280px;display:block"></div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="waEmpOff">Cancelar</button></div>`;
+  else if (st.estado === "conectando" || WE.ligando) b2.innerHTML = `<div class="row"><span class="spin"></span><span class="hint">Conectando ao WhatsApp da empresa…</span></div>`;
+  else b2.innerHTML = `${dica}${st.erro ? `<p class="hint" style="color:var(--bad)">${esc(st.erro)}</p>` : ""}<div class="row"><button class="btn primary" type="button" id="waEmpOn">Conectar WhatsApp da empresa</button></div>`;
+  $("waEmpOn")?.addEventListener("click", async (e) => { e.currentTarget.disabled = true; WE.ligando = true; waEmpDesenhar(false); try { WE.st = await api("/api/whatsapp-empresa/conectar", {}); } catch (err) { toast(err.message); } WE.ligando = false; waEmpDesenhar(false); });
+  $("waEmpOff")?.addEventListener("click", async (e) => { if (st.estado === "conectado" && !confirm("Desconectar o WhatsApp da empresa do agente?")) return; e.currentTarget.disabled = true; try { WE.st = await api("/api/whatsapp-empresa/desconectar", {}); toast("Desconectado."); } catch (err) { toast(err.message); } waEmpDesenhar(false); });
+  clearTimeout(WE.timer);
+  WE.timer = setTimeout(() => waEmpDesenhar(true), st.estado === "aguardando_qr" || st.estado === "conectando" ? 2500 : 15000);
+}
 function renderConectores(v, doLoad) {
   if (S.mode !== "local") { pageShell(v, "Conectores", "Ligue seus apps ao agente.", `<div class="sect"><p class="hint">Disponível na versão para PC.</p></div>`); return; }
   if (!doLoad) carregarConectores();
@@ -2417,12 +2440,14 @@ function renderConectores(v, doLoad) {
         <div class="row"><button class="btn sm" type="button" id="cxTrocar">Trocar conta</button><button class="btn sm danger" type="button" data-cx-off="email">Desconectar</button></div>`
       : emailForm()}
       <p class="hint" style="margin-top:8px">Qualquer site em que você já está logado no navegador (webmail, agenda, sistemas da empresa) o agente também usa direto, sem configurar nada.</p></div>
+    <div class="sect"><h3>💬 WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     ${d ? secAgenda(d) + secPastas(d) + secGithub(d) : ""}
     ${!d ? `<div class="sect"><div class="row"><span class="spin"></span><span class="hint">Carregando conectores…</span></div></div>` : cats.map(cat => `<div class="sect"><h3>${esc(cat)}</h3><div class="list">${cards.filter(c => c.cat === cat).map(card).join("")}</div></div>`).join("")}
     <div class="sect"><h3>Outro serviço (avançado)</h3><p class="hint">Se um serviço oferece um endereço de conexão para agentes, cole aqui.</p>
       ${(d?.outros || []).length ? `<div class="list">${d.outros.map(o => `<div class="item"><div class="grow"><b>${esc(o.nome)}</b><p>${esc(o.url)}</p></div>${o.conectado ? `<i class="mdot ok"></i>` : `<button class="btn sm" type="button" data-cx-on="${esc(o.id)}" data-cx-acao="entrar">Entrar</button>`}<button class="btn sm danger" type="button" data-cx-off="${esc(o.id)}">Remover</button></div>`).join("")}</div>` : ""}
       <div class="row"><div class="field" style="width:160px"><label for="cxONome">Nome</label><input id="cxONome" placeholder="ex.: hubspot"></div><div class="field grow"><label for="cxOUrl">Endereço (https://…)</label><input id="cxOUrl" placeholder="https://mcp.exemplo.com/mcp"></div><button class="btn" type="button" id="cxOAdd" style="align-self:flex-end">Adicionar</button></div></div>`);
   const ocupado = (b, on) => { if (b) b.disabled = on; };
+  waEmpDesenhar();
   el.querySelectorAll("[data-cx-on]").forEach(b => b.onclick = async () => {
     ocupado(b, true); toast("Abrindo a página de login do serviço…");
     try { const r = await api("/api/conectores", { acao: b.dataset.cxAcao || "ligar", id: b.dataset.cxOn }); if (!r.ok) toast(r.error || "Não deu certo."); else { toast("Entre na sua conta e aprove o acesso na janela que abriu."); if (r.url) CX.ultimaUrl = { ...(CX.ultimaUrl || {}), [b.dataset.cxOn]: r.url }; } }

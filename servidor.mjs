@@ -18,6 +18,7 @@ import { createBrand } from "./marca.mjs";
 import { buildXlsx } from "./xlsx.mjs";
 import { createUpdater } from "./atualizador.mjs";
 import { criarMascote } from "./mascote.mjs";
+import { criarWhatsAppEmpresa } from "./whatsapp-empresa.mjs";
 import {
   criarDetectorAntiLoop,
   invocarCerebroDoAgente,
@@ -46,7 +47,7 @@ const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.28";
+const VERSION = "4.1.30";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -994,6 +995,26 @@ const mascote = criarMascote({
   avisarApp: (ev) => ocBroadcast(ev),
   abrirApp: () => openAppWindow(`http://127.0.0.1:${PORT}`),
 });
+// WhatsApp da EMPRESA como conector (2º número, só leitura + envio confirmado pelo dono). Ver whatsapp-empresa.mjs.
+const waEmpresa = criarWhatsAppEmpresa({ DATA, MOTOR_DIR: path.join(DATA, "motor"), log: (s) => console.log(s) });
+let waEmpresaMcp = null; // "ligado" | "desligado" (o que já foi registrado no motor)
+async function waEmpresaSincronizarMcp() {
+  try {
+    const st = waEmpresa.status();
+    const quer = st.ligado && st.estado !== "desligado" ? "ligado" : "desligado";
+    if (waEmpresaMcp === null && quer === "desligado") { waEmpresaMcp = quer; return; } // nunca ligado: nada a desfazer
+    if (waEmpresaMcp === quer || motor.status().state !== "running") return;
+    if (quer === "ligado") {
+      const r = await motor.cli(["mcp", "set", "whatsapp_empresa", JSON.stringify({ command: process.execPath, args: [path.join(DIR, "central-whatsapp.mjs"), "--porta", String(PORT)], transport: "stdio", requestTimeoutMs: 120000 })], { timeout: 120000 });
+      // Grava uma vez só: cada gravação faz o motor recarregar a configuração (e mexe nos canais).
+      if (r.ok || /Saved MCP server/i.test(String(r.out || ""))) waEmpresaMcp = quer;
+      else { waEmpresaMcp = quer; console.log("WhatsApp da empresa: não consegui registrar as ferramentas do agente: " + String(r.out || "").slice(-200)); }
+    } else {
+      const r = await motor.cli(["mcp", "unset", "whatsapp_empresa"], { timeout: 120000 });
+      waEmpresaMcp = quer; void r;
+    }
+  } catch {}
+}
 // Voz das respostas em áudio no WhatsApp. O motor lê "voice" (não "speakerVoice": com a chave errada ele usava a voz
 // padrão em INGLÊS lendo português, por isso soava robótica). Por padrão segue a voz do mascote escolhido.
 const VOZES_ZAP = [
@@ -1603,6 +1624,13 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/mascote/")) {
       const b = req.method === "POST" ? await readBody(req, 65536) : {};
       try { const r = await mascote.rota(p, req.method, b || {}, remote.isRemote(req)); if (r) { if (p === "/api/mascote/config" && req.method === "POST") aplicarVozZap(); return send(res, 200, r); } }
+      catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: "rota desconhecida" });
+    }
+    if (p.startsWith("/api/whatsapp-empresa")) {
+      if (remote.isRemote(req) && p !== "/api/whatsapp-empresa/ferramenta" && req.method !== "GET") return send(res, 403, { error: "Só pelo próprio computador." });
+      const b = req.method === "POST" ? await readBody(req, 65536) : {};
+      try { const r = await waEmpresa.rota(p, req.method, b || {}); if (r) { if (req.method === "POST" && !p.endsWith("/ferramenta")) setTimeout(waEmpresaSincronizarMcp, 100); return send(res, 200, r); } }
       catch (e) { return send(res, 400, { error: e.message }); }
       return send(res, 404, { error: "rota desconhecida" });
     }
@@ -2884,6 +2912,7 @@ server.listen(PORT, process.env.CDA_HOST || "127.0.0.1", () => {
   support.boot();
   syncKnowledgeSoon();
   if (!NUVEM) setTimeout(() => mascote.iniciar().catch(() => {}), 5000);
+  if (!NUVEM) { setTimeout(() => waEmpresa.iniciar(), 20000); setInterval(waEmpresaSincronizarMcp, 20000); }
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); setTimeout(() => process.exit(0), 300); });
 process.on("exit", () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); live.shutdown(); try { mascote.parar(); } catch {} });

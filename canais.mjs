@@ -83,6 +83,50 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
                 if (novo !== txt) fs.writeFileSync(full, novo, "utf8");
               }
             }
+            // Correção "policy is not defined": uma versão antiga deste ajuste usava uma variável que não existe ali,
+            // e TODA mensagem recebida falhava calada. Troca para a variável certa.
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("monitor-")) {
+              const txtP = fs.readFileSync(full, "utf8");
+              if (txtP.includes("_normBr") && txtP.includes("policy?.account?.")) {
+                fs.writeFileSync(full, txtP.split("policy?.account?.").join("account?.").replace("CDA_NORM_BR_V2", "CDA_NORM_BR_V3"), "utf8");
+              }
+            }
+            // Comandos do dono não chegavam: no WhatsApp novo a conversa "comigo mesmo" vem com um código interno (LID)
+            // no lugar do número. Sem o mapa LID→número o plugin descartava a mensagem calado. Agora tenta o número
+            // alternativo da mensagem e, se o código for o do próprio dono, usa o número dele.
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("monitor-")) {
+              const txtL = fs.readFileSync(full, "utf8");
+              const alvoL = "const from = group ? remoteJid : await socketSession.resolveInboundJid(remoteJid);";
+              if (txtL.includes(alvoL) && !txtL.includes("CDA_WA_LID")) {
+                const novoL = 'let from = group ? remoteJid : await socketSession.resolveInboundJid(remoteJid); if (!group && !from) { try { const _alt = msg.key?.remoteJidAlt || msg.key?.senderPn; if (_alt) from = await socketSession.resolveInboundJid(_alt); if (!from && _alt && /@s\\.whatsapp\\.net$/.test(_alt)) from = "+" + String(_alt).split(/[:@]/)[0]; const _me = String(socketSession.self?.lid || "").split(/[:@]/)[0]; if (!from && _me && String(remoteJid).split(/[:@]/)[0] === _me) from = socketSession.self?.e164 || null; if (!from) options.logVerbose?.("WhatsApp: remetente sem numero " + remoteJid); } catch {} } /* CDA_WA_LID */';
+                fs.writeFileSync(full, txtL.split(alvoL).join(novoL), "utf8");
+              }
+            }
+            // Autorização por TEXTO: responder "sim", "pode", "ok" ou "👍" (como mensagem) no "Mensagem para mim"
+            // vale como reagir 👍 no pedido de autorização mais recente; "não"/"cancela"/"👎" recusa.
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("approval-reactions-")) {
+              const t0 = fs.readFileSync(full, "utf8");
+              const alvo = "await whatsappApprovalReactionTargets.register(key, target, { ttlMs: params.ttlMs });";
+              if (t0.includes(alvo) && !t0.includes("CDA_APROV_PEDIDO")) fs.writeFileSync(full, t0.split(alvo).join(alvo + ' globalThis.__cdaPedido = { remoteJid: params.remoteJid, messageId: params.messageId, em: Date.now() }; /* CDA_APROV_PEDIDO */'), "utf8");
+            }
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("monitor-")) {
+              const t1 = fs.readFileSync(full, "utf8");
+              const alvo = "if (!msg.message && msg.messageStubType === WAMessageStubType.CIPHERTEXT) continue;";
+              if (t1.includes(alvo) && t1.includes("const resolveApprovalReaction") && !t1.includes("CDA_APROV_TEXTO")) {
+                const novo = alvo + ' try { const _p = globalThis.__cdaPedido; const _t = String(msg.message?.conversation || msg.message?.extendedTextMessage?.text || "").trim(); const _id = (x) => String(x || "").split(/[:@]/)[0]; const _eu = [self.jid, self.lid].map(_id).filter(Boolean); const _chat = [msg.key?.remoteJid, msg.key?.remoteJidAlt].map(_id); if (_p && Date.now() - _p.em < 15 * 60000 && msg.key?.fromMe && _t && _t.length <= 40 && _chat.some((c) => _eu.includes(c))) { const _sim = /^(👍|✅|sim|s|pode|ok|okay|autorizo|pode enviar|pode mandar|manda|envia|confirmo|confirmado|permitir)[\\s.!]*$/i.test(_t); const _nao = /^(👎|❌|n[ãa]o|cancela|cancelar|recusa|recusar|negar)[\\s.!]*$/i.test(_t); if (_sim || _nao) { const _r = { ...msg, message: { reactionMessage: { key: { remoteJid: _p.remoteJid, fromMe: true, id: _p.messageId }, text: _sim ? "👍" : "👎" } } }; if (await resolveApprovalReaction(_r)) { globalThis.__cdaPedido = null; continue; } } } } catch {} /* CDA_APROV_TEXTO */';
+                fs.writeFileSync(full, t1.split(alvo).join(novo), "utf8");
+              }
+            }
+            // WhatsApp recusando a versão antiga (erro 405 desde 01/12/2026): pega a versão ATUAL do WhatsApp Web
+            // direto do site (o plugin usava a versão fixa publicada pelo Baileys, que o WhatsApp aposentou).
+            if (ent.name.endsWith(".mjs") && ent.name.startsWith("socket-close-")) {
+              const txtV = fs.readFileSync(full, "utf8");
+              const alvoV = "const { version } = await fetchLatestBaileysVersion();";
+              if (txtV.includes(alvoV) && !txtV.includes("CDA_WA_VERSAO")) {
+                const novoV = 'let version; try { const _r = await fetch("https://web.whatsapp.com/sw.js", { headers: { "sec-fetch-site": "none", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }, signal: AbortSignal.timeout(10000) }); const _m = (await _r.text()).match(/client_revision\\D{1,6}(\\d{6,})/); if (_m) version = [2, 3000, Number(_m[1])]; } catch {} if (!version) ({ version } = await fetchLatestBaileysVersion()); /* CDA_WA_VERSAO */';
+                fs.writeFileSync(full, txtV.split(alvoV).join(novoV), "utf8");
+              }
+            }
             if (ent.name.endsWith(".mjs") && ent.name.startsWith("targets-runtime-")) {
               let txt = fs.readFileSync(full, "utf8");
               if (txt.includes('normalizeE164(String(entry)) === normalizedSelf') && !txt.includes('_normBr')) {
@@ -254,7 +298,9 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
     const st = await motor.cli(["channels", "status", "--json"], { timeout: 70000 });
     const j = parseJSON(st.out) || {};
     const sumWa = summarize(j, "whatsapp");
-    const waResult = waOnDisk ? { ...sumWa, present: true, running: true, connected: true, self: sumWa.self || waOnDisk.self, error: "" } : sumWa;
+    // Sem o arquivo de acesso no PC o WhatsApp não está ligado, mesmo que o motor ainda diga "conectado"
+    // (sobra de uma tentativa de conexão). Assim a tela mostra o botão Conectar, e não um Desconectar que não faz nada.
+    const waResult = waOnDisk ? { ...sumWa, present: true, running: true, connected: true, self: sumWa.self || waOnDisk.self, error: "" } : { ...sumWa, connected: false, running: false };
 
     const pending = [];
     for (const ch of ["whatsapp", "telegram"]) {
@@ -269,6 +315,11 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
     needMotor();
     stAt = 0; stCache = null;
     patchWhatsAppBrand();
+    // Clique de novo logo depois de ler o QR Code: o WhatsApp ainda está terminando de ligar (leva até 2 min).
+    // Antes isso apagava a conexão nova e pedia outro QR Code. Agora, se o acesso foi gravado há pouco, só espera.
+    for (const cp of [path.join(dir, "motor", "casa", ".openclaw", "credentials", "whatsapp", "default", "creds.json"), path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".openclaw", "credentials", "whatsapp", "default", "creds.json")]) {
+      try { const st = fs.statSync(cp); if (Date.now() - st.mtimeMs < 10 * 60000 && JSON.parse(fs.readFileSync(cp, "utf8"))?.me?.id) return { connected: true, message: "WhatsApp conectado. Pode mandar mensagem em 1 minuto." }; } catch {}
+    }
     const start = () => ocReq("web.login.start", { channel: "whatsapp", force: true, timeoutMs: 30000 }, 45000);
     try {
       return await start();
@@ -333,9 +384,15 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
         try { fs.rmSync(cp, { recursive: true, force: true }); } catch {}
       }
     }
+    if (ch === "whatsapp") {
+      // WhatsApp: com o acesso apagado ele já está desconectado. Não reinicia o motor (levava minutos e,
+      // se um QR Code estivesse aberto, o comando falhava com "Channel whatsapp changed during logout").
+      try { await ocReq("channels.logout", { channel: "whatsapp" }, 20000); } catch {}
+      B.waOwner = ""; saveConfig();
+      return { ok: true };
+    }
     const r = await motor.cli(["channels", "remove", "--channel", ch, "--delete"], { timeout: 60000 });
     if (!r.ok) throw new Error(cleanErr(r.out).slice(-200) || "Não foi possível remover o canal.");
-    if (ch === "whatsapp") { B.waOwner = ""; saveConfig(); }
     await restartMotor();
     return { ok: true };
   }
