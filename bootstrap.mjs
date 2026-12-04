@@ -96,6 +96,17 @@ function ensureDeps() {
   if (args.has("--diagnose")) return;
   const marker = path.join(MOTOR, "node_modules", "openclaw", "package.json");
   if (fs.existsSync(marker)) { log("Dependências do motor já instaladas."); return; }
+  // Central nova: usa os componentes próprios (o agente anterior não é mais instalado).
+  const COMP = path.join(ROOT, "componentes");
+  if (fs.existsSync(path.join(COMP, "node_modules", "baileys"))) { log("Componentes da Central prontos."); return; }
+  if (fs.existsSync(path.join(COMP, "package.json"))) {
+    const rc = runNpm(findNpm(), ["install", "--omit=dev", "--no-fund", "--no-audit", "--ignore-scripts"], COMP);
+    if (fs.existsSync(path.join(COMP, "node_modules", "baileys"))) { log("Componentes da Central instalados."); return; }
+    log("Não consegui instalar os componentes da Central (status " + rc.status + ").");
+    return;
+  }
+  // O agente antigo não é mais instalado (nem no PC nem na nuvem).
+  log("Componentes da Central ausentes: reinstale a Central."); return;
 
   const npm = findNpm();
   log(`Instalando dependências do motor (npm: ${npm})...`);

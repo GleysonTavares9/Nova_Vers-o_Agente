@@ -49,7 +49,8 @@ export function createRemote({ port, cfg, saveConfig, ensureCloudflared, onChang
     if (!url) { T.qrDataUrl = ""; return; }
     try {
       if (!qrCodeMod) {
-        const p = path.join(dir, "motor", "node_modules", "qrcode", "lib", "index.js");
+        const proprio = path.join(dir, "componentes", "node_modules", "qrcode", "lib", "index.js");
+        const p = fs.existsSync(proprio) ? proprio : path.join(dir, "motor", "node_modules", "qrcode", "lib", "index.js");
         if (fs.existsSync(p)) qrCodeMod = (await import("file://" + p.replace(/\\/g, "/"))).default;
       }
       if (qrCodeMod && qrCodeMod.toDataURL) {

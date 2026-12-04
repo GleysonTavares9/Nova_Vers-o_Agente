@@ -113,7 +113,8 @@ export function createSupport({ dir, dataDir, cfg, saveConfig, server, appName, 
   // ---------- tela e entrada: componente nativo de controle do computador que já vem no motor ----------
   // (o mesmo que o agente usa para ver a tela e clicar; é assinado e aceito pelo antivírus do Windows)
   const D = { sdk: null, rt: null, sess: null, name: "", target: null, started: null, img: null, size: null, sizeAt: 0, idle: null, loading: null };
-  const MOTOR_NM = path.join(dataDir, "motor", "node_modules");
+  // Componentes próprios da Central primeiro; instalações antigas ainda têm na pasta do agente anterior.
+  const MOTOR_NM = fs.existsSync(path.join(dataDir, "componentes", "node_modules", "@trycua", "cua-driver")) ? path.join(dataDir, "componentes", "node_modules") : path.join(dataDir, "motor", "node_modules");
   async function driver() {
     if (D.sess) { clearTimeout(D.idle); D.idle = setTimeout(closeDriver, 5 * 60000); return D; }
     if (D.loading) return D.loading;

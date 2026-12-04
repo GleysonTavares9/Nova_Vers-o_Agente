@@ -213,7 +213,7 @@ button{cursor:pointer}
 .copyrow code{flex:1;min-width:0;font-family:var(--f-mono);font-size:12px;background:var(--sunken);padding:7px 9px;border-radius:7px;overflow-x:auto;white-space:nowrap}
 .hint a{color:var(--blue)}
 .sect-group{font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin:6px 0 -8px}
-.inbox{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:14px;background:var(--panel);min-height:60vh;overflow:hidden}
+.inbox{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:14px;background:var(--panel);min-height:60vh;overflow:hidden}
 .inbox-list{border-right:1px solid var(--line);overflow:auto;max-height:75vh}
 .inbox-list button{width:100%;display:flex;gap:10px;align-items:flex-start;border:0;border-bottom:1px solid var(--line);background:transparent;padding:10px 12px;text-align:left}
 .inbox-list button:hover,.inbox-list button[aria-current="true"]{background:var(--sunken)}
@@ -222,6 +222,27 @@ button{cursor:pointer}
 .inbox-list small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chbadge{font-size:10px;font-weight:600;border-radius:5px;padding:1px 6px;background:var(--sunken);color:var(--muted);flex:none}
 .chbadge.wa{background:#dcf8c6;color:#1f6b38}.chbadge.ig{background:#fde2ef;color:#a3245e}
+.inbox-vazio{padding:22px 18px;font-size:14px;color:var(--muted);line-height:1.5}.inbox-vazio b{color:var(--ink);font-size:15px}.inbox-vazio p{margin:6px 0 10px}.inbox-vazio ol{margin:0 0 12px;padding-left:1.2em;display:flex;flex-direction:column;gap:4px}
+.conv-info{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--sunken);font-size:13px}
+.conv-info span{display:flex;flex-direction:column;min-width:0}.conv-info small{font-size:11px;color:var(--muted)}
+.inbox-abas{position:sticky;top:0;z-index:2;display:flex;background:var(--panel);border-bottom:1px solid var(--line)}
+.inbox-abas button{width:auto!important;flex:1 1 0;min-width:0;justify-content:center;border:0!important;border-bottom:3px solid transparent!important;padding:11px 8px!important;font-size:13px;font-weight:500;color:var(--muted);display:inline-flex!important;gap:6px;align-items:center;white-space:nowrap;background:transparent!important}
+.inbox-abas button[aria-selected="true"]{color:var(--ink);border-bottom-color:#1f8f5f!important}
+.inbox-abas i{width:8px;height:8px;border-radius:50%;flex:none}
+.inbox-filtros{position:sticky;top:42px;z-index:1;display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.inbox-filtros button{width:auto!important;border:1px solid var(--line-2)!important;border-radius:999px!important;padding:4px 11px!important;font-size:12px;color:var(--muted);background:var(--bg)!important;display:inline-flex!important;gap:5px;align-items:center}
+.inbox-filtros button[aria-pressed="true"]{background:var(--ink)!important;color:var(--ink-fg);border-color:var(--ink)!important}
+.inbox-filtros .n{font-size:11px;opacity:.75}
+.inbox-list .av{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:14px;font-weight:600;color:#fff;position:relative}
+.inbox-list .av i,.conv-h .av i{position:absolute;right:-2px;bottom:-2px;width:15px;height:15px;border-radius:50%;border:2px solid var(--panel);font-style:normal;font-size:8px;display:grid;place-items:center;color:#fff}
+.inbox-list .lin{display:flex;gap:8px;align-items:baseline;min-width:0}
+.inbox-list .lin b{flex:1;min-width:0}
+.inbox-list .hr{font-size:11px;color:var(--muted);flex:none}
+.inbox-list .hr.nova{color:#1f8f5f;font-weight:600}
+.inbox-list button{align-items:center!important;padding:11px 12px!important}
+.unread{background:#1f8f5f!important}
+.conv-h .av{position:relative;width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:13px;font-weight:600;color:#fff}
+.conv-h .canal{font-size:12px;color:var(--muted)}
 .unread{min-width:18px;height:18px;border-radius:9px;background:var(--blue);color:#fff;font-size:11px;display:grid;place-items:center;padding:0 5px;flex:none}
 .conv{display:flex;flex-direction:column;min-width:0}
 .conv-h{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
@@ -302,6 +323,7 @@ button{cursor:pointer}
 .drop{position:absolute;inset:8px;border:2px dashed var(--blue);border-radius:18px;background:color-mix(in srgb,var(--blue-soft) 85%,transparent);display:grid;place-items:center;font-weight:600;color:var(--blue);z-index:5;pointer-events:none}
 /* ---------- Pages ---------- */
 .page{max-width:900px;margin:0 auto;padding:12px 20px 40px;display:flex;flex-direction:column;gap:22px}
+.page.larga{max-width:1500px}.page.larga .inbox{min-height:calc(100vh - 230px)}.page.larga .inbox-list,.page.larga .msgs{max-height:calc(100vh - 230px)}
 .page-h h2{font-family:var(--f-display);font-weight:700;font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
 .page-h p{margin:0;color:var(--muted);max-width:62ch}
 .sect{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
@@ -852,11 +874,11 @@ function modelList() {
   const oc = S.status.openclaw || {};
   const ocDesc = { connected: S.status.motor?.claudeCli ? `Agente completo com ${({ "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5", "claude-fable-5-1": "Claude Fable 5.1" })[S.status.motor.claudeCli] || "Claude"} · navegador, arquivos e comandos` : `Agente completo · navegador, arquivos e comandos${S.status.motor?.modelName ? " · " + S.status.motor.modelName : ""}`, pairing: "Falta aprovar: veja em Conta", connecting: "Conectando…", error: oc.detail || "Não conectado", off: "Desativado em Conta" }[oc.state] || "Não conectado";
   // A configured embedded motor that is reconnecting (e.g. after a settings change) still counts: tasks wait for it.
-  const ocOk = oc.state === "connected" || (!!S.status.motor?.configured && !S.status.motor?.useExisting && oc.state === "connecting");
+  const ocOk = !!S.status.motorNovoJanela || oc.state === "connected" || (!!S.status.motor?.configured && !S.status.motor?.useExisting && oc.state === "connecting");
   // Modelos da sua marca: o cliente só vê estes. A IA de verdade é escolhida por trás (orquestração).
   const brandName = BRAND.appName || "Central";
   const anyAI = S.status.cloud || S.status.providers.some(p => p.usable);
-  const tiers = (S.status.tiers || []).map(t => ({ id: "tier:" + t.id, tier: t.id, name: `${brandName} ${t.name}`, desc: t.allowed ? t.desc : "Não está no seu plano · veja Cobrança", kind: "brand", agent: t.id === "avancado", agentOk: ocOk && oc.state === "connected", ok: !!t.allowed && anyAI, locked: !t.allowed }));
+  const tiers = (S.status.tiers || []).map(t => ({ id: "tier:" + t.id, tier: t.id, name: `${brandName} ${t.name}`, desc: t.allowed ? t.desc : "Não está no seu plano · veja Cobrança", kind: "brand", agent: t.id === "avancado", agentOk: ocOk && (!!S.status.motorNovoJanela || oc.state === "connected"), ok: !!t.allowed && anyAI, locked: !t.allowed }));
   if (!S.status.owner) return tiers;
   const list = [...tiers,{ id: "openclaw", name: BRAND.appName || "Central de Agentes", desc: ocDesc, kind: "openclaw", ok: ocOk, state: oc.state }];
   const usable = S.status.providers.filter(p => p.usable);
@@ -1298,7 +1320,7 @@ async function runOpenClaw(t, userText, atts) {
     }
     ocStart();
     // The motor may be restarting after a settings change; wait briefly instead of failing the task.
-    for (let i = 0; i < 40 && S.status?.openclaw?.state !== "connected"; i++) { if (i === 2) { turn.intro = "Esperando o motor terminar de ligar…"; render(); } await new Promise(r => setTimeout(r, 500)); }
+    for (let i = 0; i < 40 && !S.status?.motorNovoJanela && S.status?.openclaw?.state !== "connected"; i++) { if (i === 2) { turn.intro = "Esperando o motor terminar de ligar…"; render(); } await new Promise(r => setTimeout(r, 500)); }
     turn.intro = `Comecei a trabalhar no ${BRAND.appName}. Você acompanha cada passo ao vivo.`;
     await ocRpc("sessions.messages.subscribe", { key: t.ocKey }).catch(() => {});
     const ctx = contextBlock().trim(); const ctxSig = hashStr(ctx);
@@ -2159,14 +2181,14 @@ function renderChannels(v, fromLoad) {
   const el = pageShell(v, "Canais", "Converse com seu agente pelo celular e atenda seus clientes automaticamente.",
     `<div class="sect-group">Para você</div>
     ${loading ? `<div class="sect"><div class="row"><span class="spin"></span><span class="hint">Verificando canais…</span></div></div>` : !motorOk && isClient() ? `<div class="sect"><div class="row"><span class="spin"></span><span class="hint">O agente está ligando. Os canais aparecem aqui em instantes.</span></div></div>` : !motorOk ? `<div class="sect"><h3>Ligue o motor primeiro</h3><p class="hint">${p.reason === "existing" ? "Os canais pessoais funcionam com o motor embutido. Em Motor e segurança, desligue \"usar motor externo já instalado\"." : p.reason === "starting" ? "O motor está ligando. Os canais aparecem aqui assim que ele estiver pronto." : "WhatsApp e Telegram pessoais funcionam pelo motor do agente. Termine a configuração e volte aqui."}</p><div class="row"><button class="btn primary" type="button" data-go="setup">Abrir Motor e segurança</button></div></div>` : `
-    <div class="sect"><h3>WhatsApp</h3><div class="row">${st(wa)}</div>
+    <div class="sect" ${wa.proprio ? "hidden" : ""}><h3>WhatsApp</h3><div class="row">${st(wa)}</div>
       <div id="waArea"></div>
       ${wa.connected ? `<div class="row"><div class="field grow"><label for="waOwner">Seu número (só você conversa com o agente)</label><input id="waOwner" inputmode="tel" placeholder="31 99999-8888" value="${esc(wa.owner || "")}"></div><button class="btn primary" type="button" id="waOwnerSave" style="align-self:flex-end">Salvar</button></div>
         <p class="hint">Depois de salvar, mande mensagem para você mesmo no WhatsApp ("Mensagem para mim") e o agente responde.</p>
         <div class="row"><button class="btn sm danger" type="button" data-rm="whatsapp">Desconectar WhatsApp</button></div>` : `<div class="row"><button class="btn primary" type="button" id="waConnect">Conectar WhatsApp</button></div>`}
       <p class="hint">Este modo usa o WhatsApp Web, como o WhatsApp no computador. É o jeito mais fácil para uso pessoal, mas não é a API oficial: use seu próprio número e não envie mensagens em massa, ou o WhatsApp pode bloquear o número. Para atender clientes, use a parte "Para sua empresa".</p></div>
     <div class="sect"><h3>Telegram</h3><div class="row">${st(tg)}</div>
-      ${tg.connected || tg.present ? `<div class="row"><button class="btn sm danger" type="button" data-rm="telegram">Desconectar Telegram</button></div>` : `
+      ${tg.connected || tg.present ? `<div id="cxTgDono"></div><div class="row"><button class="btn sm danger" type="button" data-rm="telegram">Desconectar Telegram</button></div>` : `
       <ol class="hint" style="margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px"><li>Abra o <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather no Telegram</a> e toque em Iniciar.</li><li>Envie <b>/newbot</b>, escolha um nome e um usuário terminado em "bot".</li><li>Copie o token que ele enviar e cole aqui.</li></ol>
       <div class="row"><div class="field grow"><label for="tgToken">Token do bot</label><input id="tgToken" type="password" autocomplete="off" placeholder="123456789:ABC…"></div><button class="btn primary" type="button" id="tgSave" style="align-self:flex-end">Conectar</button></div>`}
       <p class="hint">O Telegram tem API oficial e gratuita para bots.</p></div>
@@ -2174,6 +2196,7 @@ function renderChannels(v, fromLoad) {
       <div class="list">${(p.pending || []).length ? p.pending.map(x => `<div class="item"><span class="chbadge">${x.channel === "whatsapp" ? "WhatsApp" : "Telegram"}</span><div class="grow"><b>${esc(x.who)}</b><p>código ${esc(x.code)}</p></div><button class="btn sm primary" type="button" data-appr="${esc(x.channel)}|${esc(x.code)}">Aprovar</button></div>`).join("") : `<div class="hint">Nenhum pedido pendente.</div>`}</div>
       <div class="row"><button class="btn sm" type="button" id="chRefresh">Atualizar</button></div></div>`}
 
+    <div class="sect"><h3>📱 Seu WhatsApp</h3><div id="cxWaDono"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     <div class="sect-group">WhatsApp da empresa (o agente lê e responde quando você pedir)</div>
     <div class="sect"><h3>💬 WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     <div class="sect-group">Para sua empresa (APIs oficiais da Meta)</div>
@@ -2217,6 +2240,8 @@ function renderChannels(v, fromLoad) {
   bindCopy(el);
   renderTunnelBox();
   waEmpDesenhar();
+  waDonoDesenhar();
+  tgDonoDesenhar();
   if (CH.qr) renderQR();
   const busy = (btn, on) => { if (btn) { btn.disabled = on; } };
   $("waConnect")?.addEventListener("click", async (e) => { busy(e.currentTarget, true); CH.qrBusy = true; renderQR(); try { const r = await api("/api/channels/whatsapp/login", {}); if (r.connected) { toast("WhatsApp conectado."); CH.qr = null; loadChannels(); return; } CH.qr = r.qrDataUrl; renderQR(); pollQR(); } catch (err) { toast(err.message); CH.qr = null; } finally { CH.qrBusy = false; renderQR(); busy(e.currentTarget, false); } });
@@ -2369,6 +2394,42 @@ function secPastas(d) {
     ${temOne ? "" : `<div class="item"><div class="grow"><b>OneDrive</b><p>Entre na sua conta no aplicativo OneDrive do Windows. A pasta aparece aqui sozinha.</p></div><button class="btn sm" type="button" data-cx-baixar="onedrive">Baixar</button></div>`}
     ${temG ? "" : `<div class="item"><div class="grow"><b>Google Drive</b><p>Instale o Google Drive para computador e entre na sua conta. A pasta aparece aqui sozinha.</p></div><button class="btn sm primary" type="button" data-cx-baixar="gdrive">Baixar</button></div>`}</div>
     <div class="row"><button class="btn sm" type="button" id="cxPastasAtualizar">Atualizar</button></div></div>`;
+}
+// Telegram atendido pelo novo agente (mesmo bot). Pareamento por código: só o dono conversa.
+async function tgDonoDesenhar() {
+  const b = $("cxTgDono"); if (!b) return;
+  let st; try { st = await api("/api/telegram-dono"); } catch { return; }
+  if (!$("cxTgDono")) return;
+  b.innerHTML = `<label class="row" style="gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="tgDonoOn" ${st.ligado ? "checked" : ""}> <span><b>Ligar o Telegram</b> <span class="hint">(você conversa com o agente pelo seu bot)</span></span></label>
+    ${st.ligado ? (st.pareado ? `<p class="hint">✅ Seu Telegram já está ligado ao agente${st.bot ? ` (bot @${esc(st.bot)})` : ""}. <a href="#" id="tgDonoEsq">Trocar de conta</a></p>` : `<p class="hint">Abra o seu bot${st.bot ? ` <b>@${esc(st.bot)}</b>` : ""} no Telegram e envie este código: <b style="font-size:1.2em;letter-spacing:2px">${esc(st.codigo)}</b>. Só quem enviar o código conversa com o agente.</p>`) : ""}
+    ${st.erro && st.ligado ? `<p class="hint">${esc(st.erro)}</p>` : ""}
+    ${st.ligado ? `<label class="row" style="gap:8px;align-items:center;cursor:pointer;margin-top:6px"><input type="checkbox" id="tgClientes" ${st.clientes ? "checked" : ""}> <span><b>Atender clientes pelo Telegram</b> <span class="hint">(quem escrever para o bot cai na Caixa de entrada e o robô responde com as informações da empresa)</span></span></label>` : ""}`;
+  $("tgDonoOn")?.addEventListener("change", async (e) => { try { await api("/api/telegram-dono/ligar", { ligado: e.currentTarget.checked }); toast(e.currentTarget.checked ? "Telegram ligado." : "Telegram desligado."); } catch (err) { toast(err.message); } tgDonoDesenhar(); });
+  $("tgClientes")?.addEventListener("change", async (e) => { try { await api("/api/telegram-dono/clientes", { ligado: e.currentTarget.checked }); toast(e.currentTarget.checked ? "Clientes do Telegram agora caem na Caixa de entrada." : "O bot volta a atender só você."); } catch (err) { toast(err.message); } tgDonoDesenhar(); });
+  $("tgDonoEsq")?.addEventListener("click", async (e) => { e.preventDefault(); if (!confirm("Desligar a conta atual do Telegram e gerar um código novo?")) return; await api("/api/telegram-dono/esquecer", {}).catch(() => {}); tgDonoDesenhar(); });
+  clearTimeout(tgDonoDesenhar.t); if (st.ligado && !st.pareado) tgDonoDesenhar.t = setTimeout(tgDonoDesenhar, 5000);
+}
+// Seu WhatsApp pelo canal PRÓPRIO da Central: mais estável que o modo antigo; autorizações por SIM/NÃO.
+const WD = { st: null, timer: null, ligando: false };
+async function waDonoDesenhar(buscar = true) {
+  const box = $("cxWaDono"); if (!box) { clearTimeout(WD.timer); return; }
+  if (buscar) { try { WD.st = await api("/api/whatsapp-dono"); } catch (e) { WD.st = { estado: "erro", erro: e.message }; } }
+  const st = WD.st || {}; const b2 = $("cxWaDono"); if (!b2) return;
+  if (st.estado === "conectado") b2.innerHTML = `<div class="row" style="gap:6px"><i class="mdot ok"></i><b>Conectado</b><span class="hint">${esc(st.numero || "")}</span></div>
+      <p class="hint">Mande mensagem, áudio ou arquivo para você mesmo no WhatsApp ("Mensagem para mim") e o agente responde ali. Quando ele pedir confirmação, responda <b>SIM</b> ou <b>NÃO</b>.</p>
+      <div class="row"><button class="btn sm danger" type="button" id="waDonoOff">Desconectar</button></div>`;
+  else if (st.estado === "aguardando_qr" && st.qr) b2.innerHTML = `<p class="hint">No <b>seu celular</b>: WhatsApp → <b>Dispositivos conectados</b> → <b>Conectar dispositivo</b> e leia o código. Depois de ler, aguarde uns segundos.</p>
+      <div style="background:#fff;padding:14px;display:inline-block;border-radius:10px"><img src="${st.qr}" alt="QR Code" style="width:280px;height:280px;display:block"></div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="waDonoOff">Cancelar</button></div>`;
+  else if (st.estado === "conectando" || WD.ligando) b2.innerHTML = `<div class="row"><span class="spin"></span><span class="hint">Conectando…</span></div>`;
+  else b2.innerHTML = `<p class="hint">Converse com o agente pelo seu WhatsApp. Ele responde em texto ou em voz e, antes de fazer algo importante, pede sua confirmação: é só responder SIM ou NÃO.</p>${st.erro ? `<p class="hint" style="color:var(--bad)">${esc(st.erro)}</p>` : ""}<div class="row"><button class="btn primary" type="button" id="waDonoOn">Conectar meu WhatsApp</button></div>`;
+  { const velho = document.getElementById("waArea")?.closest(".sect"); if (velho) velho.style.display = st.estado === "conectado" ? "none" : ""; }
+  $("waDonoNovoJan")?.addEventListener("change", async (e) => { try { const r = await api("/api/whatsapp-dono/motor-novo-janela", { ligado: e.currentTarget.checked }); WD.st = { ...(WD.st || {}), motorNovoJanela: r.motorNovoJanela }; toast(r.motorNovoJanela ? "As novas tarefas desta janela usam o novo agente." : "As tarefas desta janela voltaram para o agente de sempre."); } catch (err) { toast(err.message); } });
+  $("waDonoNovo")?.addEventListener("change", async (e) => { try { WD.st = await api("/api/whatsapp-dono/motor-novo", { ligado: e.currentTarget.checked }); toast(WD.st.motorNovo ? "Novo agente ligado no seu WhatsApp." : "Voltou para o agente de sempre."); } catch (err) { toast(err.message); } });
+  $("waDonoOn")?.addEventListener("click", async (e) => { e.currentTarget.disabled = true; WD.ligando = true; waDonoDesenhar(false); try { WD.st = await api("/api/whatsapp-dono/conectar", {}); } catch (err) { toast(err.message); } WD.ligando = false; waDonoDesenhar(false); });
+  $("waDonoOff")?.addEventListener("click", async (e) => { if (st.estado === "conectado" && !confirm("Desconectar o seu WhatsApp do agente?")) return; e.currentTarget.disabled = true; try { WD.st = await api("/api/whatsapp-dono/desconectar", {}); toast("Desconectado."); } catch (err) { toast(err.message); } waDonoDesenhar(false); });
+  clearTimeout(WD.timer);
+  WD.timer = setTimeout(() => waDonoDesenhar(true), st.estado === "aguardando_qr" || st.estado === "conectando" ? 2500 : 15000);
 }
 // WhatsApp da empresa (2º número) como conector: o agente lê as conversas e só envia o que o dono confirmar.
 const WE = { st: null, timer: null, ligando: false };
@@ -2607,21 +2668,79 @@ function aplicarFuncao(t) {
 /* ---------- Caixa de entrada ---------- */
 async function renderInbox(v) {
   if (S.mode !== "local") { pageShell(v, "Caixa de entrada", "Conversas dos clientes pelo WhatsApp e Instagram.", `<div class="sect"><p class="hint">Disponível na versão para PC.</p></div>`); return; }
-  const el = pageShell(v, "Caixa de entrada", "Conversas dos seus clientes. O robô responde sozinho; quando precisar de você, a conversa fica marcada.", `<div class="inbox ${CH.openConv ? "has-conv" : ""}" id="inboxBox"><div class="inbox-list" id="inboxList"></div><div class="conv" id="convView"></div></div>`);
+  const el = pageShell(v, "Caixa de entrada", "Conversas dos seus clientes em todos os canais. No WhatsApp oficial e no Instagram o robô responde sozinho; no WhatsApp da empresa só sai o que você escrever aqui.", `<div class="inbox ${CH.openConv ? "has-conv" : ""}" id="inboxBox"><div class="inbox-list" id="inboxList"></div><div class="conv" id="convView"></div></div>`);
+  el.classList.add("larga");
   renderInboxList();
   if (CH.openConv) openConv(CH.openConv.id, true); else $("convView").innerHTML = `<div class="idle">Escolha uma conversa.</div>`;
   if (!CH.business) loadChannels().then(renderInboxList);
+  api("/api/telegram-dono").then(t => { CH.tg = t; renderInboxList(); }).catch(() => {});
+}
+// Aparência da Caixa de entrada: foto com iniciais, ícones no lugar de [imagem], horário e filtros.
+const INBOX_F = { filtro: "conversas", canal: "" };
+const CANAL_INFO = { "wa-empresa": { nome: "WhatsApp da empresa", curto: "Empresa", cor: "#1f8f5f", sigla: "E" }, whatsapp: { nome: "WhatsApp oficial", curto: "WhatsApp", cor: "#25d366", sigla: "W" }, instagram: { nome: "Instagram", cor: "#c13584", sigla: "I" }, telegram: { nome: "Telegram", cor: "#2aa3df", sigla: "T" } };
+const MIDIA_ICONE = { "imagem": "📷 Foto", "vídeo": "🎥 Vídeo", "áudio de voz": "🎤 Áudio", "áudio": "🎵 Áudio", "documento": "📄", "figurinha": "🏷️ Figurinha", "localização": "📍 Localização", "contato": "👤 Contato", "contatos": "👥 Contatos", "enquete": "📊 Enquete" };
+const previaMsg = (t) => String(t || "").replace(/^([^:\n]{1,40}: )?\[([^\]]+)\]\s*/, (m, quem, tipo) => (quem || "") + (MIDIA_ICONE[tipo] || "📎 " + tipo) + " ");
+const ehGrupoConv = (c) => /^👥/.test(c.name || "") || c.contact === "grupo";
+const nomeLimpo = (c) => String(c.name || "").replace(/^👥\s*/, "");
+function corDe(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 45% 45%)`; }
+function iniciais(c) { const n = nomeLimpo(c); if (/^\+?\d[\d\s-]+$/.test(n)) return "#"; const p = n.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/); return ((p[0]?.[0] || "?") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); }
+function horaCurta(at) { if (!at) return ""; const d = new Date(at), h = new Date(); if (d.toDateString() === h.toDateString()) return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); const o = new Date(h); o.setDate(h.getDate() - 1); if (d.toDateString() === o.toDateString()) return "ontem"; return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }); }
+function avatarHtml(c) { const ci = CANAL_INFO[c.channel] || CANAL_INFO.whatsapp; return `<span class="av" style="background:${corDe(c.id)}">${ehGrupoConv(c) ? "👥" : esc(iniciais(c))}<i style="background:${ci.cor}" title="${ci.nome}">${ci.sigla}</i></span>`; }
+// O que fazer para ligar cada canal (aparece quando a aba está vazia).
+function orientacaoCanal(k) {
+  const b = CH.business || {}, tg = CH.tg || {};
+  if (k === "whatsapp") return b.wa?.enabled && b.wa?.hasToken ? "Nenhuma conversa ainda. Quando um cliente mandar mensagem para o número oficial, ela aparece aqui e o robô responde." : `<b>WhatsApp oficial</b><p>Atendimento automático pelo número oficial da empresa (API da Meta).</p><button class="btn sm primary" type="button" data-ir="channels">Configurar em Canais</button>`;
+  if (k === "wa-empresa") return `<b>WhatsApp da empresa</b><p>Ligue o número da empresa em Conectores lendo o QR Code. As conversas aparecem aqui e só sai o que você escrever.</p><button class="btn sm primary" type="button" data-ir="settings:conectores">Abrir Conectores</button>`;
+  if (k === "instagram") return b.ig?.enabled && b.ig?.hasToken ? "Nenhuma conversa ainda. Quando alguém mandar Direct para o Instagram da empresa, aparece aqui e o robô responde." : `<b>Instagram Direct</b><p>O robô responde as mensagens do Direct com as informações da sua empresa. Precisa de conta profissional do Instagram ligada a uma Página do Facebook.</p><ol><li>Em Canais → Para sua empresa, ligue <b>Instagram</b>.</li><li>Cole o ID da Página e o token de acesso da Página (com permissão de mensagens).</li><li>Ligue o <b>Endereço público para a Meta</b> e clique em Testar.</li></ol><button class="btn sm primary" type="button" data-ir="channels">Configurar em Canais</button>`;
+  if (k === "telegram") return tg.temBot && tg.ligado && tg.clientes ? `Nenhuma conversa ainda. Divulgue o seu bot${tg.bot ? " <b>@" + esc(tg.bot) + "</b>" : ""}: quem escrever para ele aparece aqui e o robô responde.` : `<b>Telegram</b><p>Seus clientes falam com o bot${tg.bot ? " <b>@" + esc(tg.bot) + "</b>" : ""} e o robô responde com as informações da empresa. Você continua falando com o agente pelo mesmo bot.</p><p>Em Canais → Telegram, marque <b>Ligar o Telegram</b> e <b>Atender clientes pelo Telegram</b>.</p><button class="btn sm primary" type="button" data-ir="channels">Configurar em Canais</button>`;
+  return "Nada por aqui.";
 }
 function renderInboxList() {
   const list = $("inboxList"); if (!list) return;
-  if (!CH.inbox.length) { list.innerHTML = `<div class="idle" style="padding:20px">Nenhuma conversa ainda. Configure o WhatsApp oficial ou o Instagram em Canais.</div>`; return; }
-  list.innerHTML = "";
-  for (const c of CH.inbox) {
+  
+  // Um canal por vez (abas), como antes; dentro do canal: conversas, sem resposta e grupos.
+  const ORDEM = ["whatsapp", "wa-empresa", "instagram", "telegram"];
+  const canais = ORDEM.concat([...new Set(CH.inbox.map(c => c.channel))].filter(k => !ORDEM.includes(k)));
+  if (!canais.includes(INBOX_F.canal)) INBOX_F.canal = canais[0];
+  const doCanal = CH.inbox.filter(c => c.channel === INBOX_F.canal);
+  const grupos = doCanal.filter(ehGrupoConv), pessoas = doCanal.filter(c => !ehGrupoConv(c)), semResp = pessoas.filter(c => c.unread);
+  const F = [["conversas", "Conversas", pessoas.length], ["sem", "Sem resposta", semResp.length], ...(grupos.length ? [["grupos", "Grupos", grupos.length]] : [])];
+  if (!F.some(([k]) => k === INBOX_F.filtro)) INBOX_F.filtro = "conversas";
+  const vis = INBOX_F.filtro === "sem" ? semResp : INBOX_F.filtro === "grupos" ? grupos : pessoas;
+  const naoLidas = (k) => CH.inbox.filter(c => c.channel === k && !ehGrupoConv(c)).reduce((s, c) => s + (c.unread ? 1 : 0), 0);
+  list.innerHTML = `<div class="inbox-abas">${canais.map(k => `<button type="button" data-c="${k}" aria-selected="${INBOX_F.canal === k}" title="${esc((CANAL_INFO[k] || {}).nome || k)}"><i style="background:${(CANAL_INFO[k] || {}).cor || "#888"}"></i>${esc((CANAL_INFO[k] || {}).curto || (CANAL_INFO[k] || {}).nome || k)}${naoLidas(k) ? ` <span class="unread">${naoLidas(k)}</span>` : ""}</button>`).join("")}</div>
+    <div class="inbox-filtros">${F.map(([k, t, n]) => `<button type="button" data-f="${k}" aria-pressed="${INBOX_F.filtro === k}">${esc(t)} <span class="n">${n}</span></button>`).join("")}</div>`;
+  list.querySelectorAll("[data-c]").forEach(x => x.onclick = () => { INBOX_F.canal = x.dataset.c; INBOX_F.filtro = "conversas"; renderInboxList(); });
+  list.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { INBOX_F.filtro = x.dataset.f; renderInboxList(); });
+  if (!vis.length) {
+    list.insertAdjacentHTML("beforeend", `<div class="inbox-vazio">${INBOX_F.filtro !== "conversas" && doCanal.length ? "Nada por aqui." : orientacaoCanal(INBOX_F.canal)}</div>`);
+    list.querySelectorAll("[data-ir]").forEach(x => x.onclick = () => go(x.dataset.ir));
+    return;
+  }
+  for (const c of vis) {
     const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-current", CH.openConv?.id === c.id);
-    b.innerHTML = `<span class="chbadge ${c.channel === "whatsapp" ? "wa" : "ig"}">${c.channel === "whatsapp" ? "WA" : "IG"}</span><span class="grow"><b>${esc(c.name)}</b><small>${c.human ? "⚑ precisa de você · " : ""}${esc(c.last?.text || "")}</small></span>${c.unread ? `<span class="unread">${c.unread}</span>` : ""}`;
+    const voce = c.last?.from === "humano" || c.last?.from === "agente";
+    b.innerHTML = `${avatarHtml(c)}<span class="grow"><span class="lin"><b>${esc(nomeLimpo(c))}</b><span class="hr ${c.unread ? "nova" : ""}">${horaCurta(c.last?.at)}</span></span><span class="lin"><small style="flex:1;min-width:0">${c.human && c.channel !== "wa-empresa" ? "⚑ precisa de você · " : ""}${voce ? "Você: " : ""}${esc(previaMsg(c.last?.text))}</small>${c.unread ? `<span class="unread">${c.unread}</span>` : ""}</span></span>`;
     b.onclick = () => openConv(c.id);
     list.appendChild(b);
   }
+}
+// Campos do contato: canal, contato, total de mensagens, primeira e última conversa, quem está atendendo.
+function infoConversa(c) {
+  const ms = c.messages || [], dt = (x) => x ? new Date(x).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+  const dele = ms.filter(m => m.from === "cliente").length, nossas = ms.filter(m => m.from === "humano" || m.from === "agente").length;
+  const ultCli = [...ms].reverse().find(m => m.from === "cliente");
+  const aguardando = ultCli && ms[ms.length - 1]?.from === "cliente";
+  const campos = [
+    ["Canal", (CANAL_INFO[c.channel] || {}).nome || c.channel],
+    ["Contato", ehGrupoConv(c) ? "Grupo" : (c.contact && !/^\d{12,}$/.test(c.contact) || c.channel === "wa-empresa" || c.channel === "whatsapp" ? c.contact : "") || "—"],
+    ["Mensagens", `${ms.length} (cliente ${dele} · respostas ${nossas})`],
+    ["Primeira", dt(ms[0]?.at)],
+    ["Última do cliente", dt(ultCli?.at)],
+    ["Situação", aguardando ? "⏳ aguardando resposta" : "✓ respondida"],
+    ["Atendimento", c.channel === "wa-empresa" ? "Só você (o robô não responde)" : c.human ? "Você assumiu (robô pausado)" : "Robô respondendo"],
+  ];
+  return `<div class="conv-info">${campos.map(([k, v]) => `<span><small>${esc(k)}</small>${esc(String(v))}</span>`).join("")}</div>`;
 }
 async function openConv(id, keep) {
   try { CH.openConv = await api("/api/business/conv?id=" + encodeURIComponent(id)); } catch (e) { toast(e.message); return; }
@@ -2629,9 +2748,10 @@ async function openConv(id, keep) {
   $("inboxBox")?.classList.add("has-conv"); renderInboxList();
   const c = CH.openConv; const view = $("convView"); if (!view) return;
   const prevDraft = $("replyText")?.value || "";
-  view.innerHTML = `<div class="conv-h"><button class="btn sm" type="button" id="convBack">←</button><span class="chbadge ${c.channel === "whatsapp" ? "wa" : "ig"}">${c.channel === "whatsapp" ? "WhatsApp" : "Instagram"}</span><b>${esc(c.name)}</b>${c.human ? `<button class="btn sm" type="button" id="convBot">Devolver ao robô</button>` : `<button class="btn sm primary" type="button" id="convTake">Assumir conversa</button>`}</div>
-    <div class="msgs" id="convMsgs">${c.messages.map(m => `<div class="bub ${m.from}">${esc(m.text)}<small>${m.from === "agente" ? "robô · " : m.from === "humano" ? "você · " : ""}${new Date(m.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${m.failed ? " · não enviada: " + esc(m.failed) : ""}</small></div>`).join("")}</div>
-    <div class="reply"><textarea id="replyText" placeholder="${c.human ? "Escreva sua resposta…" : "Responder como você (o robô continua ativo)…"}">${esc(keep ? prevDraft : "")}</textarea><button class="btn primary" type="button" id="replySend">Enviar</button></div>`;
+  view.innerHTML = `<div class="conv-h"><button class="btn sm" type="button" id="convBack">←</button>${avatarHtml(c).replace('class="av"', 'class="av"')}<b>${esc(nomeLimpo(c))}<br><span class="canal">${esc((CANAL_INFO[c.channel] || {}).nome || "")}${c.contact && c.contact !== "grupo" ? " · " + esc(c.contact) : ""}</span></b>${c.channel === "wa-empresa" ? "" : c.human ? `<button class="btn sm" type="button" id="convBot">Devolver ao robô</button>` : `<button class="btn sm primary" type="button" id="convTake">Assumir conversa</button>`}</div>
+    ${infoConversa(c)}
+    <div class="msgs" id="convMsgs">${c.messages.map(m => `<div class="bub ${m.from}">${esc(previaMsg(m.text))}<small>${m.from === "agente" ? "robô · " : m.from === "humano" ? "você · " : ""}${new Date(m.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${m.failed ? " · não enviada: " + esc(m.failed) : ""}</small></div>`).join("")}</div>
+    <div class="reply"><textarea id="replyText" placeholder="${c.channel === "wa-empresa" ? "Escreva sua resposta (sai pelo número da empresa)…" : c.human ? "Escreva sua resposta…" : "Responder como você (o robô continua ativo)…"}">${esc(keep ? prevDraft : "")}</textarea><button class="btn primary" type="button" id="replySend">Enviar</button></div>`;
   const msgs = $("convMsgs"); msgs.scrollTop = msgs.scrollHeight;
   $("convBack").onclick = () => { CH.openConv = null; $("inboxBox").classList.remove("has-conv"); view.innerHTML = `<div class="idle">Escolha uma conversa.</div>`; renderInboxList(); };
   $("convTake")?.addEventListener("click", async () => { await api("/api/business/takeover", { id, on: true }).catch(e => toast(e.message)); openConv(id); });
@@ -3030,10 +3150,11 @@ const SET_RENDER = {
       <div class="sect"><p class="hint">O agente tem um Chrome só dele, separado do seu (não usa suas senhas nem seu histórico). Você assiste ao vivo na aba <b>Navegador</b> do painel "Computador do agente" com <b>bordas visuais coloridas pulsantes</b> e pode clicar em <b>Assumir controle</b> para fazer login ou resolver um captcha.</p>
         ${S.status?.nuvem ? "" : setToggle("chVis", m.browserVisible, "Mostrar a janela do navegador na tela", "Desligado (recomendado): ele roda escondido e aparece só no painel.")}
         <div class="row"><span class="mdot ${LIVEV.state === "live" ? "ok" : ""}"></span><span class="hint grow">${LIVEV.state === "live" ? "Aberto agora: " + esc(LIVEV.url || "") : "Fechado. Ele abre sozinho quando uma tarefa precisa da internet."}</span></div></div>
-      <div class="sect"><h3>🔌 Extensão para o seu Google Chrome Pessoal</h3>
-        <p class="hint">Permita que o agente execute tarefas avançadas diretamente no seu Google Chrome, operando sistemas web corporativos, painéis e ferramentas com suas sessões ativas com total segurança e precisão.</p>
-        <div class="row" style="margin-top:8px"><button class="btn primary" type="button" id="btnConfigExtChrome">Instalar / Configurar Extensão Chrome</button></div>
+<div class="sect"><h3>🌐 Seu Google Chrome</h3>
+        <p class="hint">Para o agente usar o <b>seu</b> Chrome, com as suas contas já abertas: instale a extensão <b>Central de Agentes - Navegador</b>, clique no ícone dela e ligue <b>"Deixar o agente usar este Chrome"</b>. Depois é só pedir, por exemplo: "no meu Chrome, abra o sistema X e…". A Central sempre pede sua autorização antes, e as abas usadas ficam no grupo verde <b>Central</b>.</p>
+        <div class="row"><span class="mdot" id="extDot"></span><span class="hint grow" id="extTxt">Verificando…</span><a class="btn sm" href="https://chromewebstore.google.com/detail/adkfapjngbpkfmmijfmjghgfcjkmjnpa" target="_blank" rel="noopener">Abrir na Chrome Web Store</a></div>
       </div>`);
+    api("/api/extensao/status").then(x => { if ($("extTxt")) { $("extTxt").textContent = x.conectada ? "Conectado: o agente pode usar o seu Chrome quando você autorizar." : "Não conectado: instale a extensão e ligue a chave no ícone dela."; $("extDot").className = "mdot " + (x.conectada ? "ok" : ""); } }).catch(() => {});
     if ($("chVis")) $("chVis").onclick = (e) => { const on = e.currentTarget.getAttribute("aria-checked") !== "true"; motorAction("browserVisible", on); };
     if ($("btnConfigExtChrome")) $("btnConfigExtChrome").onclick = abrirModalExtensaoChrome;
   },
@@ -3402,7 +3523,7 @@ function showBrowser() {
       <img id="liveImg" alt="Tela do navegador do agente" hidden><div class="lvx-empty" id="liveEmpty"></div></div>
       <div class="lvx-ctl"><button class="btn sm" type="button" id="liveCtl"></button><button class="btn sm" type="button" id="liveBack" title="Voltar">←</button>
       <input id="liveText" placeholder="Digite no site (quando estiver no controle)" autocomplete="off"><button class="btn sm" type="button" id="liveSend">Enviar</button><button class="btn sm" type="button" id="liveEnter">Enter</button>
-      <button class="btn sm" type="button" id="liveExtChrome" title="Usar extensão no seu Chrome pessoal" style="margin-left:auto;border-color:#1f8f5f;color:#1f8f5f;font-weight:600">🔌 Extensão Chrome</button></div></div>`;
+</div></div>`;
     const img = $("liveImg"), view = $("liveView");
     const rel = (e) => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
     const inp = (b) => api("/api/browser/input", b).catch(e => toast(e.message));
@@ -3419,7 +3540,7 @@ function showBrowser() {
     $("liveSend").onclick = sendText;
     $("liveText").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); sendText(); } };
     $("liveEnter").onclick = () => LIVEV.control ? inp({ type: "key", key: "Enter" }) : toast("Assuma o controle primeiro.");
-    $("liveExtChrome").onclick = abrirModalExtensaoChrome;
+    if ($("liveExtChrome")) $("liveExtChrome").onclick = abrirModalExtensaoChrome;
   }
   if (LIVEV.control && document.activeElement?.id !== "liveAddr") {
     $("scrBar").innerHTML = `<input class="addr" id="liveAddr" value="${esc(LIVEV.url || "")}" aria-label="Endereço do site" placeholder="Digite um endereço e tecle Enter" autocomplete="off" inputmode="url">`;
@@ -4518,6 +4639,14 @@ $("form").addEventListener("submit", async (e) => {
   if (!text && !S.pending.length) return;
   if (S.running) { toast("Espere a tarefa atual terminar ou pare ela antes."); openTask(S.running); return; }
   const model = currentModel();
+  // Agente novo da Central ligado: atende sempre, sem depender do motor antigo estar pronto.
+  if (S.status?.motorNovoJanela && S.mode === "local" && !model?.locked) {
+    const atts0 = S.pending.filter(p => !p.error); S.pending = [];
+    $("input").value = ""; autosize();
+    let t0 = S.page === "task" ? task() : null;
+    if (!t0 || t0.example) { t0 = { id: uid(), title: "Nova tarefa", created: Date.now(), files: {}, actions: [], turns: [] }; S.tasks.unshift(t0); S.current = t0.id; S.page = "task"; S.stats.tasks++; saveStats(); if (!matchMedia("(max-width:900px)").matches) S.pcOpen = true; }
+    runOpenClaw(t0, text, atts0); return;
+  }
   if (model?.locked) { toast("Esse modelo está em outro plano."); go("settings:cobranca"); return; }
   if (!model || (!model.ok && model.kind !== "openclaw")) { const cli = S.status?.owner === false; toast(cli ? "Ative a sua licença em Configurações → Cobrança." : S.mode === "local" ? "Configure uma IA em Configurações → Conectores." : "A IA não está disponível nesta visualização."); if (S.mode === "local") go(cli ? "settings:cobranca" : "settings:conectores"); return; }
   if (model.kind === "openclaw" && !model.ok) { toast("O agente não está pronto. Veja em Configurações → Sistema."); go("settings:sistema"); return; }
@@ -4538,6 +4667,8 @@ $("form").addEventListener("submit", async (e) => {
   // Com o agente disponível, TODO pedido vai para ele (ele decide se precisa de ferramentas ou só responde).
   // O modelo de conversa fica só para quando o agente não existe, ou para ler anexos enviados aqui.
   const precisaAgente = ehAgente(model) || t.channel === "whatsapp" || atts.length === 0 || pedeAcao;
+  // Com o novo agente da Central ligado nesta janela, ele atende na hora (não espera o motor antigo).
+  if (S.status?.motorNovoJanela && S.mode === "local" && (precisaAgente || !atts.length)) { runOpenClaw(t, text, atts); return; }
   if (agente && precisaAgente) { runOpenClaw(t, text, atts); return; }
   // O agente existe mas ainda está ligando (ex.: logo depois de reiniciar): espera ele ficar pronto em vez de
   // entregar a tarefa para o modelo de conversa, que não consegue agir.

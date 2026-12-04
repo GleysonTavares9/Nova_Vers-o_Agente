@@ -34,7 +34,7 @@ if (!process.env.CDA_MSIX_TESTE) {
 } else APP = path.join(BUILDS, "_montagem", "app");
 const montada = verOf(path.join(APP, "servidor.mjs"));
 if (montada !== VERSION) fail(`A montagem saiu na versão ${montada || "?"} e o código está na ${VERSION}.`);
-if (!process.env.CDA_MSIX_TESTE && !fs.existsSync(path.join(APP, "motor", "node_modules", "openclaw", "package.json"))) fail("A montagem saiu sem o motor (motor\\node_modules\\openclaw). Rode preparar-motor.cmd e tente de novo.");
+if (!process.env.CDA_MSIX_TESTE && !fs.existsSync(path.join(APP, "componentes", "node_modules", "baileys", "package.json"))) fail("A montagem saiu sem os componentes da Central (componentes\\node_modules). Rode preparar-motor.cmd e tente de novo.");
 const v4 = (VERSION.split(".").map(Number).concat([0, 0, 0])).slice(0, 3).join(".") + ".0";
 const RUNTIME = [path.join(process.env.ProgramFiles || "", "nodejs"), path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "runtime")].find(d => fs.existsSync(path.join(d, "node.exe")));
 if (!RUNTIME) fail("Não achei o node.exe (runtime) para colocar no pacote.");

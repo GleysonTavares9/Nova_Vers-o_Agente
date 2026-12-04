@@ -1,0 +1,1 @@
+{"name":"central-componentes","private":true,"version":"1.0.0","type":"module","dependencies":{"baileys":"7.0.0-rc14","qrcode":"1.5.4","node-edge-tts":"1.2.10","@trycua/cua-driver":"0.32.0","rastermill":"0.4.0"}}

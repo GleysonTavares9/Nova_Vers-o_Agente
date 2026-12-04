@@ -19,6 +19,12 @@ import { buildXlsx } from "./xlsx.mjs";
 import { createUpdater } from "./atualizador.mjs";
 import { criarMascote } from "./mascote.mjs";
 import { criarWhatsAppEmpresa } from "./whatsapp-empresa.mjs";
+import { criarPonteWhatsApp } from "./ponte-whatsapp.mjs";
+import { criarTelegramDono } from "./telegram-dono.mjs";
+import { carregarComponente, transcreverNaNuvem } from "./componentes.mjs";
+import { criarConectoresRemotos } from "./conectores-remotos.mjs";
+import { migrarCasa, arquivarCasaAntiga } from "./migracao-casa.mjs";
+import { criarMotorCentral } from "./motor-central.mjs";
 import {
   criarDetectorAntiLoop,
   invocarCerebroDoAgente,
@@ -39,15 +45,21 @@ import {
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 carregarVariaveisAmbiente(path.join(DIR, ".env"));
 const PORT = Number(process.env.PORT || 4173);
+// Um erro solto em qualquer parte (conector, canal, navegador) não pode derrubar a Central: registra e segue.
+process.on("unhandledRejection", (e) => { try { console.log("  erro não tratado (seguindo): " + (e?.stack || e?.message || e)); } catch {} });
+process.on("uncaughtException", (e) => { try { console.log("  erro inesperado (seguindo): " + (e?.stack || e?.message || e)); } catch {} });
 process.env.PORT = String(PORT);
 // Versão na nuvem: cada cliente roda num computador isolado; os dados ficam num volume (CDA_DATA)
 // e o acesso só chega pelo portal (CDA_PORTAL_SECRET). Na versão PC nada disso é usado.
 const NUVEM = process.env.CDA_NUVEM === "1";
 const DATA = process.env.CDA_DATA ? path.resolve(process.env.CDA_DATA) : DIR;
+// Pasta interna do agente com o nome da Central (motor\casa\.central). Migra sozinha na 1ª abertura.
+try { migrarCasa(DATA, (s) => console.log("  " + s)); } catch (e) { console.log("  pasta interna: " + e.message); }
+setTimeout(() => { arquivarCasaAntiga(DATA, (s) => console.log("  " + s)).catch(() => {}); }, 3 * 60000).unref?.();
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.30";
+const VERSION = "4.1.31";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -886,7 +898,7 @@ function ownerCloudProvider(tier = "avancado") {
     return { id: "nuvem", name: `${brand.appName()} (Servidor Nuvem)`, base: srv.replace(/\/+$/, "") + "/v1", model: tier, key: bearer, enabled: true, vision: true };
   } catch { return null; }
 }
-const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHROME || "", getProviders: () => {
+const motor = createMotor({ dir: DATA, nuvem: NUVEM, chrome: process.env.CDA_CHROME || "", reserva: () => true, getProviders: () => {
   const c = cloudProvider();
   const cfgOllama = CFG.providers.find(p => p.id === "ollama" && p.enabled);
   const ollama = cfgOllama
@@ -996,21 +1008,26 @@ const mascote = criarMascote({
   abrirApp: () => openAppWindow(`http://127.0.0.1:${PORT}`),
 });
 // WhatsApp da EMPRESA como conector (2º número, só leitura + envio confirmado pelo dono). Ver whatsapp-empresa.mjs.
-const waEmpresa = criarWhatsAppEmpresa({ DATA, MOTOR_DIR: path.join(DATA, "motor"), log: (s) => console.log(s) });
+// Mensagem nova no WhatsApp da empresa: aparece na hora na Caixa de entrada (agrupa rajadas em 1,5 s).
+const WAE_NOVOS = new Set(); let waeTimer = null;
+const waEmpresa = criarWhatsAppEmpresa({ DATA, MOTOR_DIR: path.join(DATA, "motor"), log: (s) => console.log(s), aoNovo: (chat) => {
+  WAE_NOVOS.add(chat); if (waeTimer) return;
+  waeTimer = setTimeout(() => { waeTimer = null; for (const c of WAE_NOVOS) { try { const conv = waEmpresa.resumoDe(c); if (conv) ocBroadcast({ type: "inbox", conv }); } catch {} } WAE_NOVOS.clear(); }, 1500);
+} });
 let waEmpresaMcp = null; // "ligado" | "desligado" (o que já foi registrado no motor)
 async function waEmpresaSincronizarMcp() {
   try {
     const st = waEmpresa.status();
     const quer = st.ligado && st.estado !== "desligado" ? "ligado" : "desligado";
     if (waEmpresaMcp === null && quer === "desligado") { waEmpresaMcp = quer; return; } // nunca ligado: nada a desfazer
-    if (waEmpresaMcp === quer || motor.status().state !== "running") return;
+    if (waEmpresaMcp === quer) return;
     if (quer === "ligado") {
-      const r = await motor.cli(["mcp", "set", "whatsapp_empresa", JSON.stringify({ command: process.execPath, args: [path.join(DIR, "central-whatsapp.mjs"), "--porta", String(PORT)], transport: "stdio", requestTimeoutMs: 120000 })], { timeout: 120000 });
+      const r = mcpGravar("whatsapp_empresa", { command: process.execPath, args: [path.join(DIR, "central-whatsapp.mjs"), "--porta", String(PORT)], transport: "stdio", requestTimeoutMs: 120000 });
       // Grava uma vez só: cada gravação faz o motor recarregar a configuração (e mexe nos canais).
       if (r.ok || /Saved MCP server/i.test(String(r.out || ""))) waEmpresaMcp = quer;
       else { waEmpresaMcp = quer; console.log("WhatsApp da empresa: não consegui registrar as ferramentas do agente: " + String(r.out || "").slice(-200)); }
     } else {
-      const r = await motor.cli(["mcp", "unset", "whatsapp_empresa"], { timeout: 120000 });
+      const r = mcpGravar("whatsapp_empresa", null);
       waEmpresaMcp = quer; void r;
     }
   } catch {}
@@ -1027,7 +1044,7 @@ const escolhaVoz = () => { try { const e = JSON.parse(fs.readFileSync(VOZ_F, "ut
 const vozPor = (id) => id === "mascote" ? mascote.vozAtual() : VOZES_ZAP.some((x) => x.id === id) ? { voz: id, pitch: "+0Hz", rate: "+0%" } : null;
 function aplicarVozZap() {
   const per = vozPor(escolhaVoz()) || mascote.vozAtual();
-  const cf = path.join(DATA, "motor", "casa", ".openclaw", "openclaw.json");
+  const cf = path.join(DATA, "motor", "casa", ".central", "central.json");
   let c; try { c = JSON.parse(fs.readFileSync(cf, "utf8")); } catch { return false; }
   c.tts ||= {}; c.tts.providers ||= {};
   const antes = JSON.stringify(c.tts);
@@ -1040,10 +1057,108 @@ function aplicarVozZap() {
   try { fs.writeFileSync(cf, JSON.stringify(c, null, 2)); return true; } catch { return false; }
 }
 setTimeout(aplicarVozZap, 90000); setInterval(aplicarVozZap, 10 * 60000);
+// WhatsApp do dono pelo canal PRÓPRIO da Central (sem o componente do motor). Ver ponte-whatsapp.mjs.
+// Motor PRÓPRIO da Central (v1). Desligado por padrão; liga em Canais → Seu WhatsApp → "Usar o novo agente".
+let motorCentral = null;
+// O agente novo é o padrão (quem nunca mexeu nas chaves passa a usá-lo); o antigo fica instalado de reserva.
+// O agente da Central é o único no PC (o antigo foi retirado). Na versão da nuvem ainda é o antigo.
+CFG.motorNovo = true; CFG.motorNovoJanela = true; // único agente, no PC e na nuvem
+const motorNovo = () => {
+  if (!CFG.motorNovo) return null;
+  if (!motorCentral) { try { motorCentral = criarMotorCentral({ DATA, MOTOR_DIR: path.join(DATA, "motor"), obterIA: () => cloudProvider() || (brand.isOwner() ? ownerCloudProvider("avancado") : null), navegadorVisivel: () => { if (NUVEM) return false; try { return motor.status().browserVisible !== false; } catch { return true; } }, remotos, extensao: { pedir: pedirExtensao, conectada: extensaoConectada }, log: (s) => console.log(s) }); } catch (e) { console.log("motor próprio: " + e.message); return null; } }
+  return motorCentral;
+};
+// Conectores (MCP): grava direto no arquivo de configuração que os dois agentes leem.
+function mcpGravar(nome, def) {
+  const cf = path.join(DATA, "motor", "casa", ".central", "central.json");
+  let c = {}; try { c = JSON.parse(fs.readFileSync(cf, "utf8")); } catch {}
+  c.mcp ||= {}; c.mcp.servers ||= {};
+  if (def) c.mcp.servers[nome] = def; else delete c.mcp.servers[nome];
+  fs.mkdirSync(path.dirname(cf), { recursive: true });
+  const tmp = cf + ".tmp-" + process.pid; fs.writeFileSync(tmp, JSON.stringify(c, null, 2)); fs.renameSync(tmp, cf);
+  return { ok: true, out: "Saved MCP server" };
+}
+const agenteAnteriorAtivo = () => { try { const s = motor.status(); return s.installed && s.running; } catch { return false; } };
+// Liga o agente anterior quando alguma chave volta para ele; desliga quando tudo está no novo.
+function reservaAplicar() {
+  const emEspera = !NUVEM && !!CFG.motorNovoJanela && !!CFG.motorNovo;
+  setTimeout(() => { motor.action(emEspera ? "stop" : "start").catch(() => {}); if (!emEspera) setTimeout(ocConnect, 1500); }, 300);
+}
+const motorNovoForcado = () => { const prev = CFG.motorNovo; CFG.motorNovo = true; const m = motorNovo(); CFG.motorNovo = prev; return m; };
+// Janela da Central usando o novo agente: traduz para os eventos que a tela já entende (chat/agent/autorização).
+const JAN = { aprovacoes: new Map() };
+const evJan = (event, payload) => {
+  try { ocBroadcast({ type: "event", event, payload }); } catch {}
+  if (!/approval/.test(event)) for (const fn of OC_HOOKS) { try { fn(event, payload); } catch {} }
+};
+const novoAtivo = () => CFG.motorNovoJanela ? motorNovoForcado() : null;
+const NOME_TELA = { comando: "exec", codigo: "code_exec", ler_arquivo: "read", escrever_arquivo: "write", listar_pasta: "list_files", abrir: "browser_open", navegador: "browser" };
+const ACAO_NAV = { abrir: "open", nova_aba: "open", ler: "snapshot", clicar: "click", digitar: "type", escolher: "fill", rolar: "scroll", abas: "tabs", fechar_aba: "close", print: "screenshot", pdf: "pdf" };
+const ARGS_TELA = (nome, a) => nome === "comando" ? { command: a.comando } : nome === "codigo" ? { command: a.codigo } : nome === "ler_arquivo" || nome === "listar_pasta" ? { path: a.caminho } : nome === "escrever_arquivo" ? { path: a.caminho, content: a.conteudo } : nome === "abrir" ? { url: a.alvo } : nome === "navegador" ? { action: ACAO_NAV[a.acao] || a.acao, ...(a.url ? { url: a.url } : {}), ...(a.texto ? { text: a.texto } : {}) } : a;
+async function janelaMotorNovo(method, params) {
+  const m = motorNovoForcado(); if (!m) return undefined;
+  const sk = String(params.sessionKey || "");
+  if (method === "chat.send") {
+    if (!sk.startsWith("agent:main:dashboard:")) return undefined; // só as tarefas da janela
+    const runId = "mc-" + crypto.randomUUID();
+    const texto = typeof params.message === "string" ? params.message : JSON.stringify(params.message || "");
+    rodarJanela(m, sk, texto, runId).catch(() => {});
+    return { ok: true, payload: { runId } };
+  }
+  return janelaOutros(m, method, params, sk);
+}
+async function rodarJanela(m, sk, texto, runId) {
+      try {
+        const resp = await m.conversar({
+          sessao: sk, texto,
+          aprovar: (desc) => new Promise((resolve) => { const id = "mc-ap-" + crypto.randomUUID(); JAN.aprovacoes.set(id, Object.assign(resolve, { sk, runId })); evJan("plugin.approval.requested", { id, sessionKey: sk, runId, request: { title: "Posso continuar?", description: desc, sessionKey: sk, allowedDecisions: ["allow-once", "deny"] } }); setTimeout(() => { if (JAN.aprovacoes.has(id)) { JAN.aprovacoes.delete(id); resolve(false); } }, 10 * 60000); }),
+          aoProgresso: (t) => { const passos = String(t).replace(/^📋\s*/, "").split("\n").map((x) => ({ text: x.replace(/^(✅|▫️)\s*/, ""), status: x.startsWith("✅") ? "done" : "wait" })); evJan("agent", { sessionKey: sk, runId, stream: "plan", data: { steps: passos } }); },
+          aoTexto: (_, tudo) => evJan("chat", { sessionKey: sk, runId, state: "delta", message: { role: "assistant", content: [{ type: "text", text: tudo }] } }),
+          aoFerramenta: (e) => e.nome === "plano" ? null : evJan("agent", { sessionKey: sk, runId, stream: "tool", data: e.fase === "inicio" ? { phase: "start", toolCallId: e.id, name: NOME_TELA[e.nome] || e.nome, args: ARGS_TELA(e.nome, e.args || {}) } : { phase: "result", toolCallId: e.id, name: NOME_TELA[e.nome] || e.nome, result: e.saida, isError: e.erro } }),
+        });
+        evJan("chat", { sessionKey: sk, runId, state: "final", message: { role: "assistant", content: [{ type: "text", text: resp }] } });
+        return resp;
+      } catch (e) { evJan("chat", { sessionKey: sk, runId, state: /parado/.test(e.message) ? "aborted" : "error", errorMessage: e.message }); throw e; }
+}
+function janelaOutros(m, method, params, sk) {
+  if (method === "chat.abort" && m.ocupado(sk)) { m.parar(sk); return { ok: true, payload: {} }; }
+  if (method === "chat.history" && m.temSessao(sk)) return { ok: true, payload: { messages: m.historicoPublico(sk, Number(params.limit) || 60) } };
+  if ((method === "plugin.approval.resolve" || method === "exec.approval.resolve") && JAN.aprovacoes.has(params.id)) {
+    const r = JAN.aprovacoes.get(params.id); JAN.aprovacoes.delete(params.id); r(params.decision !== "deny");
+    evJan("plugin.approval.resolved", { id: params.id, decision: params.decision, sessionKey: r.sk || sk, runId: r.runId });
+    return { ok: true, payload: {} };
+  }
+  return undefined;
+}
+// Checagem automática (proatividade) do novo agente: a cada 30 min, das 7h às 22h, se o HEARTBEAT.md tiver instruções.
+setInterval(async () => {
+  const m = novoAtivo(); if (!m) return;
+  const h = new Date().getHours(); if (h < 7 || h >= 22) return;
+  const f = path.join(DATA, "motor", "casa", ".central", "workspace", "HEARTBEAT.md");
+  let t = ""; try { t = fs.readFileSync(f, "utf8"); } catch { return; }
+  if (!t.split("\n").some((l) => l.trim() && !/^\s*(#|<!--|-->|>)/.test(l))) return; // só títulos/comentários: nada a fazer
+  if (m.ocupado("agent:main:heartbeat")) return;
+  try {
+    const resp = await m.conversar({ sessao: "agent:main:heartbeat", texto: "[Checagem automática da Central] Leia o HEARTBEAT.md da área de trabalho e faça o que estiver pendente. Se não houver nada a fazer ou avisar agora, responda exatamente NO_REPLY.", aprovar: async () => false });
+    if (resp && !/NO_REPLY/i.test(resp)) {
+      if (ponteWa.conectado()) await ponteWa.enviar({ message: resp });
+      else if (tgDono.status().ligado && tgDono.status().pareado) await tgDono.avisarDono(resp);
+    }
+  } catch (e) { console.log("checagem automática: " + (e.message || e)); }
+}, 30 * 60000).unref?.();
+const ponteWa = criarPonteWhatsApp({ DATA, MOTOR_DIR: path.join(DATA, "motor"), motorNovo, ocReq, ocOn: (fn) => { OC_HOOKS.add(fn); return () => OC_HOOKS.delete(fn); }, textoMsg, vozAtual: () => vozPor(escolhaVoz()), transcreverAudio: (f) => transcreverNaNuvem(cloudProvider() || (brand.isOwner() ? ownerCloudProvider("avancado") : null), f), log: (s) => console.log(s) });
+// Telegram próprio do dono (mesmo bot já cadastrado). Liga em Canais → Telegram → "Atender pelo novo agente".
+const tgDono = criarTelegramDono({ DATA, MOTOR_DIR: path.join(DATA, "motor"), motor: motorNovoForcado, clientes: () => CFG.telegramClientes ? (m) => channels.business._incoming("telegram", m.chat, m.nome, m.texto, m.mid).catch((e) => console.log("Telegram clientes: " + e.message)) : null, vozAtual: () => vozPor(escolhaVoz()), transcreverAudio: (f) => transcreverNaNuvem(cloudProvider() || (brand.isOwner() ? ownerCloudProvider("avancado") : null), f), log: (s) => console.log(s) });
+// Envio para WhatsApp/Telegram: se o destino é o próprio dono e o canal próprio está ligado, vai por ele.
+async function enviarCanal(params, timeout = 90000) {
+  if (String(params.channel || "").toLowerCase() === "telegram" && tgDono.status().ligado && (tgDono.ehDono(params.to) || OC.state !== "connected")) return await tgDono.avisarDono(params.message || "", params.mediaUrl);
+  if (String(params.channel || "").toLowerCase() === "whatsapp" && ponteWa.conectado() && ponteWa.ehDono(params.to)) return await ponteWa.enviar(params);
+  return await ocReq("send", params, timeout);
+}
 
 OC_HOOKS.add((ev, p) => {
   try {
-    if (!p?.runId || p?.isHeartbeat === true || DESK.hbRuns.has(p.runId)) return;
+    if (!p?.runId || p?.isHeartbeat === true || DESK.hbRuns.has(p.runId) || String(p.runId).startsWith("mc-")) return;
     if (ev !== "chat") {
       let s = ""; try { s = JSON.stringify(p).slice(0, 3000); } catch {}
       if (/tool/i.test(ev) || /"(stream|kind|type)":"tool|"toolCall|"tool_call/i.test(s)) PROMESSA.tools.set(p.runId, Date.now());
@@ -1058,7 +1173,7 @@ OC_HOOKS.add((ev, p) => {
     if (c) {
       PROMESSA.cont.delete(runId);
       if (c.channel && c.to && texto && !/^NO_REPLY\b/i.test(texto))
-        ocReq("send", { to: c.to, channel: c.channel, message: texto, idempotencyKey: "cont-env-" + crypto.randomUUID() }, 90000).catch(e => diagLog("continuação: não consegui entregar no " + c.channel + ": " + (e.message || e)));
+        enviarCanal({ to: c.to, channel: c.channel, message: texto, idempotencyKey: "cont-env-" + crypto.randomUUID() }, 90000).catch(e => diagLog("continuação: não consegui entregar no " + c.channel + ": " + (e.message || e)));
     }
     if (p.state !== "final" || fez || !texto || texto.length > 700 || texto.includes("?") || !PROMESSA_RE.test(texto)) return;
     if (/^(regras-|sup-)/.test(runId) || !key.startsWith("agent:") || key.includes("suporte")) return;
@@ -1079,11 +1194,40 @@ OC_HOOKS.add((ev, p) => {
     })().catch(e => diagLog("continuação automática falhou: " + (e.message || e)));
   } catch {}
 });
-const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, ocOn: (fn) => { OC_HOOKS.add(fn); return () => OC_HOOKS.delete(fn); }, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage });
+const channels = createChannels({ dir: DATA, motor, ocReq, ocState: () => OC.state, ocOn: (fn) => { OC_HOOKS.add(fn); return () => OC_HOOKS.delete(fn); }, chat, cfg: CFG, saveConfig, broadcast: (ev) => ocBroadcast(ev), fetchT, brand, search, readPage, agenteNovo: () => novoAtivo(), telegramEnviar: (chat, texto) => tgDono.enviarPara(chat, texto), proprio: () => (CFG.motorNovoJanela && CFG.motorNovo) ? {
+  telegram: () => { const t = tgDono.status(); return { present: t.temBot, connected: t.ligado && !!t.bot && !t.erro, error: t.erro || "" }; },
+  salvarTelegram: async (token) => {
+    tgDono.ligar(false);
+    const cf = path.join(DATA, "motor", "casa", ".central", "central.json"); let c = {}; try { c = JSON.parse(fs.readFileSync(cf, "utf8")); } catch {}
+    c.channels ||= {}; c.channels.telegram = { ...(c.channels.telegram || {}), enabled: false, botToken: token };
+    fs.mkdirSync(path.dirname(cf), { recursive: true }); fs.writeFileSync(cf, JSON.stringify(c, null, 2));
+    tgDono.esquecerDonos(); CFG.telegramProprio = true; saveConfig(); tgDono.ligar(true);
+    return { ok: true };
+  },
+  removerTelegram: async () => {
+    tgDono.ligar(false); CFG.telegramProprio = false; saveConfig();
+    const cf = path.join(DATA, "motor", "casa", ".central", "central.json"); try { const c = JSON.parse(fs.readFileSync(cf, "utf8")); if (c.channels) delete c.channels.telegram; fs.writeFileSync(cf, JSON.stringify(c, null, 2)); } catch {}
+    tgDono.esquecerDonos(); return { ok: true };
+  },
+} : null });
 // Tarefas, habilidades, memória e preferências ficam no PC (pasta "dados"), para todos os aparelhos verem a mesma Central.
 const DATA_DIR = path.join(DATA, "dados");
 // ---------- Conectores: catálogo pronto (serviços oficiais com login próprio — a Central nunca vê senha) ----------
+// ---------- Extensão do Chrome do dono: a extensão pergunta "tem pedido?" e a Central responde ----------
+const EXT = { esperando: null, fila: [], pend: new Map(), visto: 0, seq: 0 };
+const extensaoConectada = () => Date.now() - EXT.visto < 40000;
+function pedirExtensao(cmd, ms = 60000) {
+  return new Promise((resolve, reject) => {
+    const id = "e" + (++EXT.seq);
+    const t = setTimeout(() => { EXT.pend.delete(id); EXT.fila = EXT.fila.filter((x) => x.id !== id); reject(new Error("O seu Chrome não respondeu. Confira se a extensão da Central está ligada.")); }, ms);
+    EXT.pend.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
+    EXT.fila.push({ id, ...cmd });
+    if (EXT.esperando && EXT.fila.length) { const { res, timer } = EXT.esperando; EXT.esperando = null; clearTimeout(timer); send(res, 200, EXT.fila.shift()); }
+  });
+}
 const CONECTORES_LOGIN = new Map();
+// Conectores por endereço (Notion, ClickUp, Canva…): login e uso pela própria Central.
+const remotos = criarConectoresRemotos({ DATA, porta: PORT, nomeApp: () => brand.appName() || "Central de Agentes", log: (s) => console.log("  " + s) });
 const CONECTORES_STATUS = { t: 0, porNome: {}, rodando: null, erro: "" };
 // Conector do GitHub (próprio da Central, sem dependências): escrito em motor/conectores ao conectar.
 const CENTRAL_GITHUB_MJS = "// Central de Agentes — conector do GitHub (MCP por stdio, sem dependências).\n// Repositórios, arquivos, commits, issues, pull requests, GitHub Actions (CI) e releases, pela API oficial do GitHub.\n// O token fica guardado criptografado pelo Windows (DPAPI) em github.json; só este usuário deste PC abre.\n// Uso: node central-github.mjs --config <github.json> [--testar]\nimport fs from \"node:fs\";\nimport { execFile } from \"node:child_process\";\n\nconst arg = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : \"\"; };\nlet CFG = {}; try { CFG = JSON.parse(fs.readFileSync(arg(\"--config\"), \"utf8\")); } catch {}\nconst API = \"https://api.github.com\";\nconst LOG = (s) => { try { process.stderr.write(\"[central-github] \" + s + \"\\n\"); } catch {} };\n\nfunction ps(script, input = \"\", timeout = 30000) {\n  return new Promise((resolve) => {\n    const c = execFile(\"powershell.exe\", [\"-NoProfile\", \"-NonInteractive\", \"-ExecutionPolicy\", \"Bypass\", \"-Command\", \"$ErrorActionPreference='Stop';\" + script], { timeout, windowsHide: true }, (err, out) => resolve({ ok: !err, out: String(out || \"\") }));\n    if (input) c.stdin.write(input); c.stdin.end();\n  });\n}\nlet TOKEN = null;\nasync function token() {\n  if (TOKEN) return TOKEN;\n  if (process.env.CDA_GITHUB_TESTE_TOKEN) return (TOKEN = process.env.CDA_GITHUB_TESTE_TOKEN);\n  if (!CFG.tokenDpapi) throw new Error(\"GitHub não conectado. Peça ao dono para abrir Conectores > GitHub na Central.\");\n  const r = await ps(\"Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect($b,$null,'CurrentUser')))\", CFG.tokenDpapi);\n  if (!r.ok || !r.out.trim()) throw new Error(\"Não consegui abrir o token guardado do GitHub. Peça ao dono para conectar de novo em Conectores > GitHub.\");\n  return (TOKEN = Buffer.from(r.out.trim(), \"base64\").toString(\"utf8\").trim());\n}\nasync function gh(metodo, rota, corpo, aceitar) {\n  const r = await fetch(rota.startsWith(\"http\") ? rota : API + rota, {\n    method: metodo,\n    headers: { authorization: \"Bearer \" + (await token()), accept: aceitar || \"application/vnd.github+json\", \"x-github-api-version\": \"2022-11-28\", \"user-agent\": \"CentralDeAgentes\", ...(corpo ? { \"content-type\": \"application/json\" } : {}) },\n    body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(45000),\n  });\n  if (r.status === 204) return {};\n  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch {}\n  if (!r.ok) {\n    const msg = j?.message || txt.slice(0, 200);\n    if (r.status === 401) throw new Error(\"O token do GitHub é inválido ou venceu. Peça ao dono para gerar outro e conectar de novo em Conectores > GitHub.\");\n    if (r.status === 403 && /rate limit/i.test(msg)) throw new Error(\"Limite de uso da API do GitHub atingido; tente de novo em alguns minutos.\");\n    if (r.status === 403 || r.status === 404) throw new Error(`Sem acesso (${r.status}): ${msg}. Confira se o repositório existe e se o token tem permissão para ele.`);\n    if (r.status === 422) throw new Error(\"O GitHub recusou: \" + msg + (j?.errors ? \" — \" + JSON.stringify(j.errors).slice(0, 300) : \"\"));\n    throw new Error(`GitHub respondeu ${r.status}: ${msg}`);\n  }\n  return j ?? txt;\n}\nconst repoDe = (r) => { r = String(r || \"\").trim().replace(/^https?:\\/\\/github\\.com\\//i, \"\").replace(/\\.git$/, \"\").replace(/\\/+$/, \"\"); if (!r) throw new Error('Informe o repositório (\"dono/nome\").'); return r.includes(\"/\") ? r : `${CFG.usuario}/${r}`; };\nconst dt = (s) => (s ? new Date(s).toLocaleString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", dateStyle: \"short\", timeStyle: \"short\" }) : \"-\");\nconst corta = (s, n = 1500) => { s = String(s || \"\").trim(); return s.length > n ? s.slice(0, n) + \"… (cortado)\" : s; };\nconst n = (x, def, max) => Math.min(max, Math.max(1, Number(x) || def));\nconst STATUS = { success: \"✅ sucesso\", failure: \"❌ falhou\", cancelled: \"⏹ cancelado\", skipped: \"⏭ pulado\", timed_out: \"⏱ tempo esgotado\", action_required: \"⚠️ precisa de ação\", neutral: \"• neutro\", startup_failure: \"❌ falhou ao iniciar\" };\nconst st = (run) => (run.status === \"completed\" ? STATUS[run.conclusion] || run.conclusion : run.status === \"in_progress\" ? \"⏳ rodando\" : \"🕓 \" + run.status);\n\nconst T = (name, description, properties = {}, required = [], escreve = false) => ({ name, description, inputSchema: { type: \"object\", properties, required }, annotations: { readOnlyHint: !escreve, destructiveHint: escreve } });\nconst R = { repo: { type: \"string\", description: 'Repositório \"dono/nome\" (ou só \"nome\" se for do dono)' } };\nconst TOOLS = [\n  T(\"github_eu\", \"Quem está conectado no GitHub e um resumo da conta.\"),\n  T(\"github_repos_listar\", \"Lista repositórios do dono (ou de uma organização), do mais recente para o mais antigo.\", { dono: { type: \"string\", description: \"usuário ou organização (padrão: o dono)\" }, busca: { type: \"string\" }, quantidade: { type: \"number\" } }),\n  T(\"github_repo_info\", \"Detalhes de um repositório: descrição, branch principal, estrelas, issues e PRs abertos, último push.\", R, [\"repo\"]),\n  T(\"github_arquivo_ler\", \"Lê um arquivo (ou lista uma pasta) do repositório.\", { ...R, caminho: { type: \"string\", description: \"caminho no repositório; vazio = raiz\" }, ref: { type: \"string\", description: \"branch, tag ou commit (padrão: principal)\" } }, [\"repo\"]),\n  T(\"github_commits_listar\", \"Últimos commits de um repositório/branch.\", { ...R, branch: { type: \"string\" }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_issues_listar\", \"Lista issues (sem os PRs).\", { ...R, estado: { type: \"string\", enum: [\"abertas\", \"fechadas\", \"todas\"] }, quantidade: { type: \"number\" }, rotulo: { type: \"string\" } }, [\"repo\"]),\n  T(\"github_issue_ver\", \"Mostra uma issue ou PR com os comentários.\", { ...R, numero: { type: \"number\" } }, [\"repo\", \"numero\"]),\n  T(\"github_prs_listar\", \"Lista pull requests.\", { ...R, estado: { type: \"string\", enum: [\"abertos\", \"fechados\", \"todos\"] }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_pr_ver\", \"Detalhes de um pull request: arquivos alterados, revisões e situação do CI.\", { ...R, numero: { type: \"number\" } }, [\"repo\", \"numero\"]),\n  T(\"github_actions_listar\", \"Últimas execuções do GitHub Actions (CI): status, branch, quando e link.\", { ...R, branch: { type: \"string\" }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_actions_detalhe\", \"Jobs e etapas de uma execução do Actions, mostrando onde falhou (e o final do log da etapa que falhou).\", { ...R, run_id: { type: \"number\" } }, [\"repo\", \"run_id\"]),\n  T(\"github_releases_listar\", \"Lista as versões publicadas (releases).\", { ...R, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_buscar_codigo\", \"Busca um texto no código (em um repositório ou em todos do dono).\", { consulta: { type: \"string\" }, repo: { type: \"string\" } }, [\"consulta\"]),\n  T(\"github_issue_criar\", \"Cria uma issue. (Pede confirmação do dono.)\", { ...R, titulo: { type: \"string\" }, texto: { type: \"string\" }, rotulos: { type: \"array\", items: { type: \"string\" } } }, [\"repo\", \"titulo\"], true),\n  T(\"github_comentar\", \"Comenta numa issue ou pull request. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, texto: { type: \"string\" } }, [\"repo\", \"numero\", \"texto\"], true),\n  T(\"github_issue_estado\", \"Fecha ou reabre uma issue/PR. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, estado: { type: \"string\", enum: [\"fechar\", \"reabrir\"] } }, [\"repo\", \"numero\", \"estado\"], true),\n  T(\"github_pr_criar\", \"Abre um pull request de uma branch para outra. (Pede confirmação do dono.)\", { ...R, titulo: { type: \"string\" }, de: { type: \"string\", description: \"branch com as mudanças\" }, para: { type: \"string\", description: \"branch de destino (padrão: principal)\" }, texto: { type: \"string\" }, rascunho: { type: \"boolean\" } }, [\"repo\", \"titulo\", \"de\"], true),\n  T(\"github_pr_merge\", \"Faz o merge de um pull request. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, metodo: { type: \"string\", enum: [\"merge\", \"squash\", \"rebase\"] } }, [\"repo\", \"numero\"], true),\n  T(\"github_actions_reexecutar\", \"Roda de novo uma execução do Actions (só os jobs que falharam, por padrão). (Pede confirmação do dono.)\", { ...R, run_id: { type: \"number\" }, tudo: { type: \"boolean\" } }, [\"repo\", \"run_id\"], true),\n  T(\"github_release_criar\", \"Publica uma versão (release) a partir de uma tag. (Pede confirmação do dono.)\", { ...R, tag: { type: \"string\" }, titulo: { type: \"string\" }, texto: { type: \"string\" }, rascunho: { type: \"boolean\" }, gerar_notas: { type: \"boolean\" } }, [\"repo\", \"tag\"], true),\n];\n\nasync function executar(nome, a) {\n  if (nome === \"github_eu\") { const u = await gh(\"GET\", \"/user\"); return `Conectado como ${u.login}${u.name ? \" (\" + u.name + \")\" : \"\"} · ${u.public_repos} repositórios públicos${u.total_private_repos != null ? \", \" + u.total_private_repos + \" privados\" : \"\"} · ${u.html_url}`; }\n  if (nome === \"github_repos_listar\") {\n    const q = n(a.quantidade, 20, 100); const dono = String(a.dono || \"\").trim();\n    let l = dono && dono.toLowerCase() !== String(CFG.usuario || \"\").toLowerCase() ? await gh(\"GET\", `/users/${encodeURIComponent(dono)}/repos?sort=pushed&per_page=100`) : await gh(\"GET\", `/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member`);\n    if (a.busca) l = l.filter((r) => (r.full_name + \" \" + (r.description || \"\")).toLowerCase().includes(String(a.busca).toLowerCase()));\n    if (!l.length) return \"Nenhum repositório encontrado.\";\n    return l.slice(0, q).map((r) => `• ${r.full_name}${r.private ? \" 🔒\" : \"\"} — ${r.description || \"sem descrição\"} · último push ${dt(r.pushed_at)} · ${r.open_issues_count} issues/PRs abertos`).join(\"\\n\");\n  }\n  if (nome === \"github_repo_info\") {\n    const r = await gh(\"GET\", `/repos/${repoDe(a.repo)}`);\n    const prs = await gh(\"GET\", `/repos/${r.full_name}/pulls?state=open&per_page=100`).catch(() => []);\n    return `${r.full_name}${r.private ? \" (privado)\" : \"\"}\\n${r.description || \"\"}\\nBranch principal: ${r.default_branch} · ⭐ ${r.stargazers_count} · issues abertas: ${r.open_issues_count - prs.length} · PRs abertos: ${prs.length}\\nLinguagem: ${r.language || \"-\"} · último push: ${dt(r.pushed_at)}\\n${r.html_url}`;\n  }\n  if (nome === \"github_arquivo_ler\") {\n    const c = await gh(\"GET\", `/repos/${repoDe(a.repo)}/contents/${String(a.caminho || \"\").replace(/^\\/+/, \"\").split(\"/\").map(encodeURIComponent).join(\"/\")}${a.ref ? \"?ref=\" + encodeURIComponent(a.ref) : \"\"}`);\n    if (Array.isArray(c)) return c.map((x) => `${x.type === \"dir\" ? \"📁\" : \"📄\"} ${x.path}${x.type === \"file\" ? \" (\" + x.size + \" bytes)\" : \"\"}`).join(\"\\n\") || \"(pasta vazia)\";\n    if (c.encoding === \"base64\") { const t = Buffer.from(c.content, \"base64\").toString(\"utf8\"); return `${c.path} (${c.size} bytes)\\n\\n${corta(t, 60000)}`; }\n    return `${c.path}: arquivo grande ou binário (${c.size} bytes). Baixe em ${c.download_url || c.html_url}`;\n  }\n  if (nome === \"github_commits_listar\") {\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/commits?per_page=${n(a.quantidade, 15, 100)}${a.branch ? \"&sha=\" + encodeURIComponent(a.branch) : \"\"}`);\n    return l.map((c) => `• ${c.sha.slice(0, 7)} ${dt(c.commit.author?.date)} ${c.commit.author?.name || \"\"}: ${c.commit.message.split(\"\\n\")[0]}`).join(\"\\n\") || \"Sem commits.\";\n  }\n  if (nome === \"github_issues_listar\") {\n    const est = { abertas: \"open\", fechadas: \"closed\", todas: \"all\" }[a.estado] || \"open\";\n    const l = (await gh(\"GET\", `/repos/${repoDe(a.repo)}/issues?state=${est}&per_page=100${a.rotulo ? \"&labels=\" + encodeURIComponent(a.rotulo) : \"\"}`)).filter((i) => !i.pull_request);\n    if (!l.length) return \"Nenhuma issue.\";\n    return l.slice(0, n(a.quantidade, 20, 100)).map((i) => `• #${i.number} ${i.state === \"open\" ? \"🟢\" : \"⚪\"} ${i.title} — ${i.user?.login} · ${dt(i.updated_at)}${i.labels?.length ? \" · \" + i.labels.map((x) => x.name).join(\", \") : \"\"}${i.comments ? \" · 💬\" + i.comments : \"\"}`).join(\"\\n\");\n  }\n  if (nome === \"github_issue_ver\") {\n    const repo = repoDe(a.repo); const i = await gh(\"GET\", `/repos/${repo}/issues/${Number(a.numero)}`);\n    const cs = i.comments ? await gh(\"GET\", `/repos/${repo}/issues/${Number(a.numero)}/comments?per_page=30`) : [];\n    return `#${i.number} ${i.pull_request ? \"(PR) \" : \"\"}${i.title} — ${i.state === \"open\" ? \"aberta\" : \"fechada\"}\\nPor ${i.user?.login} em ${dt(i.created_at)}${i.assignees?.length ? \" · responsável: \" + i.assignees.map((x) => x.login).join(\", \") : \"\"}\\n${i.html_url}\\n\\n${corta(i.body, 4000) || \"(sem descrição)\"}${cs.length ? \"\\n\\nComentários:\\n\" + cs.map((c) => `— ${c.user?.login} (${dt(c.created_at)}): ${corta(c.body, 800)}`).join(\"\\n\") : \"\"}`;\n  }\n  if (nome === \"github_prs_listar\") {\n    const est = { abertos: \"open\", fechados: \"closed\", todos: \"all\" }[a.estado] || \"open\";\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/pulls?state=${est}&per_page=${n(a.quantidade, 20, 100)}`);\n    return l.map((p) => `• #${p.number} ${p.draft ? \"📝 \" : \"\"}${p.title} — ${p.user?.login} · ${p.head.ref} → ${p.base.ref} · ${p.merged_at ? \"✅ merge feito\" : p.state === \"open\" ? \"🟢 aberto\" : \"⚪ fechado\"} · ${dt(p.updated_at)}`).join(\"\\n\") || \"Nenhum pull request.\";\n  }\n  if (nome === \"github_pr_ver\") {\n    const repo = repoDe(a.repo), num = Number(a.numero);\n    const p = await gh(\"GET\", `/repos/${repo}/pulls/${num}`);\n    const [arqs, revs, checks] = await Promise.all([gh(\"GET\", `/repos/${repo}/pulls/${num}/files?per_page=100`).catch(() => []), gh(\"GET\", `/repos/${repo}/pulls/${num}/reviews`).catch(() => []), gh(\"GET\", `/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=50`).catch(() => ({ check_runs: [] }))]);\n    const cr = checks.check_runs || [];\n    return `PR #${p.number}: ${p.title} (${p.head.ref} → ${p.base.ref}) — ${p.merged ? \"merge feito\" : p.state === \"open\" ? \"aberto\" : \"fechado\"}${p.draft ? \" · rascunho\" : \"\"}\\nPor ${p.user?.login} · ${dt(p.created_at)} · pode fazer merge: ${p.mergeable === null ? \"calculando\" : p.mergeable ? \"sim\" : \"NÃO (conflito)\"}\\n+${p.additions} −${p.deletions} em ${p.changed_files} arquivo(s)\\n${p.html_url}\\n\\n${corta(p.body, 2500) || \"(sem descrição)\"}\\n\\nArquivos:\\n${arqs.slice(0, 40).map((f) => `• ${f.filename} (${f.status}, +${f.additions} −${f.deletions})`).join(\"\\n\")}${arqs.length > 40 ? `\\n… e mais ${arqs.length - 40}` : \"\"}\\n\\nRevisões: ${revs.length ? revs.map((r) => `${r.user?.login}: ${r.state}`).join(\" · \") : \"nenhuma\"}\\nCI: ${cr.length ? cr.map((c) => `${c.name} ${c.status === \"completed\" ? STATUS[c.conclusion] || c.conclusion : \"⏳ \" + c.status}`).join(\" · \") : \"sem verificações\"}`;\n  }\n  if (nome === \"github_actions_listar\") {\n    const j = await gh(\"GET\", `/repos/${repoDe(a.repo)}/actions/runs?per_page=${n(a.quantidade, 10, 50)}${a.branch ? \"&branch=\" + encodeURIComponent(a.branch) : \"\"}`);\n    const l = j.workflow_runs || [];\n    return l.map((r) => `• run ${r.id} · ${st(r)} · ${r.name} · ${r.head_branch} · ${r.event} · ${dt(r.created_at)} · ${r.html_url}`).join(\"\\n\") || \"Nenhuma execução do Actions.\";\n  }\n  if (nome === \"github_actions_detalhe\") {\n    const repo = repoDe(a.repo), id = Number(a.run_id);\n    const run = await gh(\"GET\", `/repos/${repo}/actions/runs/${id}`);\n    const jobs = (await gh(\"GET\", `/repos/${repo}/actions/runs/${id}/jobs?per_page=50`)).jobs || [];\n    let out = `Run ${id} · ${run.name} · ${st(run)} · ${run.head_branch} @ ${run.head_sha.slice(0, 7)} · ${dt(run.created_at)}\\n${run.html_url}\\n`;\n    for (const jb of jobs) {\n      out += `\\nJob \"${jb.name}\": ${st(jb)}`;\n      const falhas = (jb.steps || []).filter((s) => s.conclusion === \"failure\");\n      for (const s of falhas) out += `\\n   ❌ etapa ${s.number}: ${s.name}`;\n      if (jb.conclusion === \"failure\") {\n        try { const log = await gh(\"GET\", `/repos/${repo}/actions/jobs/${jb.id}/logs`, null, \"text/plain\"); const linhas = String(log).split(/\\r?\\n/).map((l) => l.replace(/^\\S+Z /, \"\")); const k = linhas.findIndex((l) => /##\\[error\\]/.test(l)); const trecho = k >= 0 ? linhas.slice(Math.max(0, k - 25), k + 5) : linhas.slice(-30); out += \"\\n   Trecho do log:\\n\" + trecho.map((l) => \"   | \" + l.slice(0, 220)).join(\"\\n\"); } catch (e) { out += `\\n   (não consegui ler o log: ${e.message})`; }\n      }\n    }\n    return out;\n  }\n  if (nome === \"github_releases_listar\") {\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/releases?per_page=${n(a.quantidade, 10, 50)}`);\n    return l.map((r) => `• ${r.tag_name}${r.name && r.name !== r.tag_name ? \" — \" + r.name : \"\"}${r.draft ? \" (rascunho)\" : \"\"}${r.prerelease ? \" (pré-versão)\" : \"\"} · ${dt(r.published_at || r.created_at)} · ${r.assets?.length || 0} arquivo(s) · ${r.html_url}`).join(\"\\n\") || \"Nenhuma release.\";\n  }\n  if (nome === \"github_buscar_codigo\") {\n    const q = String(a.consulta || \"\").trim(); if (!q) throw new Error(\"Diga o que procurar.\");\n    const escopo = a.repo ? `repo:${repoDe(a.repo)}` : `user:${CFG.usuario}`;\n    const j = await gh(\"GET\", `/search/code?per_page=20&q=${encodeURIComponent(q + \" \" + escopo)}`);\n    return (j.items || []).map((i) => `• ${i.repository.full_name}: ${i.path} — ${i.html_url}`).join(\"\\n\") || \"Nada encontrado (a busca do GitHub só indexa a branch principal).\";\n  }\n  // ---- ações que mudam algo (a Central pede a confirmação do dono antes) ----\n  if (nome === \"github_issue_criar\") { const i = await gh(\"POST\", `/repos/${repoDe(a.repo)}/issues`, { title: String(a.titulo), body: String(a.texto || \"\"), ...(a.rotulos?.length ? { labels: a.rotulos } : {}) }); return `Issue criada: #${i.number} ${i.title} — ${i.html_url}`; }\n  if (nome === \"github_comentar\") { const c = await gh(\"POST\", `/repos/${repoDe(a.repo)}/issues/${Number(a.numero)}/comments`, { body: String(a.texto) }); return `Comentário publicado: ${c.html_url}`; }\n  if (nome === \"github_issue_estado\") { const i = await gh(\"PATCH\", `/repos/${repoDe(a.repo)}/issues/${Number(a.numero)}`, { state: a.estado === \"reabrir\" ? \"open\" : \"closed\" }); return `#${i.number} agora está ${i.state === \"open\" ? \"aberta\" : \"fechada\"}: ${i.html_url}`; }\n  if (nome === \"github_pr_criar\") {\n    const repo = repoDe(a.repo); const base = a.para || (await gh(\"GET\", `/repos/${repo}`)).default_branch;\n    const p = await gh(\"POST\", `/repos/${repo}/pulls`, { title: String(a.titulo), head: String(a.de), base, body: String(a.texto || \"\"), draft: !!a.rascunho });\n    return `Pull request aberto: #${p.number} ${p.title} (${p.head.ref} → ${p.base.ref}) — ${p.html_url}`;\n  }\n  if (nome === \"github_pr_merge\") { const r = await gh(\"PUT\", `/repos/${repoDe(a.repo)}/pulls/${Number(a.numero)}/merge`, { merge_method: [\"squash\", \"rebase\"].includes(a.metodo) ? a.metodo : \"merge\" }); return r.merged ? `Merge feito no PR #${a.numero} (${r.sha?.slice(0, 7)}).` : \"O GitHub não fez o merge: \" + (r.message || \"\"); }\n  if (nome === \"github_actions_reexecutar\") { await gh(\"POST\", `/repos/${repoDe(a.repo)}/actions/runs/${Number(a.run_id)}/${a.tudo ? \"rerun\" : \"rerun-failed-jobs\"}`); return `Execução ${a.run_id} mandada rodar de novo${a.tudo ? \"\" : \" (só os jobs que falharam)\"}. Confira em alguns minutos com github_actions_listar.`; }\n  if (nome === \"github_release_criar\") { const r = await gh(\"POST\", `/repos/${repoDe(a.repo)}/releases`, { tag_name: String(a.tag), name: String(a.titulo || a.tag), body: String(a.texto || \"\"), draft: !!a.rascunho, generate_release_notes: a.gerar_notas !== false && !a.texto }); return `Release ${r.draft ? \"(rascunho) \" : \"\"}criada: ${r.tag_name} — ${r.html_url}`; }\n  throw new Error(\"Ferramenta desconhecida: \" + nome);\n}\n\nconst responder = (id, result, error) => process.stdout.write(JSON.stringify(error ? { jsonrpc: \"2.0\", id, error } : { jsonrpc: \"2.0\", id, result }) + \"\\n\");\nasync function tratar(msg) {\n  const { id, method, params } = msg;\n  if (method === \"initialize\") return responder(id, { protocolVersion: params?.protocolVersion || \"2025-06-18\", capabilities: { tools: {} }, serverInfo: { name: \"central-github\", version: \"1.0.0\" }, instructions: `GitHub do dono (${CFG.usuario || \"?\"}). Ler é livre; criar issue, comentar, fechar, abrir PR, merge, rodar CI de novo e publicar release mudam o GitHub e passam pela confirmação do dono. Repositório \"nome\" sem dono = do próprio dono.` });\n  if (method === \"ping\") return responder(id, {});\n  if (method === \"tools/list\") return responder(id, { tools: TOOLS });\n  if (method === \"tools/call\") {\n    try { return responder(id, { content: [{ type: \"text\", text: String(await executar(params?.name, params?.arguments || {})) }] }); }\n    catch (e) { return responder(id, { content: [{ type: \"text\", text: \"Erro: \" + (e?.message || e) }], isError: true }); }\n  }\n  if (id !== undefined && id !== null) responder(id, null, { code: -32601, message: \"Método não suportado: \" + method });\n}\nif (process.argv.includes(\"--testar\")) {\n  executar(\"github_eu\", {}).then((t) => { process.stdout.write(\"OK\\n\" + t + \"\\n\"); process.exit(0); }, (e) => { process.stdout.write(\"ERRO \" + (e?.message || e) + \"\\n\"); process.exit(1); });\n} else {\n  let entrada = \"\"; process.stdin.setEncoding(\"utf8\");\n  process.stdin.on(\"data\", (d) => { entrada += d; let i; while ((i = entrada.indexOf(\"\\n\")) >= 0) { const l = entrada.slice(0, i).trim(); entrada = entrada.slice(i + 1); if (!l) continue; try { tratar(JSON.parse(l)); } catch (e) { LOG(\"mensagem inválida: \" + e.message); } } });\n  process.stdin.on(\"end\", () => process.exit(0));\n}\n";
@@ -1203,10 +1347,12 @@ function setStartup(on) {
 
 // ---- Rotinas (Tempo e foco): tarefas que o agente faz sozinho em dias e horários marcados ----
 CFG.routines ||= [];
+// rotinas gravadas com o caminho da pasta antiga passam a usar a nova
+{ let mudou = false; for (const r of CFG.routines) for (const k of ["script", "text"]) if (typeof r[k] === "string" && /\.openclaw[\\/]/.test(r[k])) { r[k] = r[k].replace(/\.openclaw(?=[\\/])/g, ".central"); mudou = true; } if (mudou) saveConfig(); }
 const ROUT = { running: new Set() };
 function routinePublic() { return CFG.routines.map(r => ({ ...r })); }
 // ---------- Rotinas com script (criadas pelo agente em ferramentas\rotinas): rodam SEM IA; a IA só entra se der erro ----------
-const ROTINAS_DIR = path.join(DATA, "motor", "casa", ".openclaw", "workspace", "ferramentas", "rotinas");
+const ROTINAS_DIR = path.join(DATA, "motor", "casa", ".central", "workspace", "ferramentas", "rotinas");
 function importarRotinasDoAgente() {
   let arqs = []; try { arqs = fs.readdirSync(ROTINAS_DIR).filter(n => n.toLowerCase().endsWith(".json")); } catch { return; }
   let mudou = false;
@@ -1240,8 +1386,10 @@ function rodarScriptRotina(r) {
   });
 }
 async function avisarRotina(r, texto, arquivo) {
-  if (!r.avisar || OC.state !== "connected") return;
-  try { await ocReq("send", { to: r.avisar.para, channel: r.avisar.canal, message: texto, ...(arquivo && fs.existsSync(arquivo) ? { mediaUrl: arquivo } : {}), idempotencyKey: "rotina-" + r.id + "-" + Date.now() }, 90000); } catch (e) { diagLog("rotina: não consegui avisar no " + r.avisar.canal + ": " + (e.message || e)); }
+  if (!r.avisar) return;
+  const proprio = String(r.avisar.canal || "").toLowerCase() === "whatsapp" && ponteWa.conectado() && ponteWa.ehDono(r.avisar.para);
+  if (!proprio && OC.state !== "connected") return;
+  try { await enviarCanal({ to: r.avisar.para, channel: r.avisar.canal, message: texto, ...(arquivo && fs.existsSync(arquivo) ? { mediaUrl: arquivo } : {}), idempotencyKey: "rotina-" + r.id + "-" + Date.now() }, 90000); } catch (e) { diagLog("rotina: não consegui avisar no " + r.avisar.canal + ": " + (e.message || e)); }
 }
 async function runRoutine(r, manual) {
   if (ROUT.running.has(r.id)) return;
@@ -1259,7 +1407,10 @@ async function runRoutine(r, manual) {
       } else {
         r.lastStatus = "erro: " + (erroL || ("o script terminou com código " + code)).slice(0, 200);
         // Só aqui a IA entra: conserta o script e testa de novo.
-        if (OC.state === "connected") {
+        if (CFG.motorNovoJanela && motorNovoForcado()) {
+          const key = "agent:main:dashboard:rotina-" + r.id; r.sessionKey = key;
+          rodarJanela(motorNovoForcado(), key, `[Rotina automática "${r.name}" FALHOU]\nO script ${r.script} terminou com erro. Saída (final):\n${out.slice(-3000)}\n\nDescubra a causa, conserte o script (mesmo arquivo), rode de novo para testar e diga em 2 linhas o que mudou.`, "mc-" + crypto.randomUUID()).catch(() => {});
+        } else if (OC.state === "connected") {
           const key = "agent:main:dashboard:rotina-" + r.id; r.sessionKey = key;
           await ocReq("chat.send", { sessionKey: key, idempotencyKey: crypto.randomUUID(), message: `[Rotina automática "${r.name}" FALHOU]\nO script ${r.script} terminou com erro. Saída (final):\n${out.slice(-3000)}\n\nDescubra a causa, conserte o script (mesmo arquivo), rode de novo para testar e diga em 2 linhas o que mudou. Não mude o horário da rotina.` }, 60000).catch(() => {});
         }
@@ -1272,6 +1423,16 @@ async function runRoutine(r, manual) {
   if (!brand.licenseState().ok) { r.lastStatus = "licença inativa"; saveConfig(); return; }
   ROUT.running.add(r.id);
   r.lastRun = Date.now(); r.lastStatus = "rodando"; saveConfig(); ocBroadcast({ type: "routines", list: routinePublic() });
+  if (CFG.motorNovoJanela && motorNovoForcado()) {
+    const key = "agent:main:dashboard:rotina-" + r.id; r.sessionKey = key;
+    try {
+      const resp = await rodarJanela(motorNovoForcado(), key, `[Rotina automática "${r.name}"${manual ? ", rodada agora pelo usuário" : ""}]\n${r.text}`, "mc-" + crypto.randomUUID());
+      r.lastStatus = "ok"; r.lastOutput = String(resp || "").slice(-6000);
+      if (resp && !/^NO_REPLY\b/i.test(resp)) await avisarRotina(r, `✅ Rotina "${r.name}":\n${resp}`.slice(0, 3500));
+    } catch (e) { r.lastStatus = "erro: " + (e.message || e); }
+    finally { ROUT.running.delete(r.id); saveConfig(); ocBroadcast({ type: "routines", list: routinePublic() }); }
+    return;
+  }
   try {
     if (OC.state !== "connected") throw new Error("o motor não está ligado");
     const key = "agent:main:dashboard:rotina-" + r.id;
@@ -1329,10 +1490,10 @@ const support = createSupport({ dir: DIR, dataDir: DATA, cfg: CFG, saveConfig, s
   log: (m) => console.log("  " + m),
   overlay: (on) => { if (on) { DESK.active.set("suporte", Date.now()); deskOverlay(true); } else { DESK.active.delete("suporte"); deskCheck(); } },
   agent: {
-    send: (sessionKey, message) => ocReq("chat.send", { sessionKey, message, idempotencyKey: "sup-" + crypto.randomUUID() }, 30000),
-    history: async (sessionKey) => { const r = await ocReq("chat.history", { sessionKey, limit: 200 }, 20000); return r?.messages || []; },
-    running: async (sessionKey) => { const r = await ocReq("sessions.list", { limit: 50 }, 10000); const l = Array.isArray(r) ? r : (r?.sessions || []); return l.some(x => x && x.key === sessionKey && (x.hasActiveRun === true || x.status === "running")); },
-    abort: (sessionKey) => ocReq("chat.abort", { sessionKey }, 15000),
+    send: (sessionKey, message) => novoAtivo() ? (rodarJanela(novoAtivo(), sessionKey, message, "mc-" + crypto.randomUUID()).catch(() => {}), Promise.resolve({ ok: true })) : ocReq("chat.send", { sessionKey, message, idempotencyKey: "sup-" + crypto.randomUUID() }, 30000),
+    history: async (sessionKey) => { if (novoAtivo()?.temSessao(sessionKey)) return novoAtivo().historicoPublico(sessionKey, 200); const r = await ocReq("chat.history", { sessionKey, limit: 200 }, 20000); return r?.messages || []; },
+    running: async (sessionKey) => { if (novoAtivo()) return novoAtivo().ocupado(sessionKey); const r = await ocReq("sessions.list", { limit: 50 }, 10000); const l = Array.isArray(r) ? r : (r?.sessions || []); return l.some(x => x && x.key === sessionKey && (x.hasActiveRun === true || x.status === "running")); },
+    abort: (sessionKey) => novoAtivo()?.ocupado(sessionKey) ? Promise.resolve(novoAtivo().parar(sessionKey)) : ocReq("chat.abort", { sessionKey }, 15000),
   } });
 // Restart in place (iniciar.cmd starts the Central again when it exits with 75), so updates apply without anyone touching the PC.
 function restartCentral() { console.log("\n  Reiniciando a Central…\n"); try { support.shutdown(); motor.shutdown(); channels.shutdown(); remote.shutdown(); } catch {} setTimeout(() => process.exit(75), 1500); }
@@ -1384,16 +1545,13 @@ function ocReq(method, params, ms = 30000) {
 // do motor DESTA instalação e a rota /browser/extension do motor, para a extensão conectar sozinha.
 // Registra no Chrome o programa de pareamento DESTA pasta (o arquivo que vem no instalador pode apontar para outra pasta).
 function registerNativeHost() {
-  if (process.platform !== "win32") return;
-  try {
-    const jsonFile = path.join(DIR, "ai.openclaw.browser_bootstrap.json");
-    const manifest = { name: "ai.openclaw.browser_bootstrap", description: "Central de Agentes - Navegador", path: path.join(DIR, "native-host.cmd"), type: "stdio",
-      allowed_origins: ["chrome-extension://adkfapjngbpkfmmijfmjghgfcjkmjnpa/", "chrome-extension://palddcgpbpjopemkndobcakimdgngnli/"] };
-    const txt = JSON.stringify(manifest, null, 2);
-    let cur = ""; try { cur = fs.readFileSync(jsonFile, "utf8"); } catch {}
-    if (cur !== txt) fs.writeFileSync(jsonFile, txt);
-    exec(`reg add "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\ai.openclaw.browser_bootstrap" /ve /t REG_SZ /d "${jsonFile}" /f`, { windowsHide: true }, () => {});
-  } catch {}
+  // A extensão do Chrome servia ao agente anterior; o agente da Central usa o navegador próprio.
+  // Remove o registro antigo (e o arquivo) deixado por versões anteriores.
+  if (process.platform !== "win32" || NUVEM) return;
+  if (fs.existsSync(path.join(DIR, "gerar-instalador.mjs"))) return; // pasta do projeto (código-fonte): não mexe
+  for (const f of ["ai.openclaw.browser_bootstrap.json", "native-host.mjs", "native-host.cmd", "instalar-extensao-chrome.cmd"]) { try { fs.rmSync(path.join(DIR, f), { recursive: true, force: true }); } catch {} }
+  for (const k of ["HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\ai.openclaw.browser_bootstrap"])
+    exec(`reg query "${k}"`, { windowsHide: true }, (e) => { if (!e) exec(`reg delete "${k}" /f`, { windowsHide: true }, () => {}); });
 }
 registerNativeHost();
 // Telas com zoom (125%, 150%…): avisa o Windows que o programa da Central entende o zoom. Sem isso a captura da tela
@@ -1413,7 +1571,7 @@ function ensureDpiAware() {
 setTimeout(ensureDpiAware, 2000);
 function writeExtensionPairing() {
   try {
-    const secretPath = path.join(DATA, "motor", "casa", ".openclaw", "credentials", "browser-extension-relay.secret");
+    const secretPath = path.join(DATA, "motor", "casa", ".central", "credentials", "browser-extension-relay.secret");
     const secret = fs.readFileSync(secretPath, "utf8").trim(); if (!secret) return;
     const port = Number(process.env.CDA_MOTOR_PORT || 18790);
     const f = path.join(DATA, "motor", "extensao-pareamento.txt");
@@ -1607,6 +1765,12 @@ const server = http.createServer(async (req, res) => {
     // Atendimento do técnico (pelo endereço do túnel): tem a própria proteção por chave, antes da senha do acesso remoto.
     if (!PORTAL_SECRET && await support.handle(req, res, u)) return;
     if (!PORTAL_SECRET && await remote.guard(req, res, u)) return; // na nuvem quem autentica é o portal
+    if (req.method === "GET" && u.pathname === "/conector-retorno") {
+      // O serviço (Notion, ClickUp…) devolve o navegador para cá depois que o dono aprova.
+      const r = await remotos.retorno(u.searchParams); CONECTORES_STATUS.t = 0;
+      const msg = r.ok ? "✅ Pronto! O conector foi ligado. Pode fechar esta aba e voltar para a Central." : "⚠️ Não deu certo: " + String(r.erro || "").replace(/[<>&]/g, "");
+      return send(res, 200, `<!doctype html><meta charset="utf-8"><title>Central de Agentes</title><body style="font-family:system-ui;display:grid;place-items:center;height:90vh;background:#f5f7f6"><div style="background:#fff;padding:28px 36px;border-radius:14px;box-shadow:0 4px 20px #0001;font-size:18px;max-width:520px">${msg}</div>`, "text/html; charset=utf-8");
+    }
     if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, page(), "text/html; charset=utf-8");
     if (req.method === "GET" && u.pathname === "/suporte") {
       if (!brand.isOwner() && !brand.clientFeatures().includes("suporte")) return send(res, 404, { error: "não encontrado" });
@@ -1625,6 +1789,59 @@ const server = http.createServer(async (req, res) => {
       const b = req.method === "POST" ? await readBody(req, 65536) : {};
       try { const r = await mascote.rota(p, req.method, b || {}, remote.isRemote(req)); if (r) { if (p === "/api/mascote/config" && req.method === "POST") aplicarVozZap(); return send(res, 200, r); } }
       catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: "rota desconhecida" });
+    }
+    if (p === "/api/whatsapp-dono" || p.startsWith("/api/whatsapp-dono/")) {
+      if (remote.isRemote(req) && req.method !== "GET") return send(res, 403, { error: "Só pelo próprio computador." });
+      try {
+        if (p === "/api/whatsapp-dono" && req.method === "GET") return send(res, 200, { ...ponteWa.wa.status(), motorNovo: !!CFG.motorNovo, motorNovoJanela: !!CFG.motorNovoJanela });
+        if (p === "/api/whatsapp-dono/teste" && req.method === "POST") {
+          // Teste do novo agente pela própria Central (só neste computador).
+          const b = await readBody(req); const prev = CFG.motorNovo; CFG.motorNovo = true; const m = motorNovo(); CFG.motorNovo = prev;
+          if (!m) return send(res, 503, { error: "novo agente indisponível" });
+          const t0 = Date.now(); const passos = [];
+          const resposta = await m.conversar({ sessao: String(b.sessao || "teste"), texto: String(b.texto || ""), aprovar: async () => b.autorizarTudo === true, aoProgresso: (t) => passos.push(t), ...(Array.isArray(b.modelos) ? { modelos: b.modelos } : {}) });
+          return send(res, 200, { resposta, passos, segundos: (Date.now() - t0) / 1000 });
+        }
+        if (p === "/api/whatsapp-dono/motor-novo-janela" && req.method === "POST") { await readBody(req); CFG.motorNovoJanela = true; saveConfig(); return send(res, 200, { motorNovoJanela: !!CFG.motorNovoJanela }); }
+        if (p === "/api/whatsapp-dono/motor-novo" && req.method === "POST") { await readBody(req); CFG.motorNovo = true; saveConfig(); return send(res, 200, { ...ponteWa.wa.status(), motorNovo: !!CFG.motorNovo }); }
+        if (p === "/api/whatsapp-dono/conectar" && req.method === "POST") {
+          const w = ponteWa.wa; if (w.status().estado === "erro") w.desconectar().catch(() => {});
+          w.ligar(); for (let i = 0; i < 40 && !w.status().qr && w.status().estado !== "conectado" && w.status().estado !== "erro"; i++) await new Promise(r => setTimeout(r, 500));
+          return send(res, 200, w.status());
+        }
+        if (p === "/api/whatsapp-dono/desconectar" && req.method === "POST") { await ponteWa.wa.desconectar(); return send(res, 200, ponteWa.wa.status()); }
+      } catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: "rota desconhecida" });
+    }
+    if (p.startsWith("/api/extensao/")) {
+      if (remote.isRemote(req)) return send(res, 403, { error: "Só pelo próprio computador." });
+      if (p === "/api/extensao/status") return send(res, 200, { ok: true, conectada: extensaoConectada() });
+      if (p === "/api/extensao/esperar" && req.method === "GET") {
+        EXT.visto = Date.now();
+        if (EXT.esperando) { const ant = EXT.esperando; EXT.esperando = null; clearTimeout(ant.timer); try { ant.res.writeHead(204); ant.res.end(); } catch {} }
+        if (EXT.fila.length) return send(res, 200, EXT.fila.shift());
+        const timer = setTimeout(() => { if (EXT.esperando?.res === res) { EXT.esperando = null; try { res.writeHead(204); res.end(); } catch {} } }, 25000);
+        EXT.esperando = { res, timer };
+        req.on("close", () => { if (EXT.esperando?.res === res) { clearTimeout(timer); EXT.esperando = null; } });
+        return;
+      }
+      if (p === "/api/extensao/resposta" && req.method === "POST") {
+        EXT.visto = Date.now();
+        const b = await readBody(req); const pd = EXT.pend.get(String(b.id || ""));
+        if (pd) { EXT.pend.delete(String(b.id)); b.ok ? pd.resolve(b.resultado) : pd.reject(new Error(b.erro || "falhou no Chrome")); }
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: "rota desconhecida" });
+    }
+    if (p === "/api/telegram-dono" || p.startsWith("/api/telegram-dono/")) {
+      if (remote.isRemote(req) && req.method !== "GET") return send(res, 403, { error: "Só pelo próprio computador." });
+      try {
+        if (p === "/api/telegram-dono" && req.method === "GET") return send(res, 200, { ...tgDono.status(), clientes: !!CFG.telegramClientes });
+        if (p === "/api/telegram-dono/clientes" && req.method === "POST") { const b = await readBody(req); CFG.telegramClientes = !!b.ligado; saveConfig(); return send(res, 200, { ...tgDono.status(), clientes: !!CFG.telegramClientes }); }
+        if (p === "/api/telegram-dono/ligar" && req.method === "POST") { const b = await readBody(req); CFG.telegramProprio = !!b.ligado; saveConfig(); tgDono.ligar(CFG.telegramProprio); return send(res, 200, tgDono.status()); }
+        if (p === "/api/telegram-dono/esquecer" && req.method === "POST") { tgDono.esquecerDonos(); return send(res, 200, tgDono.status()); }
+      } catch (e) { return send(res, 400, { error: e.message }); }
       return send(res, 404, { error: "rota desconhecida" });
     }
     if (p.startsWith("/api/whatsapp-empresa")) {
@@ -1654,8 +1871,8 @@ const server = http.createServer(async (req, res) => {
       const owner = brand.isOwner(); const ms = motor.status();
       // Cliente não vê nomes de IA nem de modelo: só os modelos da marca.
       const motorPub = owner ? ms : { ...ms, model: "", modelName: "", claudeCli: null, claudeLimit: null, logs: undefined };
-      if (!owner) return send(res, 200, { ok: true, version: VERSION, update: updater.status(), web: true, nuvem: NUVEM, filesDir: NUVEM ? "" : FILES_DIR, owner, features: brand.clientFeatures(), tiers: brand.tiers(), cloud: !!cloudProvider(), providers: [], openclaw: { state: ocPublic().state, enabled: true, detail: OC.state === "error" ? String(OC.detail || "").replace(/OpenClaw/gi, "o agente").replace(/Conta → [^.]*\.?/g, "").slice(0, 200) : "" }, motor: clientMotor(ms), remote: brand.clientFeatures().includes("remoto") ? { ...remote.status(), here: remote.isRemote(req) } : undefined });
-      return send(res, 200, { ok: true, version: VERSION, web: true, filesDir: FILES_DIR, owner, tiers: brand.tiers(), cloud: !!cloudProvider(), providers: CFG.order.map(id => publicProvider(CFG.providers.find(x => x.id === id))).filter(Boolean), openclaw: { ...ocPublic(), enabled: CFG.openclaw.enabled, hasToken: !!(CFG.openclaw.token) }, motor: motorPub, remote: { ...remote.status(), here: remote.isRemote(req) } });
+      if (!owner) return send(res, 200, { ok: true, version: VERSION, update: updater.status(), web: true, nuvem: NUVEM, motorNovoJanela: !!CFG.motorNovoJanela, filesDir: NUVEM ? "" : FILES_DIR, owner, features: brand.clientFeatures(), tiers: brand.tiers(), cloud: !!cloudProvider(), providers: [], openclaw: { state: ocPublic().state, enabled: true, detail: OC.state === "error" ? String(OC.detail || "").replace(/OpenClaw/gi, "o agente").replace(/Conta → [^.]*\.?/g, "").slice(0, 200) : "" }, motor: clientMotor(ms), remote: brand.clientFeatures().includes("remoto") ? { ...remote.status(), here: remote.isRemote(req) } : undefined });
+      return send(res, 200, { ok: true, version: VERSION, web: true, filesDir: FILES_DIR, owner, motorNovoJanela: !!CFG.motorNovoJanela, tiers: brand.tiers(), cloud: !!cloudProvider(), providers: CFG.order.map(id => publicProvider(CFG.providers.find(x => x.id === id))).filter(Boolean), openclaw: { ...ocPublic(), enabled: CFG.openclaw.enabled, hasToken: !!(CFG.openclaw.token) }, motor: motorPub, remote: { ...remote.status(), here: remote.isRemote(req) } });
     }
     if (p === "/api/update") {
       if (req.method === "GET") return send(res, 200, updater.status());
@@ -1834,7 +2051,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vision/som" && req.method === "POST") {
       if (process.platform !== "win32") return send(res, 400, { ok: false, error: "Visão Set-of-Mark desktop disponível apenas no Windows." });
       const b = await readBody(req);
-      const ferrDir = path.join(DATA, "motor", "casa", ".openclaw", "workspace", "ferramentas");
+      const ferrDir = path.join(DATA, "motor", "casa", ".central", "workspace", "ferramentas");
       const somPs = path.join(ferrDir, "visao-som.ps1");
       try { motor.ensureTools?.(); } catch {}
       if (!fs.existsSync(somPs)) return send(res, 404, { ok: false, error: "Ferramenta visao-som.ps1 ainda não sincronizada. Inicie o motor primeiro." });
@@ -1871,7 +2088,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const check = validarComandoRpcAtuador(b, rpcDetector);
       if (!check.ok) return send(res, check.loopDetected ? 429 : 400, { ok: false, error: check.motivo, loopDetected: !!check.loopDetected });
-      const ferrDir = path.join(DATA, "motor", "casa", ".openclaw", "workspace", "ferramentas");
+      const ferrDir = path.join(DATA, "motor", "casa", ".central", "workspace", "ferramentas");
       const atuadorPs = path.join(ferrDir, "atuador-windows.ps1");
       try { motor.ensureTools?.(); } catch {}
       if (!fs.existsSync(atuadorPs)) return send(res, 404, { ok: false, error: "Ferramenta atuador-windows.ps1 ainda não sincronizada. Inicie o motor primeiro." });
@@ -2174,7 +2391,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/browser/extension-info" && req.method === "GET") {
       if (remote.isRemote(req)) return send(res, 403, { error: "O pareamento da extensão só pode ser feito no próprio computador." });
       const extDir = path.join(DIR, "extensao-chrome");
-      const secretPath = path.join(DATA, "motor", "casa", ".openclaw", "credentials", "browser-extension-relay.secret");
+      const secretPath = path.join(DATA, "motor", "casa", ".central", "credentials", "browser-extension-relay.secret");
       let secret = "";
       try { secret = fs.readFileSync(secretPath, "utf8").trim(); } catch {}
       const relayPort = Number(process.env.CDA_MOTOR_PORT || 18790);
@@ -2291,6 +2508,7 @@ const server = http.createServer(async (req, res) => {
       if (b.action === "result") {
         const r = CFG.routines.find(x => x.id === b.id);
         if (r?.script && r.lastOutput && !/^erro/.test(r.lastStatus || "")) return send(res, 200, { text: "```\n" + r.lastOutput.slice(-3000) + "\n```" });
+        if (!r?.script && r?.lastOutput && motorCentral?.temSessao(r.sessionKey || "")) return send(res, 200, { text: r.lastOutput.slice(-3000) });
         if (!r?.sessionKey) return send(res, 200, { text: r?.lastOutput ? "```\n" + r.lastOutput.slice(-3000) + "\n```" : "" });
         try { const h = await ocReq("chat.history", { sessionKey: r.sessionKey, limit: 8 }, 30000); const msgs = Array.isArray(h) ? h : (h?.messages || []);
           for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m.role !== "assistant") continue; const c = m.content; const tx = typeof c === "string" ? c : Array.isArray(c) ? c.filter(x => x.type === "text").map(x => x.text).join("") : ""; if (tx.trim() && !/Model Fallback/.test(tx)) return send(res, 200, { text: tx }); }
@@ -2474,14 +2692,15 @@ const server = http.createServer(async (req, res) => {
         "POST /api/channels/telegram": () => P.telegram(b.token),
         "POST /api/channels/remove": () => P.remove(b.channel),
         "POST /api/channels/approve": () => P.approve(b.channel, b.code),
-        "GET /api/business": () => ({ ...B.status(), inbox: B.inbox(), knowledge: B.knowledge.list() }),
+        // Caixa de entrada: clientes da API oficial (WhatsApp/Instagram) + conversas do WhatsApp da empresa, por data.
+        "GET /api/business": () => { let wae = []; try { if (waEmpresa.status().ligado) wae = waEmpresa.caixa(80); } catch {} return { ...B.status(), inbox: [...B.inbox(), ...wae].sort((a, b) => (b.last?.at || 0) - (a.last?.at || 0)), knowledge: B.knowledge.list() }; },
         "POST /api/business/config": () => { B.setConfig(b); syncKnowledgeSoon(); return B.status(); },
         "POST /api/business/tunnel": () => b.on ? B.startTunnel() : (B.stopTunnel(), B.status()),
         "POST /api/business/register": () => B.registerWebhooks(),
         "POST /api/business/test": () => B.test(),
-        "GET /api/business/conv": () => B.getConv(u.searchParams.get("id") || ""),
-        "POST /api/business/reply": () => B.humanReply(b.id, b.text),
-        "POST /api/business/takeover": () => B.takeover(b.id, b.on),
+        "GET /api/business/conv": () => { const id = u.searchParams.get("id") || ""; return id.startsWith("wae:") ? waEmpresa.conversaCaixa(id) : B.getConv(id); },
+        "POST /api/business/reply": () => String(b.id || "").startsWith("wae:") ? waEmpresa.responderCaixa(b.id, b.text) : B.humanReply(b.id, b.text),
+        "POST /api/business/takeover": () => String(b.id || "").startsWith("wae:") ? waEmpresa.resumoDe(String(b.id).slice(4)) : B.takeover(b.id, b.on),
         "GET /api/business/knowledge": () => B.knowledge.list(),
         "POST /api/business/knowledge/upload": async () => {
           if (!b.filename || !b.contentBase64) throw new Error("arquivo ou conteúdo ausente");
@@ -2552,7 +2771,7 @@ const server = http.createServer(async (req, res) => {
       if (!para) return send(res, 400, { error: "Informe para quem enviar." });
       if (!["whatsapp", "telegram"].includes(canal)) return send(res, 400, { error: "Canal não suportado: " + canal });
       try {
-        const r = await ocReq("send", { to: para, channel: canal, message: String(b.legenda || ""), mediaUrl: arquivo, idempotencyKey: "arq-" + crypto.randomUUID() }, 90000);
+        const r = await enviarCanal({ to: para, channel: canal, message: String(b.legenda || ""), mediaUrl: arquivo, idempotencyKey: "arq-" + crypto.randomUUID() }, 90000);
         return send(res, 200, { ok: true, result: r });
       } catch (e) { return send(res, 502, { error: e.message || String(e) }); }
     }
@@ -2596,35 +2815,27 @@ const server = http.createServer(async (req, res) => {
         return { ok: true, amostra: teste.replace(/^OK\s*/, "").trim().split(/\r?\n/).slice(0, 4).join("\n") };
       };
       const ocJson = async (args, timeout = 120000) => {
+        // set/unset gravam direto; consultas ao agente anterior só se ele estiver ligado.
+        if (args[0] === "mcp" && args[1] === "set") { mcpGravar(args[2], JSON.parse(args[3])); return { ok: true }; }
+        if (args[0] === "mcp" && args[1] === "unset") { mcpGravar(args[2], null); return { ok: true }; }
+        if (args[0] === "mcp" && args[1] === "status" && !agenteAnteriorAtivo()) return { servers: [] };
         const r = await motor.cli(args, { timeout });
         if (!r.ok) throw new Error((r.out || "falhou").split(/\r?\n/).filter(l => l.trim() && !/^\s*at /.test(l)).slice(-2).join(" ").slice(0, 300));
         try { const i = r.out.indexOf("{"); return JSON.parse(r.out.slice(i)); } catch { return r.out; }
       };
       const abrirNoNavegador = (url) => { try { if (process.platform === "win32") execFile("rundll32.exe", ["url.dll,FileProtocolHandler", url], { windowsHide: true }); else execFile(process.platform === "darwin" ? "open" : "xdg-open", [url]); } catch {} };
-      const iniciarLogin = (id) => new Promise((resolve) => {
-        const ant = CONECTORES_LOGIN.get(id); if (ant?.proc && !ant.fim) { try { ant.proc.kill(); } catch {} }
-        const proc = motor.spawnCli(["mcp", "login", id]);
-        if (!proc) return resolve({ ok: false, error: "O motor do agente ainda não está instalado." });
-        const st = { proc, url: "", fim: false, ok: false, erro: "", inicio: Date.now() };
-        CONECTORES_LOGIN.set(id, st);
-        let saida = "";
-        const achou = () => { const m = /(https?:\/\/\S+)/.exec(saida.split(/Open this URL[^\n]*\n/i)[1] || ""); return m ? m[1].trim() : ""; };
-        const t = setTimeout(() => resolve({ ok: !!st.url, url: st.url, error: st.url ? "" : "O serviço não respondeu ao pedido de login. Tente de novo." }), 25000);
-        const on = (d) => { saida += String(d); if (!st.url) { const u = achou(); if (u) { st.url = u; clearTimeout(t); resolve({ ok: true, url: u }); } } };
-        proc.stdout.on("data", on); proc.stderr.on("data", on);
-        const limite = setTimeout(() => { try { proc.kill(); } catch {} }, 10 * 60000); // 10 min para o dono aprovar
-        proc.on("exit", (code) => {
-          clearTimeout(limite); clearTimeout(t); st.fim = true; CONECTORES_STATUS.t = 0; st.ok = code === 0 && !/error|failed|falhou/i.test(saida.split(/Waiting for the browser/i)[1] || "");
-          if (!st.ok) st.erro = saida.split(/\r?\n/).filter(l => l.trim() && !/^\s*at /.test(l)).slice(-1).join(" ").slice(0, 300);
-          if (!st.url) resolve({ ok: false, error: st.erro || "O login não começou." });
-        });
-      });
+      const iniciarLogin = async (id) => {
+        let def = {}; try { def = JSON.parse(fs.readFileSync(path.join(motorDir, "casa", ".central", "central.json"), "utf8")).mcp?.servers?.[id] || {}; } catch {}
+        const r = await remotos.iniciarLogin(id, def);
+        const st = remotos.login(id); if (st) CONECTORES_LOGIN.set(id, st);
+        return r;
+      };
       // Estado do login de cada conector: a consulta ao motor leva ~10 s, então responde na hora com o último estado conhecido
       // e atualiza em segundo plano (a tela pergunta de novo enquanto "atualizando").
       const CS = CONECTORES_STATUS;
-      const atualizar = () => { if (!CS.rodando) CS.rodando = ocJson(["mcp", "status", "--json"], 90000).then(s => { CS.porNome = Object.fromEntries((Array.isArray(s?.servers) ? s.servers : []).map(x => [x.name, x])); CS.t = Date.now(); CS.erro = ""; }).catch(e => { CS.erro = e.message; CS.t = Date.now(); }).finally(() => { CS.rodando = null; }); return CS.rodando; };
+      const atualizar = () => { if (!CS.rodando) CS.rodando = (async () => { let sv = {}; try { sv = JSON.parse(fs.readFileSync(path.join(motorDir, "casa", ".central", "central.json"), "utf8")).mcp?.servers || {}; } catch {} return remotos.status(sv); })().then(s => { CS.porNome = s; CS.t = Date.now(); CS.erro = ""; }).catch(e => { CS.erro = e.message; CS.t = Date.now(); }).finally(() => { CS.rodando = null; }); return CS.rodando; };
       if (req.method === "GET") {
-        let cfgServ = {}; try { cfgServ = JSON.parse(fs.readFileSync(path.join(motorDir, "casa", ".openclaw", "openclaw.json"), "utf8")).mcp?.servers || {}; } catch {}
+        let cfgServ = {}; try { cfgServ = JSON.parse(fs.readFileSync(path.join(motorDir, "casa", ".central", "central.json"), "utf8")).mcp?.servers || {}; } catch {}
         if (Date.now() - CS.t > 4000) atualizar();
         const servidores = Object.entries(cfgServ).map(([name, def]) => { const s = CS.porNome[name]; return { name, enabled: def?.enabled !== false, auth: def?.auth, launch: def?.url || "", authStatus: s ? (s.authStatus || {}) : null }; });
         const aviso = CS.erro || "";
@@ -2665,13 +2876,13 @@ const server = http.createServer(async (req, res) => {
           const code = (/[?&]code=([^&#\s]+)/.exec(txt) || [null, txt])[1];
           if (!code || code.length > 2000 || /\s/.test(code)) return send(res, 400, { error: "Cole o endereço completo que apareceu no navegador depois de aprovar." });
           const ant = CONECTORES_LOGIN.get(b.id); if (ant?.proc && !ant.fim) { try { ant.proc.kill(); } catch {} }
-          await ocJson(["mcp", "login", b.id, "--code", decodeURIComponent(code)]);
+          await remotos.concluirComCodigo(b.id, decodeURIComponent(code));
           return send(res, 200, { ok: true });
         }
         if (acao === "desligar") {
           if (!idOk(b.id)) return send(res, 400, { error: "Conector inválido." });
           const pend = CONECTORES_LOGIN.get(b.id); if (pend?.proc && !pend.fim) { try { pend.proc.kill(); } catch {} } CONECTORES_LOGIN.delete(b.id);
-          try { await ocJson(["mcp", "logout", b.id]); } catch {}
+          try { await remotos.sair(b.id); } catch {}
           await ocJson(["mcp", "unset", b.id]);
           if (b.id === "email") { try { fs.rmSync(emailCfgF, { force: true }); } catch {} }
           if (b.id === "agenda") { try { fs.rmSync(agendaCfgF, { force: true }); } catch {} }
@@ -2789,7 +3000,14 @@ const server = http.createServer(async (req, res) => {
       const escolhasF = path.join(motorDir, "habilidades.json");
       let escolhas = {}; try { escolhas = JSON.parse(fs.readFileSync(escolhasF, "utf8")) || {}; } catch {}
       if (req.method === "GET") {
-        let st; try { st = await ocReq("skills.status", {}, 30000); } catch (e) { return send(res, 200, { ok: true, skills: [], aviso: e.message || String(e) }); }
+        let st; try { if (OC.state !== "connected") throw new Error("motor antigo desligado"); st = await ocReq("skills.status", {}, 30000); } catch (e) {
+          // Sem o motor antigo: lê as habilidades direto da pasta (as mesmas que o novo agente usa).
+          const dirSk = path.join(motorDir, "casa", ".central", "workspace", "skills"); const proprias = [];
+          const achar = (dir, nivel) => { try { for (const d of fs.readdirSync(dir, { withFileTypes: true })) { if (!d.isDirectory()) continue; const f = path.join(dir, d.name); if (fs.existsSync(path.join(f, "SKILL.md"))) { let desc = ""; try { desc = (fs.readFileSync(path.join(f, "SKILL.md"), "utf8").match(/description:\s*"?([^\n"]+)/) || [])[1] || ""; } catch {} proprias.push({ name: d.name, description: desc }); } else if (nivel < 3) achar(f, nivel + 1); } } catch {} };
+          achar(dirSk, 1);
+          if (!proprias.length) return send(res, 200, { ok: true, skills: [], aviso: e.message || String(e) });
+          st = { skills: proprias };
+        }
         const lista = Array.isArray(st?.skills) ? st.skills : Array.isArray(st) ? st : [];
         const skills = lista.map(s => {
           const name = String(s.name || s.skillKey || s.key || "");
@@ -2806,7 +3024,7 @@ const server = http.createServer(async (req, res) => {
         escolhas[name] = !!b.enabled;
         try { fs.writeFileSync(escolhasF, JSON.stringify(escolhas, null, 2)); } catch (e) { return send(res, 500, { error: "não consegui salvar: " + e.message }); }
         try {
-          const cf = path.join(motorDir, "casa", ".openclaw", "openclaw.json");
+          const cf = path.join(motorDir, "casa", ".central", "central.json");
           const c = JSON.parse(fs.readFileSync(cf, "utf8"));
           c.skills ||= {}; c.skills.entries ||= {};
           c.skills.entries[name] = { ...(c.skills.entries[name] || {}), enabled: !!b.enabled };
@@ -2824,9 +3042,7 @@ const server = http.createServer(async (req, res) => {
         const f = path.join(dirA, `${per.voz}_${per.pitch}_${per.rate}.mp3`.replace(/[^\w.+-]/g, "_"));
         if (!fs.existsSync(f) || fs.statSync(f).size < 2000) {
           try {
-            const { createRequire } = await import("node:module");
-            const reqM = createRequire(path.join(DATA, "motor", "package.json"));
-            const { EdgeTTS } = await import((await import("node:url")).pathToFileURL(reqM.resolve("node-edge-tts")).href);
+            const { EdgeTTS } = await carregarComponente(DATA, "node-edge-tts");
             await new EdgeTTS({ voice: per.voz, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", pitch: per.pitch, rate: per.rate, timeout: 30000 })
               .ttsPromise(`Oi! É assim que vou te responder quando você mandar um áudio.`, f);
           } catch (e) { try { fs.rmSync(f, { force: true }); } catch {} return send(res, 502, { error: "Não consegui gerar a amostra agora: " + (e?.message || e) }); }
@@ -2846,6 +3062,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/openclaw/rpc" && req.method === "POST") {
       const b = await readBody(req);
+      // Novo agente também na janela da Central (chave em Configurações). A tela recebe os mesmos eventos de sempre.
+      if (CFG.motorNovoJanela && motorNovoForcado()) {
+        const r = await janelaMotorNovo(b.method, b.params || {});
+        if (r !== undefined) return send(res, 200, r);
+      }
       const allowed = ["chat.send", "chat.abort", "chat.history", "exec.approval.resolve", "plugin.approval.resolve", "sessions.messages.subscribe", "sessions.list"];
       if (!allowed.includes(b.method)) return send(res, 400, { error: "método não permitido" });
       try { return send(res, 200, { ok: true, payload: await ocReq(b.method, b.params || {}, 60000) }); }
@@ -2913,6 +3134,13 @@ server.listen(PORT, process.env.CDA_HOST || "127.0.0.1", () => {
   syncKnowledgeSoon();
   if (!NUVEM) setTimeout(() => mascote.iniciar().catch(() => {}), 5000);
   if (!NUVEM) { setTimeout(() => waEmpresa.iniciar(), 20000); setInterval(waEmpresaSincronizarMcp, 20000); }
+  if (!NUVEM) {
+    setTimeout(() => ponteWa.iniciar(), 15000);
+    if (CFG.telegramProprio) setTimeout(() => tgDono.ligar(true), 20000);
+    // Com o canal próprio ligado, o WhatsApp antigo (do motor) é desconectado para não responder duas vezes.
+    let antigoDesligado = false;
+    setInterval(async () => { if (antigoDesligado || !ponteWa.conectado() || OC.state !== "connected") return; try { await ocReq("channels.logout", { channel: "whatsapp" }, 30000); antigoDesligado = true; console.log("WhatsApp antigo do motor desconectado (o canal próprio assumiu)."); } catch {} }, 30000);
+  }
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); setTimeout(() => process.exit(0), 300); });
 process.on("exit", () => { motor.shutdown(); channels.shutdown(); remote.shutdown(); live.shutdown(); try { mascote.parar(); } catch {} });

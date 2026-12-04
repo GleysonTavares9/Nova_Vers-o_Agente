@@ -296,7 +296,7 @@ class Program {
 
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
-    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "instalar-extensao-chrome.cmd", "native-host.mjs", "native-host.cmd", "ai.openclaw.browser_bootstrap.json", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao", "mascote.mjs", "mascote-sprites.mjs", "mascote.ps1", "whatsapp-empresa.mjs", "central-whatsapp.mjs"];
+    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao", "mascote.mjs", "mascote-sprites.mjs", "mascote.ps1", "whatsapp-empresa.mjs", "central-whatsapp.mjs", "whatsapp-dono.mjs", "ponte-whatsapp.mjs", "motor-central.mjs", "navegador-agente.mjs", "telegram-dono.mjs", "componentes.mjs", "conectores-remotos.mjs", "migracao-casa.mjs"];
     // Limpa a montagem anterior. No Windows a pasta pode ter caminhos longos (motor\node_modules) ou um arquivo preso
     // por antivírus/indexador: tenta de novo, depois esvazia com robocopy e, se ainda assim não der, usa uma pasta nova.
     let stage = path.join(os.tmpdir(), "cda_montagem");
@@ -331,80 +331,23 @@ class Program {
         }
       }
     }
+    // extensão do Chrome (para instalar sem a loja, se precisar): "Carregar sem compactação" nesta pasta
     const extSrc = path.join(dir, "extensao-chrome");
-    if (fs.existsSync(extSrc)) {
-      fs.cpSync(extSrc, path.join(app, "extensao-chrome"), { recursive: true });
-    }
+    if (fs.existsSync(extSrc)) fs.cpSync(extSrc, path.join(app, "extensao-chrome"), { recursive: true });
     const motorDir = path.join(app, "motor");
     fs.mkdirSync(motorDir, { recursive: true });
     for (const mf of ["package.json", "package-lock.json"]) {
       const src = path.join(dir, "motor", mf);
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(motorDir, mf));
     }
-    // Pré-instala o OpenClaw no pacote do instalador (evita que o cliente precise de npm após instalar).
-    const srcNodeModules = path.join(dir, "motor", "node_modules");
-    if (fs.existsSync(srcNodeModules)) {
-      fs.cpSync(srcNodeModules, path.join(motorDir, "node_modules"), { recursive: true });
-      // Remove o marcador de lifecycle pendente (já foi executado na máquina do dono).
-      const pending = path.join(motorDir, "node_modules", "openclaw", ".openclaw-lifecycle-pending");
-      if (fs.existsSync(pending)) fs.rmSync(pending, { force: true });
-    }
-    // Inclui os plugins oficiais pré-instalados (ex.: @openclaw/whatsapp para WhatsApp Web)
-    const srcNpm = path.join(dir, "motor", "casa", ".openclaw", "npm");
-    if (fs.existsSync(srcNpm)) {
-      const destNpm = path.join(motorDir, "casa", ".openclaw", "npm");
-      fs.mkdirSync(path.dirname(destNpm), { recursive: true });
-      fs.cpSync(srcNpm, destNpm, { recursive: true, dereference: false });
-      // Remove links ou junctions profundos para não estourar o limite de 260 caracteres do Windows no Inno Setup
-      const stagedLink = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "node_modules", "openclaw");
-      if (fs.existsSync(stagedLink)) {
-        try { fs.rmSync(stagedLink, { recursive: true, force: true }); } catch {}
-      }
-      // Remove áudio-decode e .source-module-urls que são desnecessários e estouram o limite de caracteres
-      const audioDecodeDir = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "node_modules", "audio-decode");
-      if (fs.existsSync(audioDecodeDir)) {
-        // Guarda os componentes de áudio num pacote compacto (caminho curto); o motor recria a pasta na 1ª vez que liga.
-        try {
-          const files = [];
-          const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.isFile() && !/\.(map|md)$/i.test(e.name)) files.push([path.relative(audioDecodeDir, f).split(path.sep).join("/"), fs.readFileSync(f).toString("base64")]); } };
-          walk(audioDecodeDir);
-          fs.writeFileSync(path.join(motorDir, "wa-audio.pack.gz"), zlib.gzipSync(JSON.stringify(files), { level: 9 }));
-        } catch {}
-        try { fs.rmSync(audioDecodeDir, { recursive: true, force: true }); } catch {}
-      }
-      const urlsDir = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "dist", ".source-module-urls");
-      if (fs.existsSync(urlsDir)) {
-        try { fs.rmSync(urlsDir, { recursive: true, force: true }); } catch {}
-      }
-      // Limpeza recursiva de mapas, tipos, testes e lixo de desenvolvimento que causam estouro de caminho no Windows
-      const pruneJunk = (p) => {
-        try {
-          for (const ent of fs.readdirSync(p, { withFileTypes: true })) {
-            const f = path.join(p, ent.name);
-            if (ent.isDirectory()) {
-              const nl = ent.name.toLowerCase();
-              if ([".github", ".git", "test", "tests", "docs", "doc", "example", "examples", "benchmark", "benchmarks", ".cache", "react-native", "browser"].includes(nl)) {
-                try { fs.rmSync(f, { recursive: true, force: true }); } catch {}
-              } else {
-                pruneJunk(f);
-              }
-            } else if (ent.name.endsWith(".map") || ent.name.endsWith(".d.ts") || ent.name.endsWith(".tsbuildinfo")) {
-              try { fs.rmSync(f, { force: true }); } catch {}
-            }
-          }
-        } catch {}
-      };
-      pruneJunk(destNpm);
-      const clientWaPkg = path.join(destNpm, "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp", "package.json");
-      if (fs.existsSync(clientWaPkg)) {
-        try {
-          const pkg = JSON.parse(fs.readFileSync(clientWaPkg, "utf8"));
-          if (pkg.peerDependencies?.openclaw) {
-            delete pkg.peerDependencies.openclaw;
-            fs.writeFileSync(clientWaPkg, JSON.stringify(pkg, null, 2), "utf8");
-          }
-        } catch {}
-      }
+    // Componentes próprios da Central (WhatsApp, voz, QR code). O agente anterior não vai mais no pacote:
+    // se algum cliente voltar para ele, a Central baixa na hora.
+    const srcComp = path.join(dir, "componentes");
+    if (!fs.existsSync(path.join(srcComp, "node_modules", "baileys"))) throw new Error("Faltam os componentes da Central (componentes\\node_modules). Rode preparar-motor.cmd. Instalador não gerado.");
+    fs.cpSync(srcComp, path.join(app, "componentes"), { recursive: true, dereference: true });
+    {
+      const limpar = (p) => { try { for (const ent of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, ent.name); if (ent.isDirectory()) { if ([".github", ".git", "test", "tests", "docs", "doc", "example", "examples", "benchmark", "benchmarks", ".cache"].includes(ent.name.toLowerCase())) { try { fs.rmSync(f, { recursive: true, force: true }); } catch {} } else limpar(f); } else if (/\.(map|d\.ts|tsbuildinfo)$/.test(ent.name)) { try { fs.rmSync(f, { force: true }); } catch {} } } } catch {} };
+      limpar(path.join(app, "componentes", "node_modules"));
     }
     const name = M.appName;
     const exeDest = path.join(app, `${name}.exe`);
@@ -606,7 +549,6 @@ Name: "desktop"; Description: "Criar atalho na área de trabalho"
 Name: "autostart"; Description: "Ligar junto com o Windows (o agente fica pronto para rotinas e mensagens)"
 Name: "ollama"; Description: "Configurar IA Local Offline (Ollama + Llama 3.2 leve para rodar sem internet)"; Check: not ModoLoja
 [Registry]
-Root: HKCU; Subkey: "Software\\Google\\Chrome\\NativeMessagingHosts\\ai.openclaw.browser_bootstrap"; ValueType: string; ValueData: "{app}\\ai.openclaw.browser_bootstrap.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\\Google\\Chrome\\Extensions\\adkfapjngbpkfmmijfmjghgfcjkmjnpa"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers"; ValueType: string; ValueName: "{app}\\runtime\\node.exe"; ValueData: "~ HIGHDPIAWARE"; Flags: uninsdeletevalue
 [Files]
@@ -626,6 +568,7 @@ Filename: "{win}\\explorer.exe"; Parameters: """{app}\\{#Nome}.exe"""; Flags: no
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ""${kill("{app}").replace(/\{ /g, "{{ ").replace(/"/g, '""')}"""; Flags: runhidden; RunOnceId: "Parar"
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\\motor"
+Type: filesandordirs; Name: "{app}\\componentes"
 Type: files; Name: "{app}\\registro.txt"
 [Code]
 // /LOJA: instalação feita pela Microsoft Store. Nada é baixado durante a instalação (sem o Ollama)
@@ -748,19 +691,18 @@ Fazer 138 140 $env:CDA_O4 $false
     const lf = (t) => t.replace(/\r\n/g, "\n");
     const w = (rel, t, mode) => { const p = path.join(out, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, lf(t)); if (mode) fs.chmodSync(p, mode); };
     const name = M.appName.replace(/["\n\r]/g, "");
-    w("app/Dockerfile", `# Computador na nuvem de cada cliente: o agente completo, com navegador, Python e o motor já instalados.
+    w("app/Dockerfile", `# Computador na nuvem de cada cliente: o agente da Central, com navegador e Python.
 FROM node:24-bookworm-slim
-ARG MOTOR_VERSAO=latest
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\
       chromium fonts-liberation fonts-noto-color-emoji fonts-dejavu-core ca-certificates python3 python3-pip git curl \\
     && rm -rf /var/lib/apt/lists/*
-RUN useradd -m -u 10001 app && mkdir -p /dados /opt/motor && chown app:app /dados
-WORKDIR /opt/motor
-RUN npm install "openclaw@\${MOTOR_VERSAO}" --omit=dev --no-fund --no-audit && npm cache clean --force
+RUN useradd -m -u 10001 app && mkdir -p /dados && chown app:app /dados
 WORKDIR /app
 COPY . /app
+# componentes da Central (WhatsApp, voz, QR) para Linux
+RUN cd /app/componentes && rm -rf node_modules && npm install --omit=dev --no-fund --no-audit --ignore-scripts && npm cache clean --force
 ENV CDA_NUVEM=1 CDA_DATA=/dados CDA_HOST=0.0.0.0 PORT=4173 NO_OPEN=1 \\
-    CDA_CHROME=/usr/bin/chromium CDA_MOTOR_PKG=/opt/motor NODE_ENV=production
+    CDA_CHROME=/usr/bin/chromium NODE_ENV=production
 USER app
 VOLUME /dados
 EXPOSE 4173

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-export function criarWhatsAppEmpresa({ DATA, MOTOR_DIR, log = () => {} }) {
+export function criarWhatsAppEmpresa({ DATA, MOTOR_DIR, aoNovo = () => {}, log = () => {} }) {
   const BASE = path.join(DATA, "dados", "whatsapp-empresa");
   const AUTH = path.join(BASE, "acesso");
   const MSGS = path.join(BASE, "mensagens.jsonl");
@@ -106,6 +106,7 @@ export function criarWhatsAppEmpresa({ DATA, MOTOR_DIR, log = () => {} }) {
     if (!k.fromMe && msg.pushName && !nomes[ehGrupo(chat) ? deN : chatN]) guardarNome(ehGrupo(chat) ? deN : chatN, msg.pushName);
     if (msgs.has(id)) return;
     msgs.set(id, r); gravar(r);
+    if (origem !== "historico") { try { aoNovo(chatN); } catch {} }
   }
 
   function nomeDe(jid) {
@@ -163,15 +164,15 @@ export function criarWhatsAppEmpresa({ DATA, MOTOR_DIR, log = () => {} }) {
 
   // ---------------- conexão ----------------
   function acharBaileys() {
-    const raiz = path.join(MOTOR_DIR, "casa", ".openclaw", "npm", "projects");
-    const cands = [];
+    const raiz = path.join(MOTOR_DIR, "casa", ".central", "npm", "projects");
+    const cands = [path.join(path.dirname(MOTOR_DIR), "componentes", "node_modules", "baileys")];
     try { for (const d of fs.readdirSync(raiz)) if (/whatsapp/i.test(d)) cands.push(path.join(raiz, d, "node_modules", "@openclaw", "whatsapp", "node_modules", "baileys"), path.join(raiz, d, "node_modules", "baileys")); } catch {}
     cands.push(path.join(MOTOR_DIR, "node_modules", "baileys"));
     for (const c of cands) { const f = path.join(c, "lib", "index.js"); if (fs.existsSync(f)) return f; }
     return "";
   }
   async function qrDataUrl(txt) {
-    if (!qrcodeMod) { const f = path.join(MOTOR_DIR, "node_modules", "qrcode", "lib", "index.js"); qrcodeMod = (await import(pathToFileURL(f).href)); qrcodeMod = qrcodeMod.default || qrcodeMod; }
+    if (!qrcodeMod) { const proprio = path.join(path.dirname(MOTOR_DIR), "componentes", "node_modules", "qrcode", "lib", "index.js"); const f = fs.existsSync(proprio) ? proprio : path.join(MOTOR_DIR, "node_modules", "qrcode", "lib", "index.js"); qrcodeMod = (await import(pathToFileURL(f).href)); qrcodeMod = qrcodeMod.default || qrcodeMod; }
     return await qrcodeMod.toDataURL(txt, { margin: 2, scale: 8 });
   }
   async function versaoAtual(B) {
@@ -310,6 +311,35 @@ export function criarWhatsAppEmpresa({ DATA, MOTOR_DIR, log = () => {} }) {
     return `Enviado pelo WhatsApp da empresa para ${nomes[jid] || l[0].ultima?.nome || nomeDe(jid)}${telefoneDe(jid) ? " (" + telefoneDe(jid) + ")" : ""}: "${texto.slice(0, 200)}"`;
   }
 
+  // ---------------- Caixa de entrada da Central (só leitura + resposta digitada pelo dono) ----------------
+  const ID = (chat) => "wae:" + chat;
+  function resumoCaixa(c) {
+    const u = c.ultima;
+    const nome = nomes[c.chat] || (u && !u.eu && !ehGrupo(c.chat) ? u.nome : "") || nomeDe(c.chat);
+    return { id: ID(c.chat), channel: "wa-empresa", contact: ehGrupo(c.chat) ? "grupo" : telefoneDe(c.chat), name: (ehGrupo(c.chat) ? "👥 " : "") + nome, human: false,
+      // só conta como "não lida" conversa de cliente (não grupo) com mensagem dele nas últimas 24 h
+      unread: u && !u.eu && !ehGrupo(c.chat) && Date.now() - u.t * 1000 < 86400000 ? (c.semResposta || 0) : 0,
+      last: u ? { from: u.eu ? "humano" : "cliente", text: (u.tipo !== "texto" ? "[" + u.tipo + "] " : "") + (u.texto || ""), at: u.t * 1000 } : null };
+  }
+  function caixa(quantidade = 80) { carregar(); return resumoChats().slice(0, quantidade).map(resumoCaixa); }
+  function resumoDe(chat) { carregar(); const c = resumoChats().find((x) => x.chat === chat); return c ? resumoCaixa(c) : null; }
+  function conversaCaixa(id) {
+    carregar();
+    const chat = String(id || "").replace(/^wae:/, "");
+    const c = resumoChats().find((x) => x.chat === chat); if (!c) throw new Error("conversa não encontrada");
+    const grupo = ehGrupo(chat);
+    const lista = [...msgs.values()].filter((m) => m.chat === chat).sort((a, b) => a.t - b.t);
+    const messages = lista.slice(-200).map((m) => ({ from: m.eu ? "humano" : "cliente", at: m.t * 1000,
+      text: (grupo && !m.eu ? (nomes[m.de] || m.nome || nomeDe(m.de)) + ": " : "") + (m.tipo !== "texto" ? "[" + m.tipo + "] " : "") + (m.texto || "") }));
+    return { ...resumoCaixa(c), unread: 0, messages };
+  }
+  // O dono digitou a resposta na Caixa de entrada: é a confirmação dele.
+  async function responderCaixa(id, texto) {
+    const chat = String(id || "").replace(/^wae:/, "");
+    await enviar({ conversa: chat, texto, confirmado: true });
+    return resumoDe(chat);
+  }
+
   async function rota(p, metodo, b) {
     if (p === "/api/whatsapp-empresa" && metodo === "GET") return status();
     if (p === "/api/whatsapp-empresa/conectar") { if (W.estado === "erro") W.estado = "desligado"; ligar(); for (let i = 0; i < 40 && !W.qr && W.estado !== "conectado" && W.estado !== "erro"; i++) await new Promise(r => setTimeout(r, 500)); return status(); }
@@ -334,5 +364,5 @@ export function criarWhatsAppEmpresa({ DATA, MOTOR_DIR, log = () => {} }) {
     }
     return null;
   }
-  return { iniciar, ligar, desconectar, status, rota, conversas, ler, buscar, enviar };
+  return { iniciar, ligar, desconectar, status, rota, conversas, ler, buscar, enviar, caixa, conversaCaixa, responderCaixa, resumoDe };
 }

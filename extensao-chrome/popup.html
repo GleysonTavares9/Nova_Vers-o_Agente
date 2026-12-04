@@ -1,98 +1,30 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Central de Agentes</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        font:
-          13px/1.4 system-ui,
-          sans-serif;
-      }
-      body {
-        width: 280px;
-        margin: 0;
-        padding: 16px;
-        background: #17191d;
-        color: #f5f7fa;
-      }
-      header {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        margin-bottom: 14px;
-      }
-      img {
-        width: 24px;
-        height: 24px;
-      }
-      h1 {
-        margin: 0;
-        font-size: 15px;
-      }
-      .card {
-        border: 1px solid #343941;
-        border-radius: 10px;
-        padding: 12px;
-        background: #202329;
-      }
-      .row {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-        margin-top: 8px;
-      }
-      .muted {
-        color: #aeb5c0;
-      }
-      #status {
-        margin: 0;
-        font-weight: 600;
-      }
-      button {
-        width: 100%;
-        margin-top: 12px;
-        padding: 8px 10px;
-        border: 0;
-        border-radius: 8px;
-        font: inherit;
-        cursor: pointer;
-      }
-      #tabAction {
-        background: #1f8f5f;
-        color: white;
-        font-weight: 600;
-      }
-      #settings {
-        background: transparent;
-        color: #cbd2dc;
-        border: 1px solid #40464f;
-      }
-      .hidden {
-        display: none;
-      }
-      #error {
-        margin: 9px 0 0;
-        color: #3ddc97;
-      }
-    </style>
-  </head>
-  <body>
-    <header>
-      <img src="icons/icon32.png" alt="" />
-      <h1>Central de Agentes</h1>
-    </header>
-    <main class="card">
-      <p id="status">Verificando conexão…</p>
-      <div id="pairedDetails" class="hidden">
-        <div class="row"><span class="muted">Access</span><span id="accessMode">—</span></div>
-        <button id="tabAction" type="button" class="hidden"></button>
-      </div>
-      <p id="error" class="hidden"></p>
-      <button id="settings" type="button">Configurações</button>
-    </main>
-    <script type="module" src="popup.js"></script>
-  </body>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Central de Agentes</title>
+<style>
+  body { width: 300px; margin: 0; padding: 16px; font: 13px/1.45 system-ui, "Segoe UI", sans-serif; background: #f5f7f6; color: #1b1f1d; }
+  header { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+  header img { width: 26px; height: 26px; } h1 { font-size: 15px; margin: 0; }
+  .card { background: #fff; border: 1px solid #dfe5e2; border-radius: 12px; padding: 14px; }
+  .linha { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .sw { position: relative; width: 44px; height: 24px; flex: none; }
+  .sw input { opacity: 0; width: 0; height: 0; }
+  .sw span { position: absolute; inset: 0; background: #c9d1cd; border-radius: 99px; transition: .2s; cursor: pointer; }
+  .sw span:before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .sw input:checked + span { background: #1f8f5f; } .sw input:checked + span:before { transform: translateX(20px); }
+  #st { margin: 10px 0 0; font-weight: 600; } .ok { color: #1f8f5f; } .aviso { color: #b45309; } .off { color: #6b7280; }
+  p.m { color: #5b6560; margin: 10px 0 0; font-size: 12px; }
+</style>
+</head>
+<body>
+  <header><img src="icons/icon48.png" alt="" /><h1>Central de Agentes</h1></header>
+  <div class="card">
+    <div class="linha"><b>Deixar o agente usar este Chrome</b><label class="sw"><input type="checkbox" id="lig" /><span></span></label></div>
+    <p id="st" class="off">Desligado</p>
+    <p class="m">Ligado, o agente pode abrir e usar abas deste Chrome com as suas contas — e a Central ainda pede sua autorização antes de começar. As abas que ele usa ficam no grupo verde <b>Central</b>. Desligue quando quiser.</p>
+  </div>
+  <script src="popup.js"></script>
+</body>
 </html>

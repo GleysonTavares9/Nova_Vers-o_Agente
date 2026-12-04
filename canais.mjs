@@ -12,7 +12,7 @@ import { createKnowledgeBase } from "./conhecimento.mjs";
 const GRAPH = process.env.CENTRAL_GRAPH_URL || "https://graph.facebook.com/v21.0";
 const WEBHOOK_PORT = Number(process.env.CDA_WEBHOOK_PORT || 4174);
 
-export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, saveConfig, broadcast, fetchT, brand, search, readPage }) {
+export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, saveConfig, broadcast, fetchT, brand, search, readPage, agenteNovo = () => null, proprio = () => null, telegramEnviar = null }) {
   const DATA = path.join(dir, "canais");
   fs.mkdirSync(DATA, { recursive: true });
   const knowledge = createKnowledgeBase({ dir, broadcast });
@@ -25,9 +25,9 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
   function patchWhatsAppBrand() {
     const brandName = (brand && brand.appName ? brand.appName() : "") || process.env.CDA_APP_NAME || "Central de Agentes";
     const roots = [
-      path.join(dir, "motor", "casa", ".openclaw"),
+      path.join(dir, "motor", "casa", ".central"),
       path.join(dir, "motor", "node_modules", "openclaw"),
-      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".openclaw"),
+      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".central"),
       path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "node_modules", "openclaw")
     ];
     for (const r of roots) {
@@ -149,7 +149,7 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
     for (const bDir of baseDirs) {
       try {
         const ocDir = path.join(bDir, "motor", "node_modules", "openclaw");
-        const waPkgDir = path.join(bDir, "motor", "casa", ".openclaw", "npm", "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp");
+        const waPkgDir = path.join(bDir, "motor", "casa", ".central", "npm", "projects", "openclaw-whatsapp-290d7f7427", "node_modules", "@openclaw", "whatsapp");
         if (fs.existsSync(waPkgDir) && fs.existsSync(ocDir)) {
           const pkgJsonPath = path.join(waPkgDir, "package.json");
           const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
@@ -171,10 +171,10 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
       } catch {}
     }
 
-    // Configurar openclaw.json para dmPolicy="allowlist" (nunca responder contatos aleatórios nem mandar códigos para clientes)
+    // Configurar central.json para dmPolicy="allowlist" (nunca responder contatos aleatórios nem mandar códigos para clientes)
     const openclawConfigs = [
-      path.join(dir, "motor", "casa", ".openclaw", "openclaw.json"),
-      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".openclaw", "openclaw.json")
+      path.join(dir, "motor", "casa", ".central", "central.json"),
+      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".central", "central.json")
     ];
     for (const opc of openclawConfigs) {
       if (fs.existsSync(opc)) {
@@ -256,6 +256,8 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
   // Cada consulta abre 3 comandos do OpenClaw (segundos cada): guarda o resultado por 20 s e junta pedidos simultâneos.
   let stCache = null, stAt = 0, stFlight = null;
   async function personalStatus(fresh) {
+    // Agente anterior em espera: os canais do dono são os próprios da Central.
+    const pr = proprio(); if (pr) return { available: true, proprio: true, whatsapp: { proprio: true, connected: false }, telegram: pr.telegram(), pending: [] };
     if (motor.useExisting || !motor.status().installed || !motor.status().configured) return { available: false, reason: motor.useExisting ? "existing" : "motor" };
     // Só consulta com o motor já conectado: cada consulta abre o programa do motor, e se isso acontece enquanto ele
     // ainda está ligando, os dois disputam os mesmos arquivos e o WhatsApp não carrega.
@@ -268,8 +270,8 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
   async function personalStatusNow() {
     let waOnDisk = null;
     const credPaths = [
-      path.join(dir, "motor", "casa", ".openclaw", "credentials", "whatsapp", "default", "creds.json"),
-      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".openclaw", "credentials", "whatsapp", "default", "creds.json")
+      path.join(dir, "motor", "casa", ".central", "credentials", "whatsapp", "default", "creds.json"),
+      path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".central", "credentials", "whatsapp", "default", "creds.json")
     ];
     for (const cp of credPaths) {
       if (fs.existsSync(cp)) {
@@ -317,7 +319,7 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
     patchWhatsAppBrand();
     // Clique de novo logo depois de ler o QR Code: o WhatsApp ainda está terminando de ligar (leva até 2 min).
     // Antes isso apagava a conexão nova e pedia outro QR Code. Agora, se o acesso foi gravado há pouco, só espera.
-    for (const cp of [path.join(dir, "motor", "casa", ".openclaw", "credentials", "whatsapp", "default", "creds.json"), path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".openclaw", "credentials", "whatsapp", "default", "creds.json")]) {
+    for (const cp of [path.join(dir, "motor", "casa", ".central", "credentials", "whatsapp", "default", "creds.json"), path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".central", "credentials", "whatsapp", "default", "creds.json")]) {
       try { const st = fs.statSync(cp); if (Date.now() - st.mtimeMs < 10 * 60000 && JSON.parse(fs.readFileSync(cp, "utf8"))?.me?.id) return { connected: true, message: "WhatsApp conectado. Pode mandar mensagem em 1 minuto." }; } catch {}
     }
     const start = () => ocReq("web.login.start", { channel: "whatsapp", force: true, timeoutMs: 30000 }, 45000);
@@ -363,22 +365,24 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
   }
   const cleanErr = (s) => String(s || "").replace(/\[openclaw\]\s*/gi, "").replace(/For help, run `?openclaw doctor`?\./gi, "").replace(/openclaw doctor\s*(--\w+)?/gi, "diagnóstico").replace(/openclaw/gi, "motor").trim();
   async function telegram(token) { stAt = 0; stCache = null;
-    needMotor();
     const t = String(token || "").trim();
     if (!/^\d{5,}:[\w-]{20,}$/.test(t)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC…).");
+    if (proprio()) return await proprio().salvarTelegram(t);
+    needMotor();
     const r = await motor.cli(["channels", "add", "--channel", "telegram", "--token", t], { timeout: 120000 });
     if (!r.ok) throw new Error("O Telegram não aceitou: " + cleanErr(r.out).slice(-200));
     await restartMotor();
     return { ok: true };
   }
   async function removeChannel(ch) { stAt = 0; stCache = null;
+    if (ch === "telegram" && proprio()) return await proprio().removerTelegram();
     needMotor();
     if (!["whatsapp", "telegram"].includes(ch)) throw new Error("canal desconhecido");
     if (ch === "whatsapp") {
       try { await ocReq("channels.logout", { channel: "whatsapp" }, 20000); } catch {}
       const credPaths = [
-        path.join(dir, "motor", "casa", ".openclaw", "credentials", "whatsapp"),
-        path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".openclaw", "credentials", "whatsapp")
+        path.join(dir, "motor", "casa", ".central", "credentials", "whatsapp"),
+        path.join(process.env.LOCALAPPDATA || "", "Programs", "Central-de-Agentes", "motor", "casa", ".central", "credentials", "whatsapp")
       ];
       for (const cp of credPaths) {
         try { fs.rmSync(cp, { recursive: true, force: true }); } catch {}
@@ -495,7 +499,7 @@ export function createChannels({ dir, motor, ocReq, ocState, ocOn, chat, cfg, sa
     const cleanContact = String(contact || "").replace(/\D/g, "");
     const cleanOwner = String(B.waOwner || "").replace(/\D/g, "");
     const _normBr = (v) => String(v || "").replace(/\D/g, "").replace(/^55(\d{2})9(\d{8})$/, "55$1$2");
-    const isOwner = Boolean(cleanOwner && cleanContact && (cleanContact === cleanOwner || _normBr(cleanContact) === _normBr(cleanOwner)));
+    const isOwner = channel === "whatsapp" && Boolean(cleanOwner && cleanContact && (cleanContact === cleanOwner || _normBr(cleanContact) === _normBr(cleanOwner)));
     const isPcCommand = isOwner && (
       /planilha|download|arquivo|excel|computador|pc|leia|ler|acesse|acessar|buscar|relat[oó]rio|faturamento|resumo|vendas|financeiro|aba|\.xlsx|\.csv|\.xls/i.test(text)
       || c.messages.some(m => m.from === "cliente" && /planilha|download|arquivo|excel/i.test(m.text))
@@ -534,7 +538,15 @@ Pedido do dono:
 `;
   async function ownerAgentReply(c) {
     const text = c.messages.filter(m => m.from === "cliente").slice(-1)[0]?.text || "";
-    if (typeof ocReq === "function" && typeof ocState === "function" && ocState() === "connected") {
+    // Agente novo da Central (quando ligado): atende o dono direto, sem o motor antigo.
+    const novo = agenteNovo();
+    if (novo) {
+      const ack = setTimeout(() => { sendOut(c, "⏳ Recebi. Estou fazendo isso no seu computador, já te respondo.", "agente").catch(() => {}); }, 12000);
+      try { return await novo.conversar({ sessao: "caixa-dono", texto: OWNER_RULES + text, aprovar: async () => false }); }
+      catch (e) { c.messages.push({ from: "sistema", text: "O agente não respondeu (" + e.message + "). Usei a resposta simples.", at: Date.now() }); saveConv(); }
+      finally { clearTimeout(ack); }
+    }
+    else if (typeof ocReq === "function" && typeof ocState === "function" && ocState() === "connected") {
       try { return await ownerViaAgent(c, text); }
       catch (e) { c.messages.push({ from: "sistema", text: "O agente completo não respondeu (" + e.message + "). Usei a resposta simples.", at: Date.now() }); saveConv(); }
     }
@@ -713,7 +725,7 @@ Regras Obrigatórias:
       ? `Base de Conhecimento e Documentos Oficiais da empresa (use estritamente estas informações para preços, catálogos, serviços, regras e horários):\n${docsContext}\n\n${B.about ? `Informações adicionais da empresa:\n${B.about}` : ""}`
       : `Informações da empresa (use só isto; não invente preços, prazos ou políticas):\n${B.about || "(sem informações cadastradas)"}`;
 
-    const sys = `Você é o atendente virtual da empresa "${B.name || "empresa"}", respondendo clientes pelo ${c.channel === "whatsapp" ? "WhatsApp" : "Instagram"}.
+    const sys = `Você é o atendente virtual da empresa "${B.name || "empresa"}", respondendo clientes pelo ${(c.channel === "whatsapp" ? "WhatsApp" : c.channel === "telegram" ? "Telegram" : "Instagram")}.
 ${knowledgeBlock}
 Horário de atendimento humano: ${B.hours || "não informado"}.
 Regras: responda em português do Brasil, curto e cordial, como numa conversa de chat. Fale apenas sobre assuntos da empresa e do atendimento; para outros assuntos, diga com educação que só pode ajudar com a empresa. Você NÃO tem acesso a arquivos, planilhas ou pastas do computador do dono. Se o cliente perguntar sobre arquivos da máquina, diga educadamente que você é o assistente virtual da empresa e só pode ajudar com o atendimento comercial. Se o cliente pedir algo que você não sabe, uma negociação, reclamação séria, ou falar com uma pessoa, responda exatamente [[HUMANO]].`;
@@ -726,7 +738,7 @@ Regras: responda em português do Brasil, curto e cordial, como numa conversa de
   async function handoff(c, why) {
     c.human = true;
     c.messages.push({ from: "sistema", text: why + " O robô ficou pausado nesta conversa.", at: Date.now() });
-    saveConv(); broadcast({ type: "inbox", conv: convSummary(c), alert: `${c.name} precisa de atendimento humano (${c.channel === "whatsapp" ? "WhatsApp" : "Instagram"})` });
+    saveConv(); broadcast({ type: "inbox", conv: convSummary(c), alert: `${c.name} precisa de atendimento humano (${(c.channel === "whatsapp" ? "WhatsApp" : c.channel === "telegram" ? "Telegram" : "Instagram")})` });
     const msg = B.hours ? `Vou chamar uma pessoa da equipe para te atender. Nosso horário é ${B.hours}.` : "Vou chamar uma pessoa da equipe para te atender. Aguarde um pouco, por favor.";
     await sendOut(c, msg, "agente").catch(() => {});
   }
@@ -749,6 +761,15 @@ Regras: responda em português do Brasil, curto e cordial, como numa conversa de
   }
   async function sendOut(c, text, from) {
     let r;
+    if (c.channel === "telegram") {
+      // Telegram: sai pelo bot da Central (canal próprio).
+      let erro = "";
+      try { if (!telegramEnviar) throw new Error("Telegram não configurado"); await telegramEnviar(c.contact, text); } catch (e) { erro = e.message || "falha ao enviar"; }
+      c.messages.push({ from, text, at: Date.now(), failed: erro || undefined });
+      saveConv(); broadcast({ type: "inbox", conv: convSummary(c) });
+      if (erro) throw new Error(erro);
+      return;
+    }
     if (c.channel === "whatsapp") {
       if (!B.waToken || !B.waPhoneNumberId) throw new Error("WhatsApp oficial não configurado");
       r = await fetchT(`${GRAPH}/${B.waPhoneNumberId}/messages`, { method: "POST", headers: { authorization: "Bearer " + B.waToken, "content-type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", to: c.contact, type: "text", text: { body: text.slice(0, 4000) } }) }, 30000);

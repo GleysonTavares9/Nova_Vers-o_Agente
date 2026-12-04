@@ -42,9 +42,8 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
     FALA.p = (async () => {
       fs.mkdirSync(dirF, { recursive: true });
       for (const x of fs.readdirSync(dirF)) if (x !== seq + ".mp3") { try { fs.rmSync(path.join(dirF, x), { force: true }); } catch {} }
-      const { createRequire } = await import("node:module");
-      const reqM = createRequire(path.join(DATA, "motor", "package.json"));
-      const { EdgeTTS } = await import((await import("node:url")).pathToFileURL(reqM.resolve("node-edge-tts")).href);
+      const { carregarComponente } = await import("./componentes.mjs");
+      const { EdgeTTS } = await carregarComponente(DATA, "node-edge-tts");
       await new EdgeTTS({ voice: v.voz, lang: "pt-BR", outputFormat: "audio-24khz-48kbitrate-mono-mp3", pitch: v.pitch, rate: v.rate, timeout: 90000 }).ttsPromise(t, f);
       if (FALA.seq === seq) FALA.pronto = true;
     })().catch((e) => { log("fala: " + (e?.message || e)); try { fs.rmSync(f, { force: true }); } catch {} });
