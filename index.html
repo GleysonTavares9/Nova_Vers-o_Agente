@@ -533,9 +533,21 @@ button{cursor:pointer}
 .bib{max-width:1100px}.bib-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.bib-top h2{margin:0;flex:1;min-width:160px}.bib-q{border:1px solid var(--line-2);border-radius:10px;padding:8px 12px;min-width:240px;background:var(--panel)}.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:10px;overflow:hidden}.seg button{border:0;background:transparent;padding:7px 12px;font-size:13px}.seg button.on{background:var(--sunken);font-weight:600}
 .bib-abas{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}.bib-abas button{border:0;background:transparent;border-radius:9px;padding:7px 12px;font-size:14px;color:var(--muted)}.bib-abas button.on{background:var(--sunken);color:var(--ink,#111);font-weight:600}.bib-abas i{font-style:normal;font-size:11px;opacity:.7}
 .bib-g h4{font-size:13px;font-weight:600;color:var(--muted);margin:16px 4px 6px}.bib-g h4 i{font-style:normal;opacity:.6;font-weight:400}.bib-lista{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bib-fold{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:12px}
+.bib-fh{display:flex;align-items:center;gap:10px;padding:11px 14px;background:var(--sunken);cursor:pointer;user-select:none}
+.bib-fh:hover{background:color-mix(in srgb,var(--sunken) 75%,var(--line))}
+.bib-fh .bib-chev{font-size:11px;color:var(--muted);width:14px;text-align:center;transition:transform .15s}
+.bib-fold.closed .bib-chev{transform:rotate(-90deg)}
+.bib-fold.closed .bib-fb{display:none}
+.bib-fh b{font-size:14px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bib-fh small{color:var(--muted);font-size:12px;white-space:nowrap}
+.bib-bar{display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:10px;background:var(--panel);border:1px solid var(--line-2);border-radius:12px;flex-wrap:wrap}
+.bib-bar b{font-size:13px;flex:1}
+.bib-chk{width:16px;height:16px;accent-color:var(--blue);cursor:pointer;flex:none}
 .bib-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}.bib-row:last-child{border-bottom:0}.bib-row:hover{background:var(--sunken)}.bib-ic{width:34px;height:34px;border-radius:9px;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c);display:grid;place-items:center;font-size:10px;font-weight:700;text-transform:uppercase;flex:0 0 34px}
-.bib-tx{flex:1;min-width:0;display:flex;flex-direction:column}.bib-tx b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bib-tx small{color:var(--muted);font-size:12px}.bib-h{color:var(--muted);font-size:12px}.bib-ac{display:flex;gap:6px}
-.bib-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.bib-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:8px}.bib-card:hover{box-shadow:var(--shadow)}.bib-card b{font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bib-card small{color:var(--muted);font-size:12px}
+.bib-tx{flex:1;min-width:0;display:flex;flex-direction:column}.bib-tx b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bib-tx small{color:var(--muted);font-size:12px}.bib-h{color:var(--muted);font-size:12px}.bib-ac{display:flex;gap:6px;align-items:center}
+.bib-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;padding:12px}.bib-card{position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:8px}.bib-card:hover{box-shadow:var(--shadow)}.bib-card b{font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bib-card small{color:var(--muted);font-size:12px}
+.bib-cdel{position:absolute;top:12px;right:12px;width:26px;height:26px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:12px;display:grid;place-items:center;opacity:0;transition:opacity .15s}.bib-card:hover .bib-cdel{opacity:1}.bib-cdel:hover{color:var(--bad);border-color:var(--bad)}
 .bib-th{height:110px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,transparent) center/cover no-repeat;display:grid;place-items:center;color:var(--c);font-weight:700;text-transform:uppercase}.bib-th.foto i{display:none}.bib-vazio{padding:40px;text-align:center;border:1px dashed var(--line-2);border-radius:14px}
 .media-chip{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line-2);background:var(--panel);border-radius:12px;padding:8px 12px;margin:6px 6px 0 0}.media-chip b{font-weight:500}.media-chip small{color:var(--muted)}
 .plug-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:-4px 0 14px}.plug-abas{display:inline-flex;gap:4px;background:var(--sunken);border-radius:12px;padding:4px}.plug-abas button{border:0;background:transparent;border-radius:9px;padding:7px 14px;font-size:14px;color:var(--muted)}.plug-abas button.on{background:var(--panel);color:var(--ink,#111);font-weight:600;box-shadow:var(--shadow)}
@@ -1611,7 +1623,7 @@ function render() {
 }
 
 // ---------- BIBLIOTECA: tudo o que o agente produziu (arquivos do computador da Central) ----------
-const BIB = { itens: null, aba: "todos", q: "", grade: false, carregando: false, thumbs: {} };
+const BIB = { itens: null, aba: "todos", q: "", grade: false, modo: "pasta", fechados: {}, sel: new Set(), carregando: false, thumbs: {} };
 const BIB_ABAS = [["todos", "Todos"], ["documento", "Texto e PDF"], ["site", "Sites"], ["slides", "Slides"], ["planilha", "Planilhas"], ["imagem", "Imagens"], ["video", "Vídeos"], ["audio", "Áudio"], ["app", "Aplicativos"], ["outro", "Outros"]];
 const BIB_COR = { documento: "#2563eb", site: "#0f766e", slides: "#ea580c", planilha: "#16a34a", imagem: "#d97706", video: "#7c3aed", audio: "#db2777", app: "#0284c7", outro: "#6b7280" };
 const BIB_EXT_TIPO = { mov: "video", webm: "video", m4a: "audio", ogg: "audio", svg: "imagem", doc: "documento", xls: "planilha", ppt: "slides", htm: "site", pdf: "documento", docx: "documento", txt: "documento", md: "documento", html: "site", pptx: "slides", xlsx: "planilha", csv: "planilha", png: "imagem", jpg: "imagem", jpeg: "imagem", gif: "imagem", webp: "imagem", mp4: "video", mp3: "audio", wav: "audio", apk: "app", zip: "outro" };
@@ -1631,27 +1643,114 @@ async function carregarBib(forcar) {
   try { BIB.itens = (await api("/api/biblioteca")).itens || []; } catch (e) { BIB.itens = BIB.itens || []; toast("Não consegui ler a biblioteca: " + e.message); }
   BIB.carregando = false; if (S.page === "biblioteca") render();
 }
+function bibPastaNome(p) {
+  if (!p) return "Meus arquivos";
+  if (/^envios$/i.test(p)) return "Arquivos enviados";
+  if (/^projetos$/i.test(p)) return "Pacotes e ZIPs de projetos";
+  if (/^temp$/i.test(p)) return "Temporários e entregas";
+  return p.replace(/\s*-\s*[a-z0-9]{4}$/i, "").trim() || p;
+}
+function bibFmtKb(kb) { return kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : kb + " KB"; }
+function bibIdsDoItem(x) { return [x.id, ...(Array.isArray(x.extras) ? x.extras : [])]; }
+async function bibApagarLista(ids, rotulo) {
+  if (!ids.length) return;
+  if (!confirm(`Apagar ${rotulo}? Isso remove o(s) arquivo(s) do computador.`)) return;
+  try {
+    const r = await api("/api/biblioteca/apagar", { ids });
+    for (const id of ids) BIB.sel.delete(id);
+    if (Array.isArray(r.itens)) BIB.itens = r.itens;
+    else await carregarBib(true);
+    toast(r.apagados > 1 ? `${r.apagados} arquivos apagados.` : "Arquivo apagado.");
+    if (S.page === "biblioteca") render();
+  } catch (e) { toast("Não consegui apagar: " + e.message); }
+}
 function renderBiblioteca(v) {
   if (!BIB.itens) carregarBib();
   const todos = BIB.itens || []; const q = BIB.q.trim().toLowerCase();
-  const lista = todos.filter((x) => (BIB.aba === "todos" || x.tipo === BIB.aba) && (!q || (x.nome + " " + x.pasta).toLowerCase().includes(q)));
-  const grupos = []; for (const x of lista) { const g = bibDia(x.data); const ult = grupos[grupos.length - 1]; if (ult && ult.g === g) ult.l.push(x); else grupos.push({ g, l: [x] }); }
+  const lista = todos.filter((x) => (BIB.aba === "todos" || x.tipo === BIB.aba) && (!q || (x.nome + " " + bibPastaNome(x.pasta)).toLowerCase().includes(q)));
+  const grupos = [];
+  if (BIB.modo === "pasta") {
+    const mapa = new Map();
+    for (const x of lista) {
+      const g = bibPastaNome(x.pasta);
+      if (!mapa.has(g)) { const o = { g, l: [], kb: 0, maxData: x.data }; mapa.set(g, o); grupos.push(o); }
+      const o = mapa.get(g); o.l.push(x); o.kb += x.kb || 0; if (x.data > o.maxData) o.maxData = x.data;
+    }
+    grupos.sort((a, b) => b.maxData - a.maxData);
+  } else {
+    for (const x of lista) {
+      const g = bibDia(x.data);
+      const ult = grupos[grupos.length - 1];
+      if (ult && ult.g === g) { ult.l.push(x); ult.kb += x.kb || 0; }
+      else grupos.push({ g, l: [x], kb: x.kb || 0, maxData: x.data });
+    }
+  }
   const qs = (x) => "id=" + encodeURIComponent(x.id);
-  const linha = (x) => `<div class="bib-row"><span class="bib-ic" style="--c:${BIB_COR[x.tipo] || "#6b7280"}">${esc(x.ext.slice(0, 4))}</span>
-    <span class="bib-tx"><b title="${esc(x.nome)}">${esc(x.nome)}</b><small>${esc(x.pasta || "Meus arquivos")} · ${x.kb >= 1024 ? (x.kb / 1024).toFixed(1) + " MB" : x.kb + " KB"}</small></span>
+  const selVisiveis = lista.filter((x) => BIB.sel.has(x.id));
+  const linha = (x) => `<div class="bib-row">
+    <input class="bib-chk" type="checkbox" data-bib-chk="${esc(x.id)}" ${BIB.sel.has(x.id) ? "checked" : ""} aria-label="Selecionar ${esc(x.nome)}">
+    <span class="bib-ic" style="--c:${BIB_COR[x.tipo] || "#6b7280"}">${esc(x.ext.slice(0, 4))}</span>
+    <span class="bib-tx"><b title="${esc(x.nome)}">${esc(x.nome)}</b><small>${BIB.modo === "pasta" ? bibDia(x.data) : esc(bibPastaNome(x.pasta))} · ${bibFmtKb(x.kb)}</small></span>
     <span class="bib-h">${new Date(x.data).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
-    <span class="bib-ac">${BIB_VER.has(x.ext) ? `<button class="btn sm" type="button" data-bib-ver="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}">Ver</button>` : ""}<button class="btn sm" type="button" data-bib-baixar="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}">Baixar</button></span></div>`;
-  const card = (x) => `<button type="button" class="bib-card" data-bib-${BIB_VER.has(x.ext) ? "ver" : "baixar"}="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}"><span class="bib-th" ${x.tipo === "imagem" ? `data-bib-th="${esc(qs(x))}"` : ""} style="--c:${BIB_COR[x.tipo] || "#6b7280"}"><i>${esc(x.ext.slice(0, 4))}</i></span><b title="${esc(x.nome)}">${esc(x.nome)}</b><small>${esc(x.pasta || "Meus arquivos")}</small></button>`;
-  v.innerHTML = `<div class="page bib"><div class="bib-top"><h2>Biblioteca</h2><input class="bib-q" id="bibQ" type="search" placeholder="Buscar arquivos" value="${esc(BIB.q)}">
-      <button class="icon-btn" type="button" id="bibAtual" title="Atualizar" aria-label="Atualizar">⟳</button><span class="seg"><button type="button" class="${BIB.grade ? "" : "on"}" id="bibLista">Lista</button><button type="button" class="${BIB.grade ? "on" : ""}" id="bibGrade">Grade</button></span></div>
+    <span class="bib-ac">${BIB_VER.has(x.ext) ? `<button class="btn sm" type="button" data-bib-ver="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}">Ver</button>` : ""}<button class="btn sm" type="button" data-bib-baixar="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}">Baixar</button><button class="btn sm danger" type="button" data-bib-del="${esc(x.id)}" title="Apagar arquivo">Apagar</button></span></div>`;
+  const card = (x) => `<div class="bib-card"><button type="button" class="bib-cdel" data-bib-del="${esc(x.id)}" title="Apagar ${esc(x.nome)}" aria-label="Apagar ${esc(x.nome)}">✕</button><button type="button" style="border:0;background:transparent;padding:0;text-align:left;display:flex;flex-direction:column;gap:4px;width:100%" data-bib-${BIB_VER.has(x.ext) ? "ver" : "baixar"}="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}"><span class="bib-th" ${x.tipo === "imagem" ? `data-bib-th="${esc(qs(x))}"` : ""} style="--c:${BIB_COR[x.tipo] || "#6b7280"}"><i>${esc(x.ext.slice(0, 4))}</i></span><b title="${esc(x.nome)}">${esc(x.nome)}</b><small>${bibFmtKb(x.kb)} · ${bibDia(x.data)}</small></button></div>`;
+  const corpoGrupo = (g, idx) => {
+    const k = BIB.modo + ":" + g.g;
+    const fechado = BIB.fechados[k] != null ? !!BIB.fechados[k] : (BIB.modo === "pasta" && !q && idx >= 3);
+    const bodyHtml = BIB.grade ? `<div class="bib-grade">${g.l.map(card).join("")}</div>` : `<div class="bib-lista" style="border:0;border-radius:0">${g.l.map(linha).join("")}</div>`;
+    return `<div class="bib-fold${fechado ? " closed" : ""}" data-bib-fk="${esc(k)}">
+      <div class="bib-fh" data-bib-tog="${esc(k)}">
+        <span class="bib-chev">▾</span>
+        <b title="${esc(g.g)}">${BIB.modo === "pasta" ? "📁 " : ""}${esc(g.g)}</b>
+        <small>${g.l.length} ${g.l.length === 1 ? "arquivo" : "arquivos"} · ${bibFmtKb(g.kb)} · ${bibDia(g.maxData)}</small>
+        <button class="btn sm danger" type="button" data-bib-delg="${idx}" title="Apagar todos os arquivos deste grupo">Apagar grupo</button>
+      </div>
+      <div class="bib-fb">${bodyHtml}</div>
+    </div>`;
+  };
+  v.innerHTML = `<div class="page bib"><div class="bib-top"><h2>Biblioteca</h2><input class="bib-q" id="bibQ" type="search" placeholder="Buscar por arquivo ou projeto" value="${esc(BIB.q)}">
+      <button class="icon-btn" type="button" id="bibAtual" title="Atualizar" aria-label="Atualizar">⟳</button>
+      <span class="seg"><button type="button" class="${BIB.modo === "pasta" ? "on" : ""}" id="bibPorPasta">Pastas</button><button type="button" class="${BIB.modo === "data" ? "on" : ""}" id="bibPorData">Data</button></span>
+      <span class="seg"><button type="button" class="${BIB.grade ? "" : "on"}" id="bibLista">Lista</button><button type="button" class="${BIB.grade ? "on" : ""}" id="bibGrade">Grade</button></span></div>
     <div class="bib-abas">${BIB_ABAS.map(([id, n]) => { const c = id === "todos" ? todos.length : todos.filter((x) => x.tipo === id).length; return c || id === "todos" ? `<button type="button" class="${BIB.aba === id ? "on" : ""}" data-bib-aba="${id}">${n}${id !== "todos" ? ` <i>${c}</i>` : ""}</button>` : ""; }).join("")}</div>
-    ${!BIB.itens ? `<div class="row"><span class="spin"></span><span class="hint">Lendo os arquivos…</span></div>` : !lista.length ? `<div class="bib-vazio"><b>${todos.length ? "Nada encontrado." : "Ainda não há arquivos."}</b><p class="hint">Tudo o que o agente criar — planilhas, documentos, sites, imagens, vídeos, APKs e projetos — aparece aqui.</p></div>`
-      : grupos.map((g) => `<div class="bib-g"><h4>${esc(g.g)} <i>${g.l.length}</i></h4>${BIB.grade ? `<div class="bib-grade">${g.l.map(card).join("")}</div>` : `<div class="bib-lista">${g.l.map(linha).join("")}</div>`}</div>`).join("")}</div>`;
+    ${selVisiveis.length ? `<div class="bib-bar"><b>${selVisiveis.length} ${selVisiveis.length === 1 ? "arquivo selecionado" : "arquivos selecionados"}</b><button class="btn sm" type="button" id="bibLimparSel">Desmarcar</button><button class="btn sm danger" type="button" id="bibApagarSel">Apagar selecionados</button></div>` : ""}
+    ${!BIB.itens ? `<div class="row"><span class="spin"></span><span class="hint">Lendo os arquivos…</span></div>` : !lista.length ? `<div class="bib-vazio"><b>${todos.length ? "Nada encontrado." : "Ainda não há arquivos."}</b><p class="hint">Tudo o que o agente criar — planilhas, documentos, sites, imagens, vídeos, APKs e projetos — aparece aqui organizado por pasta.</p></div>`
+      : grupos.map(corpoGrupo).join("")}</div>`;
   const qEl = v.querySelector("#bibQ"); qEl.oninput = () => { BIB.q = qEl.value; const pos = qEl.selectionStart; render(); const n = document.getElementById("bibQ"); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} };
   v.querySelector("#bibAtual").onclick = () => carregarBib(true);
+  v.querySelector("#bibPorPasta").onclick = () => { BIB.modo = "pasta"; render(); };
+  v.querySelector("#bibPorData").onclick = () => { BIB.modo = "data"; render(); };
   v.querySelector("#bibLista").onclick = () => { BIB.grade = false; render(); };
   v.querySelector("#bibGrade").onclick = () => { BIB.grade = true; render(); };
   v.querySelectorAll("[data-bib-aba]").forEach((b) => b.onclick = () => { BIB.aba = b.dataset.bibAba; render(); });
+  v.querySelectorAll("[data-bib-tog]").forEach((h) => h.onclick = (e) => {
+    if (e.target.closest("button")) return;
+    const k = h.dataset.bibTog;
+    const cardEl = h.closest(".bib-fold");
+    const estaFechado = cardEl.classList.contains("closed");
+    BIB.fechados[k] = !estaFechado;
+    cardEl.classList.toggle("closed", !estaFechado);
+  });
+  v.querySelectorAll("[data-bib-chk]").forEach((c) => c.onchange = () => {
+    if (c.checked) BIB.sel.add(c.dataset.bibChk); else BIB.sel.delete(c.dataset.bibChk);
+    render();
+  });
+  const btnLimpar = v.querySelector("#bibLimparSel"); if (btnLimpar) btnLimpar.onclick = () => { BIB.sel.clear(); render(); };
+  const btnApSel = v.querySelector("#bibApagarSel"); if (btnApSel) btnApSel.onclick = () => {
+    const ids = selVisiveis.flatMap(bibIdsDoItem);
+    bibApagarLista(ids, `${selVisiveis.length} arquivo(s) selecionado(s)`);
+  };
+  v.querySelectorAll("[data-bib-del]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const x = lista.find((it) => it.id === b.dataset.bibDel); if (!x) return;
+    bibApagarLista(bibIdsDoItem(x), `"${x.nome}"`);
+  });
+  v.querySelectorAll("[data-bib-delg]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const g = grupos[Number(b.dataset.bibDelg)]; if (!g) return;
+    const ids = g.l.flatMap(bibIdsDoItem);
+    bibApagarLista(ids, `todos os ${g.l.length} arquivos de "${g.g}"`);
+  });
   v.querySelectorAll("[data-bib-ver]").forEach((b) => b.onclick = () => bibAbrir(b.dataset.bibVer, b.dataset.bibNome, true));
   v.querySelectorAll("[data-bib-baixar]").forEach((b) => b.onclick = () => bibAbrir(b.dataset.bibBaixar, b.dataset.bibNome, false));
   v.querySelectorAll("[data-bib-th]").forEach(async (el) => { const k = el.dataset.bibTh; try { BIB.thumbs[k] ||= URL.createObjectURL(await bibBlob(k + "&ver=1")); el.style.backgroundImage = `url(${BIB.thumbs[k]})`; el.classList.add("foto"); } catch {} });

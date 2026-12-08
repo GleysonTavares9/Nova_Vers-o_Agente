@@ -765,6 +765,7 @@ const BIB_TIPOS = { pdf: "documento", doc: "documento", docx: "documento", txt: 
   html: "site", htm: "site", ppt: "slides", pptx: "slides", odp: "slides", xls: "planilha", xlsx: "planilha", csv: "planilha", ods: "planilha",
   png: "imagem", jpg: "imagem", jpeg: "imagem", gif: "imagem", webp: "imagem", svg: "imagem", mp4: "video", mov: "video", webm: "video", mkv: "video",
   mp3: "audio", wav: "audio", ogg: "audio", m4a: "audio", apk: "app", aab: "app", zip: "outro", json: "outro" };
+const BIB_LIXO = /^(package(-lock)?\.json|notas\.md|leia-?me\.md|readme\.md|skill\.md|robots\.txt|sitemap\.xml|banner\.html|favicon\.(svg|ico|png)|cena[_-]?\d+\.mp4|clipe\d+\.mp4|quadro\d+\.png|combined\.mp4|juntos\.mp4)$/i;
 function bibListar() {
   const itens = []; const vistos = new Set();
   for (const raiz of BIB_RAIZES()) {
@@ -779,17 +780,57 @@ function bibListar() {
         if (temp && !(BIB_FINAL.has(tipo) || ext === "pdf" || ext === "docx" || ext === "zip")) continue;
         if (ext === "json" && !/entrega|resultado|relat/i.test(e.name)) continue;
         if (raiz !== FILES_DIR && ["md", "txt"].includes(ext)) continue; // na área de trabalho do agente, texto solto é rascunho
-        if (/^(package(-lock)?\.json|notas\.md|leia-?me\.md|readme\.md)$/i.test(e.name)) continue;
+        if (BIB_LIXO.test(e.name)) continue;
         let st; try { st = fs.statSync(p); } catch { continue; } if (!st.size) continue;
         const real = path.resolve(p).toLowerCase(); if (vistos.has(real)) continue; vistos.add(real);
         const rel = path.relative(raiz, p).split(path.sep);
-        const pasta = rel.length > 1 ? rel[rel[0] === "projetos" && rel.length > 2 ? 1 : 0] : "";
-        itens.push({ id: Buffer.from(path.resolve(p)).toString("base64url"), nome: e.name, ext, tipo, pasta, kb: Math.max(1, Math.round(st.size / 1024)), data: st.mtimeMs });
+        const ehProj = rel[0] === "projetos" && rel.length > 2;
+        const pasta = rel.length > 1 ? (ehProj ? rel[1] : rel[0]) : "";
+        const prio = ehProj ? 3 : pasta === "projetos" ? 2 : pasta === "envios" ? 1 : 0;
+        itens.push({ id: Buffer.from(path.resolve(p)).toString("base64url"), nome: e.name, ext, tipo, pasta, kb: Math.max(1, Math.round(st.size / 1024)), data: st.mtimeMs, _prio: prio });
       }
     };
     andar(raiz, 0);
   }
-  return itens.sort((a, b) => b.data - a.data).slice(0, 600);
+  // Remove cópias duplicadas (ex.: mesmo arquivo salvo em projetos/site-locavia e também copiado em meus-arquivos/<tarefa>)
+  itens.sort((a, b) => (b._prio - a._prio) || (b.data - a.data));
+  const unicos = []; const porAssin = new Map();
+  for (const x of itens) {
+    const k = `${x.nome.toLowerCase()}|${x.kb}`;
+    const ant = porAssin.get(k);
+    if (ant && Math.abs(ant.data - x.data) < 15 * 60000) {
+      (ant.extras ||= []).push(x.id);
+      if (x.data > ant.data) ant.data = x.data;
+      continue;
+    }
+    const { _prio, ...limpo } = x;
+    porAssin.set(k, limpo);
+    unicos.push(limpo);
+  }
+  return unicos.sort((a, b) => b.data - a.data).slice(0, 600);
+}
+function bibApagar(ids) {
+  const lista = Array.isArray(ids) ? ids : [ids];
+  let apagados = 0; const dirs = new Set();
+  for (const id of lista) {
+    const f = bibCaminho(id, null);
+    if (!f) continue;
+    try {
+      fs.rmSync(f, { force: true });
+      apagados++;
+      dirs.add(path.dirname(f));
+    } catch {}
+  }
+  // Limpa subpastas que ficaram vazias dentro das raízes da biblioteca (nunca apaga as raízes em si)
+  const raizes = BIB_RAIZES().map((r) => path.resolve(r).toLowerCase());
+  for (const d of dirs) {
+    let cur = path.resolve(d);
+    for (let i = 0; i < 3; i++) {
+      if (raizes.includes(cur.toLowerCase()) || /[\\/](projetos|envios|temp)$/i.test(cur)) break;
+      try { if (fs.readdirSync(cur).length === 0) { fs.rmdirSync(cur); cur = path.dirname(cur); } else break; } catch { break; }
+    }
+  }
+  return apagados;
 }
 function bibCaminho(id, caminho) {
   let p = ""; try { p = caminho ? path.resolve(String(caminho)) : path.resolve(Buffer.from(String(id || ""), "base64url").toString("utf8")); } catch { return null; }
@@ -1992,6 +2033,12 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/missoes" && req.method === "GET") { const m = motorNovoForcado(); return send(res, 200, { missoes: m?.missoes?.lista() || [] }); }
     if (p === "/api/missoes/parar" && req.method === "POST") { const b = await readBody(req); const m = motorNovoForcado(); return send(res, 200, { ok: !!m?.missoes?.parar(String(b.id || "")) }); }
     if (p === "/api/biblioteca" && req.method === "GET") return send(res, 200, { itens: bibListar() });
+    if (p === "/api/biblioteca/apagar" && req.method === "POST") {
+      const b = await readBody(req);
+      const ids = Array.isArray(b.ids) ? b.ids : b.id ? [b.id] : [];
+      const apagados = bibApagar(ids);
+      return send(res, 200, { ok: true, apagados, itens: bibListar() });
+    }
     if (p === "/api/biblioteca/arquivo" && req.method === "GET") {
       const f = bibCaminho(u.searchParams.get("id"), u.searchParams.get("caminho")); if (!f) return send(res, 404, { error: "arquivo não encontrado" });
       const ext = path.extname(f).slice(1).toLowerCase(); const ver = u.searchParams.get("ver") === "1" && BIB_MIME[ext];
