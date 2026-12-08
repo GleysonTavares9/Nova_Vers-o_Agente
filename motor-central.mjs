@@ -40,7 +40,8 @@ export function criarMotorCentral({ DATA, MOTOR_DIR, obterIA, navegadorVisivel =
   db.exec(`CREATE TABLE IF NOT EXISTS mensagens (id INTEGER PRIMARY KEY AUTOINCREMENT, sessao TEXT NOT NULL, papel TEXT NOT NULL, conteudo TEXT NOT NULL, ts INTEGER NOT NULL);
            CREATE INDEX IF NOT EXISTS ix_sessao ON mensagens(sessao, id);`);
   const insMsg = db.prepare("INSERT INTO mensagens (sessao, papel, conteudo, ts) VALUES (?, ?, ?, ?)");
-  const selMsg = db.prepare("SELECT papel, conteudo FROM mensagens WHERE sessao = ? ORDER BY id DESC LIMIT ?");
+  const selMsg = db.prepare("SELECT id, papel, conteudo FROM mensagens WHERE sessao = ? ORDER BY id DESC LIMIT ?");
+  const selUltUserAntes = db.prepare("SELECT id, papel, conteudo FROM mensagens WHERE sessao = ? AND papel = 'user' AND id < ? ORDER BY id DESC LIMIT 1");
   const delSessao = db.prepare("DELETE FROM mensagens WHERE sessao = ?");
   const rodando = new Map(); // sessao -> { abortar }
   const filas = new Map(); // sessao -> promessa da última mensagem na fila
@@ -462,17 +463,17 @@ export function criarMotorCentral({ DATA, MOTOR_DIR, obterIA, navegadorVisivel =
     throw ultimoErro || new Error("IA indisponível");
   }
   // Nunca deixa o cliente na mão: passa pela lista inteira de IAs até 3 vezes (espera 8 s e depois 30 s entre as voltas).
-  async function pensar(mensagens, ferramentas, sinal, aoTexto, ordem = MODELOS) {
+  async function pensar(mensagens, ferramentas, sinal, aoTexto, ordem = MODELOS, esperaReservaMs = 25000) {
     let ultimo; ordem = USO.aplicarEconomia(ordem);
     for (const [volta, espera] of [[1, 0], [2, 8000], [3, 30000]]) {
       if (espera) { log(`cérebro: todas as IAs falharam; volta ${volta} em ${espera / 1000} s`); await new Promise((r, j) => { const t = setTimeout(r, espera); sinal?.addEventListener("abort", () => { clearTimeout(t); j(new Error("parado")); }, { once: true }); }); }
-      try { return await pensarUmaVolta(mensagens, ferramentas, sinal, aoTexto, ordem); }
+      try { return await pensarUmaVolta(mensagens, ferramentas, sinal, aoTexto, ordem, esperaReservaMs); }
       catch (e) { if (sinal?.aborted || e.message === "parado") throw new Error("parado"); ultimo = e; }
     }
     throw new Error("Estou com instabilidade para responder agora. Tente de novo em alguns minutos.");
   }
-  // Corrida contra lentidão: se o 1º modelo passar de 20 s (ou falhar), o modelo rápido entra junto; vale a 1ª resposta.
-  async function pensarUmaVolta(mensagens, ferramentas, sinal, aoTexto, ordem = MODELOS) {
+  // Corrida contra lentidão: em conversa comum espera 25 s; em código/criação espera 75 s para o modelo avançado não ser cortado pelo rápido.
+  async function pensarUmaVolta(mensagens, ferramentas, sinal, aoTexto, ordem = MODELOS, esperaReservaMs = 25000) {
     const [principal, ...resto] = ordem;
     const reserva = resto.includes("rapido") ? "rapido" : resto[0];
     const nome = (x) => (typeof x === "string" ? x : x?.id || "ia");
@@ -487,7 +488,7 @@ export function criarMotorCentral({ DATA, MOTOR_DIR, obterIA, navegadorVisivel =
       };
       c2.signal.addEventListener("abort", () => rej(new Error("cancelado")));
     });
-    const t = setTimeout(() => iniciarReserva("demorando"), 20000);
+    const t = setTimeout(() => iniciarReserva("demorando"), esperaReservaMs);
     const p1 = chamarModelos(mensagens, ferramentas, ligar(c1), aoTexto, [principal]).then((m) => { clearTimeout(t); c2.abort(); return m; }, (e) => { clearTimeout(t); iniciarReserva("falhou"); throw e; });
     try { return await Promise.any([p1, p2]); }
     catch { if (sinal?.aborted) throw new Error("parado"); }
@@ -499,15 +500,58 @@ export function criarMotorCentral({ DATA, MOTOR_DIR, obterIA, navegadorVisivel =
   }
 
   // ---------------- conversa ----------------
-  function historico(sessao, max = 40) {
+  function historico(sessao, max = 120) {
     const linhas = selMsg.all(sessao, max).reverse();
+    if (!linhas.length) return [];
     const msgs = [];
     for (const l of linhas) { try { msgs.push(JSON.parse(l.conteudo)); } catch {} }
-    // não começa no meio de uma chamada de ferramenta
-    while (msgs.length && (msgs[0].role === "tool" || (msgs[0].role === "assistant" && msgs[0].tool_calls))) msgs.shift();
+    // Remove apenas respostas de ferramenta órfãs no início (sem o assistant(tool_calls) correspondente).
+    while (msgs.length && msgs[0].role === "tool") msgs.shift();
+    // Se a janela começou numa chamada de ferramenta (tarefa longa > max passos), resgata o pedido do usuário que iniciou essa tarefa
+    // em vez de descartar todo o histórico da tarefa!
+    if (msgs.length && msgs[0].role !== "user") {
+      const firstId = linhas[0]?.id;
+      const prevUser = firstId != null ? selUltUserAntes.get(sessao, firstId) : null;
+      if (prevUser) {
+        try { msgs.unshift(JSON.parse(prevUser.conteudo)); } catch {}
+      } else {
+        while (msgs.length && (msgs[0].role === "tool" || (msgs[0].role === "assistant" && msgs[0].tool_calls))) msgs.shift();
+      }
+    }
+    // Se a execução anterior foi interrompida (ex.: reinício) logo após um resultado de ferramenta e o usuário mandou outra mensagem,
+    // insere um marcador de assistente entre tool e user para todos os provedores aceitarem o histórico e o agente saber onde parou.
+    const limpo = [];
+    for (const m of msgs) {
+      if (m.role === "user" && limpo.length && limpo[limpo.length - 1].role === "tool") {
+        limpo.push({ role: "assistant", content: "(Execução anterior interrompida antes da resposta final; retome exatamente de onde parou usando os arquivos e passos acima.)" });
+      }
+      limpo.push(m);
+    }
     // resultados antigos de ferramentas ficam resumidos (conversa leve e rápida)
-    const corte = msgs.length - 12;
-    return msgs.map((m, i) => (i < corte && m.role === "tool" && m.content?.length > 1500 ? { ...m, content: m.content.slice(0, 1200) + "\n…(resultado antigo resumido)" } : m));
+    const corte = limpo.length - 14;
+    return limpo.map((m, i) => {
+      if (i < corte && m.role === "tool" && m.content?.length > 1500) {
+        return { ...m, content: m.content.slice(0, 1200) + "\n…(resultado antigo resumido)" };
+      }
+      if (i < corte && m.role === "assistant" && m.tool_calls) {
+        return { ...m, tool_calls: m.tool_calls.map((tc) => compactarArgsTool(tc, 1200)) };
+      }
+      return m;
+    });
+  }
+  function compactarArgsTool(tc, lim = 800) {
+    const ar = String(tc.function?.arguments || "");
+    if (ar.length <= lim) return tc;
+    try {
+      const obj = JSON.parse(ar);
+      const out = {};
+      for (const [k, v] of Object.entries(obj)) {
+        out[k] = typeof v === "string" && v.length > 260 ? v.slice(0, 180) + `… (${v.length} chars omitidos)` : v;
+      }
+      return { ...tc, function: { ...tc.function, arguments: JSON.stringify(out) } };
+    } catch {
+      return { ...tc, function: { ...tc.function, arguments: ar.slice(0, 300) } };
+    }
   }
   const guardar = (sessao, m) => insMsg.run(sessao, m.role, JSON.stringify(m), Date.now());
 
@@ -551,7 +595,8 @@ export function criarMotorCentral({ DATA, MOTOR_DIR, obterIA, navegadorVisivel =
       const msgs = [{ role: "system", content: instrucoes(conectores, texto, sessao, grupos) }, ...historico(sessao)];
       for (let passo = 0; passo < (Number(maxPassos) || (ctx.dev ? 200 : MAX_PASSOS)); passo++) {
         compactar(msgs);
-        const m = await pensar(msgs, todas, ctrl.signal, aoTexto, modelos || ordemPara(funcao || (ctx.dev || CRIACAO_RE.test(String(texto || "")) ? "codigo" : "conversa")));
+        const ehCriacaoOuDev = !!(ctx.dev || funcao === "codigo" || funcao === "revisor" || CRIACAO_RE.test(String(texto || "")));
+        const m = await pensar(msgs, todas, ctrl.signal, aoTexto, modelos || ordemPara(funcao || (ehCriacaoOuDev ? "codigo" : "conversa")), ehCriacaoOuDev ? 75000 : 25000);
         const resp = { role: "assistant", content: m.content || "", ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) };
         msgs.push(resp); guardar(sessao, resp);
         if (!m.tool_calls?.length) { log(`motor próprio: ${sessao} respondeu em ${((Date.now() - t0) / 1000).toFixed(1)} s (${passo} passos)`); const fim = String(m.content || "").trim() || "Pronto."; aprender(fim); return fim; }
@@ -580,7 +625,7 @@ export function criarMotorCentral({ DATA, MOTOR_DIR, obterIA, navegadorVisivel =
     for (let i = 1; i < corte; i++) {
       const m = msgs[i];
       if (m.role === "tool" && String(m.content).length > 700) msgs[i] = { ...m, content: String(m.content).slice(0, 500) + "\n…(resultado antigo resumido)" };
-      else if (m.role === "assistant" && m.tool_calls) msgs[i] = { ...m, tool_calls: m.tool_calls.map((tc) => { const ar = String(tc.function?.arguments || ""); return ar.length > 800 ? { ...tc, function: { ...tc.function, arguments: JSON.stringify({ resumo: "(argumentos longos omitidos: " + ar.length + " caracteres)" }) } } : tc; }) };
+      else if (m.role === "assistant" && m.tool_calls) msgs[i] = { ...m, tool_calls: m.tool_calls.map((tc) => compactarArgsTool(tc, 800)) };
     }
   }
   function parar(sessao) { rodando.get(sessao)?.abortar(); }

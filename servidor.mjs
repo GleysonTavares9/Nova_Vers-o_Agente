@@ -1837,12 +1837,16 @@ async function ocConnect() {
 }
 
 /* ---------------- Routes ---------------- */
-let PAGE = null;
+let PAGE = null, PAGE_MTIME = 0;
 function page() {
-  if (!PAGE || process.env.DEV) {
-    const body = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
+  const idx = path.join(DIR, "index.html");
+  let mt = 0;
+  try { mt = fs.statSync(idx).mtimeMs; } catch {}
+  if (!PAGE || process.env.DEV || (mt && mt !== PAGE_MTIME)) {
+    const body = fs.readFileSync(idx, "utf8");
     const name = brand.appName() || "Central de Agentes";
     PAGE = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#121e19"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="${name}"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/marca/logo.png"><link rel="apple-touch-icon" href="/marca/logo.png"><style>[hidden]{display:none!important}body{margin:0;height:100dvh;overscroll-behavior-y:none}</style><script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}</script></head><body>${body}</body></html>`;
+    PAGE_MTIME = mt;
   }
   return PAGE;
 }
