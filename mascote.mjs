@@ -156,6 +156,25 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
 
   // ---------- rotas ----------
   const PNG_RE = /^\/mascote\/([a-z]+)\/([a-z]+)_(\d{1,2})\.png$/;
+  const PNG_HD_RE = /^\/mascote\/hd\/([a-z0-9-]{2,30})\/([A-Za-z]{2,20})_(\d{1,2})\.png$/;
+  const ESCALA_HD = 12; // quadros grandes e nítidos (desenho ponto a ponto ampliado sem borrar) para o app do celular
+  // Quadros em alta resolução (app do celular): gerados uma vez em <dados>/mascote/hd.
+  let gerandoHd = null;
+  function quadrosHd() {
+    if (gerandoHd) return gerandoHd;
+    const dir = path.join(PASTA, "hd"), marca = path.join(dir, "versao.txt");
+    let ok = false; try { ok = fs.readFileSync(marca, "utf8").trim() === VERSAO_QUADROS + "-" + ESCALA_HD; } catch {}
+    if (ok) return (gerandoHd = Promise.resolve(true));
+    fs.mkdirSync(dir, { recursive: true });
+    gerandoHd = gerarPngs(dir, ESCALA_HD).then(() => { fs.writeFileSync(marca, VERSAO_QUADROS + "-" + ESCALA_HD); log("quadros HD gerados"); return true; })
+      .catch((e) => { log("falha ao gerar quadros HD: " + e.message); gerandoHd = null; return false; });
+    return gerandoHd;
+  }
+  // O que o app do celular precisa para desenhar o mascote animado.
+  function estadoPublico() {
+    const s = atual(); const mm = MASCOTES.find((x) => x.id === cfg.id) || MASCOTES[0];
+    return { id: mm.id, nome: mm.nome, frase: mm.frase || "", estado: s.estado, balao: s.balao, anim: ANIM, quadros: "/mascote/hd/" + mm.id + "/" };
+  }
   function arquivo(u, res, req) {
     const mf = u.pathname.match(/^\/mascote\/fala\/(\d{1,9})\.mp3$/);
     if (mf) { // a fala só sai para a janela do mascote, neste computador
@@ -164,6 +183,16 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
       if (!local || Number(mf[1]) !== FALA.seq) { nao(); return true; }
       if (!FALA.pronto) { res.writeHead(202, { "content-type": "text/plain" }); res.end("gerando"); return true; } // a janela tenta de novo
       try { const b = fs.readFileSync(FALA.f); res.writeHead(200, { "content-type": "audio/mpeg", "cache-control": "no-store", "content-length": b.length }); res.end(b); } catch { nao(); }
+      return true;
+    }
+    const hd = u.pathname.match(PNG_HD_RE);
+    if (hd) {
+      if (!MASCOTES.some((x) => x.id === hd[1]) || !ANIM[hd[2]]) return false;
+      const fh = path.join(PASTA, "hd", hd[1], `${hd[2]}_${hd[3]}.png`);
+      quadrosHd().then(() => {
+        try { const b = fs.readFileSync(fh); res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" }); res.end(b); }
+        catch { res.writeHead(404, { "content-type": "text/plain" }); res.end("não encontrado"); }
+      });
       return true;
     }
     const m = u.pathname.match(PNG_RE);
@@ -221,5 +250,5 @@ export function criarMascote({ DIR, DATA, porta, nomeApp, ocReq, temJanela, avis
   }
 
   const vozAtual = () => ({ ...(VOZ_MASC[cfg.id] || VOZ_MASC.verdinho), mascote: (MASCOTES.find((x) => x.id === cfg.id) || MASCOTES[0]).nome });
-  return { iniciar, parar, evento, ocupado, rota, arquivo, quadros, vozAtual };
+  return { iniciar, parar, evento, ocupado, rota, arquivo, quadros, vozAtual, estadoPublico };
 }

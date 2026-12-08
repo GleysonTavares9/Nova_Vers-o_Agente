@@ -116,8 +116,8 @@ export function criarNavegador({ DATA, MOTOR_DIR, PASTA_TEMP, visivel = () => tr
     abrindo = (async () => {
       const exe = acharNavegador(); if (!exe) throw new Error("Não achei o Google Chrome nem o Microsoft Edge neste computador.");
       fs.mkdirSync(perfil, { recursive: true });
-      const p = spawn(exe, [`--remote-debugging-port=${PORTA}`, "--remote-allow-origins=*", `--user-data-dir=${perfil}`, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", ...(process.platform === "win32" ? [] : ["--no-sandbox", "--disable-dev-shm-usage"]), "--disable-blink-features=AutomationControlled", "--start-maximized", ...(visivel() ? [] : ["--headless=new", "--window-size=1366,900"]), "about:blank"], { detached: true, stdio: "ignore", windowsHide: false });
-      p.unref(); abriuEscondido = !visivel();
+      const p = spawn(exe, [`--remote-debugging-port=${PORTA}`, "--remote-allow-origins=*", `--user-data-dir=${perfil}`, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", ...(process.platform === "win32" ? [] : ["--no-sandbox", "--disable-dev-shm-usage"]), "--start-maximized", ...(visivel() ? [] : ["--headless=new", "--window-size=1366,900"]), "about:blank"], { detached: true, stdio: "ignore", windowsHide: false });
+      p.unref(); abriuEscondido = !visivel(); abriuEle = true;
       for (let i = 0; i < 40; i++) { await espera(300); if (await ligado()) { log("navegador próprio ligado (" + path.basename(exe) + ")"); return; } }
       throw new Error("O navegador não abriu a tempo.");
     })().finally(() => { abrindo = null; });
@@ -179,14 +179,14 @@ export function criarNavegador({ DATA, MOTOR_DIR, PASTA_TEMP, visivel = () => tr
   }
 
   // Uma única ferramenta com várias ações (mais simples para o cérebro escolher).
-  let ocioso = null, abriuEscondido = false;
+  let ocioso = null, abriuEscondido = false, abriuEle = false; // abriuEle: a Central abriu esta janela (então pode fechar)
   function marcarUso() {
     clearTimeout(ocioso);
     ocioso = setTimeout(async () => {
-      if (!abriuEscondido) return;
+      if (!abriuEle) return; // janela que já estava aberta antes: não mexo
       try { const v = await json("/json/version"); const pb = await new Pagina(v.webSocketDebuggerUrl).abrir(); await pb.enviar("Browser.close").catch(() => {}); pb.fechar(); } catch {}
-      pag?.fechar(); pag = null; alvoId = null; abriuEscondido = false; log("navegador do agente fechado por falta de uso");
-    }, 20 * 60000);
+      pag?.fechar(); pag = null; alvoId = null; abriuEscondido = false; abriuEle = false; log("navegador do agente fechado por falta de uso");
+    }, (abriuEscondido ? 20 : 10) * 60000); // janela visível parada some em 10 min (os logins ficam guardados no perfil)
     ocioso.unref?.();
   }
   // ---------- o Chrome do dono (pela extensão) ----------

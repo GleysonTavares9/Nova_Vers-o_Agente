@@ -22,7 +22,7 @@ function dpapi(modo, texto) {
   });
 }
 
-export function criarConectoresRemotos({ DATA, porta, nomeApp = () => "Central de Agentes", log = () => {} }) {
+export function criarConectoresRemotos({ DATA, porta, nomeApp = () => "Central de Agentes", retornoPublico = () => "", log = () => {} }) {
   const DIR = path.join(DATA, "dados", "conectores");
   const ARQ = path.join(DIR, "acessos.dpapi");
   fs.mkdirSync(DIR, { recursive: true });
@@ -68,27 +68,31 @@ export function criarConectoresRemotos({ DATA, porta, nomeApp = () => "Central d
     return { authorization_endpoint: `${a.origin}/authorize`, token_endpoint: `${a.origin}/token`, registration_endpoint: `${a.origin}/register`, adivinhado: true };
   }
 
-  async function iniciarLogin(id, def) {
+  // remoto = o dono está conectando pelo celular/outro lugar: o serviço devolve para o endereço público da Central.
+  async function iniciarLogin(id, def, { remoto = false } = {}) {
     if (!def?.url) return { ok: false, error: "Esse conector não tem endereço." };
+    const pub = (() => { try { const u = String(retornoPublico() || "").replace(/\/+$/, ""); return /^https:\/\//.test(u) ? u + "/conector-retorno" : ""; } catch { return ""; } })();
+    const RET = remoto && pub ? pub : RETORNO;
+    const RETORNOS = pub ? [RETORNO, pub] : [RETORNO];
     const st = { inicio: Date.now(), fim: false, ok: false, erro: "", url: "" };
     logins.set(id, st);
     try {
       const as = await descobrir(def.url);
       const ac = await carregar();
-      let cliente = ac[id]?.cliente && ac[id]?.as?.token_endpoint === as.token_endpoint && ac[id]?.retorno === RETORNO ? ac[id].cliente : null;
+      let cliente = ac[id]?.cliente && ac[id]?.as?.token_endpoint === as.token_endpoint && (ac[id]?.retornos || [ac[id]?.retorno]).includes(RET) ? ac[id].cliente : null;
       if (!cliente) {
         if (!as.registration_endpoint) throw new Error("Esse serviço não permite conectar aplicativos automaticamente.");
-        const { r, j } = await obterJson(as.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: nomeApp(), redirect_uris: [RETORNO], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) });
+        const { r, j } = await obterJson(as.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: nomeApp(), redirect_uris: RETORNOS, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) });
         if (!r.ok || !j?.client_id) throw new Error(as.adivinhado || r.status >= 500 ? "O serviço não respondeu agora (pode estar fora do ar). Tente de novo mais tarde." : r.status === 401 || r.status === 403 || r.status === 404 ? "Esse serviço ainda não aceita conectar aplicativos novos automaticamente." : "O serviço recusou o cadastro da Central (" + r.status + ").");
         cliente = { client_id: j.client_id, ...(j.client_secret ? { client_secret: j.client_secret } : {}) };
       }
       const verificador = b64url(crypto.randomBytes(32));
       const desafio = b64url(crypto.createHash("sha256").update(verificador).digest());
       const state = b64url(crypto.randomBytes(16));
-      const q = new URLSearchParams({ response_type: "code", client_id: cliente.client_id, redirect_uri: RETORNO, code_challenge: desafio, code_challenge_method: "S256", state, resource: def.url });
+      const q = new URLSearchParams({ response_type: "code", client_id: cliente.client_id, redirect_uri: RET, code_challenge: desafio, code_challenge_method: "S256", state, resource: def.url });
       const escopos = def.escopos || "";
       if (escopos) q.set("scope", escopos);
-      Object.assign(st, { url: as.authorization_endpoint + (as.authorization_endpoint.includes("?") ? "&" : "?") + q.toString(), state, verificador, cliente, as, def });
+      Object.assign(st, { retorno: RET, retornos: RETORNOS, url: as.authorization_endpoint + (as.authorization_endpoint.includes("?") ? "&" : "?") + q.toString(), state, verificador, cliente, as, def });
       // expira em 10 min sem aprovação
       setTimeout(() => { if (!st.fim) { st.fim = true; st.erro = "O tempo para aprovar acabou. Tente de novo."; } }, 10 * 60000).unref?.();
       return { ok: true, url: st.url };
@@ -96,12 +100,12 @@ export function criarConectoresRemotos({ DATA, porta, nomeApp = () => "Central d
   }
 
   async function trocarCodigo(id, st, code) {
-    const corpo = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: RETORNO, client_id: st.cliente.client_id, code_verifier: st.verificador, resource: st.def.url });
+    const corpo = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: st.retorno || RETORNO, client_id: st.cliente.client_id, code_verifier: st.verificador, resource: st.def.url });
     if (st.cliente.client_secret) corpo.set("client_secret", st.cliente.client_secret);
     const { r, j } = await obterJson(st.as.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
     if (!r.ok || !j?.access_token) throw new Error("O serviço não liberou o acesso (" + (j?.error_description || j?.error || r.status) + ").");
     const ac = await carregar();
-    ac[id] = { url: st.def.url, retorno: RETORNO, cliente: st.cliente, as: { token_endpoint: st.as.token_endpoint }, token: { access_token: j.access_token, refresh_token: j.refresh_token || ac[id]?.token?.refresh_token || "", expira: j.expires_in ? Date.now() + Number(j.expires_in) * 1000 : 0 } };
+    ac[id] = { url: st.def.url, retorno: st.retorno || RETORNO, retornos: st.retornos || [RETORNO], cliente: st.cliente, as: { token_endpoint: st.as.token_endpoint }, token: { access_token: j.access_token, refresh_token: j.refresh_token || ac[id]?.token?.refresh_token || "", expira: j.expires_in ? Date.now() + Number(j.expires_in) * 1000 : 0 } };
     await salvar(); sessoes.delete(id);
     st.fim = true; st.ok = true; st.erro = "";
     log("conector " + id + ": conectado");

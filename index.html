@@ -518,27 +518,67 @@ button{cursor:pointer}
 .ext-step-num{width:22px;height:22px;border-radius:50%;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0;margin-top:2px}
 .ext-code-box{background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-family:var(--f-mono);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;word-break:break-all}
 .vis-btn{border:1px solid var(--line,#d6dcd8);background:transparent;border-radius:999px;padding:4px 10px;font-size:12px;color:inherit;opacity:.8;cursor:pointer;white-space:nowrap}.vis-btn[aria-pressed="true"]{background:#14532d;color:#fff;border-color:transparent;opacity:1}
+.cxlogo{width:44px;height:44px;flex:0 0 44px;border-radius:12px;background:#fff;border:1px solid var(--line,#e5e7eb);display:grid;place-items:center;overflow:hidden}.cxlogo img{width:28px;height:28px;object-fit:contain}.cxlogo b{font-size:18px;color:#555}
+.ico{display:block;flex:0 0 auto}.nav .ni{display:grid;place-items:center;width:20px;height:20px}.nav .ni .ico{color:var(--muted)}.nav button[aria-current="page"] .ni .ico,.nav button:hover .ni .ico{color:var(--ink,#111)}.new .ico{display:inline-block;vertical-align:-3px}.icon-btn .ico{margin:auto}.h-ic{display:flex;align-items:center;gap:8px}.h-ic .ico{color:var(--muted)}
+.nav-g{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:10px 10px 3px;font-weight:600}.navtop{display:flex;align-items:center;gap:10px;border:0;background:transparent;border-radius:9px;padding:7px 10px;margin:0 8px;font-size:14px;text-align:left;width:calc(100% - 16px)}.navtop:hover{background:var(--sunken)}.navtop[aria-current="true"]{background:var(--panel);box-shadow:var(--shadow);font-weight:500}.navtop .ico{color:var(--muted)}.side .search[hidden]{display:none}.side .nav{border-top:0;padding-top:0}.side .nav-sep{border-top:1px solid var(--line);margin:6px 8px 0}
+.bib{max-width:1100px}.bib-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.bib-top h2{margin:0;flex:1;min-width:160px}.bib-q{border:1px solid var(--line-2);border-radius:10px;padding:8px 12px;min-width:240px;background:var(--panel)}.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:10px;overflow:hidden}.seg button{border:0;background:transparent;padding:7px 12px;font-size:13px}.seg button.on{background:var(--sunken);font-weight:600}
+.bib-abas{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}.bib-abas button{border:0;background:transparent;border-radius:9px;padding:7px 12px;font-size:14px;color:var(--muted)}.bib-abas button.on{background:var(--sunken);color:var(--ink,#111);font-weight:600}.bib-abas i{font-style:normal;font-size:11px;opacity:.7}
+.bib-g h4{font-size:13px;font-weight:600;color:var(--muted);margin:16px 4px 6px}.bib-g h4 i{font-style:normal;opacity:.6;font-weight:400}.bib-lista{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bib-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}.bib-row:last-child{border-bottom:0}.bib-row:hover{background:var(--sunken)}.bib-ic{width:34px;height:34px;border-radius:9px;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c);display:grid;place-items:center;font-size:10px;font-weight:700;text-transform:uppercase;flex:0 0 34px}
+.bib-tx{flex:1;min-width:0;display:flex;flex-direction:column}.bib-tx b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bib-tx small{color:var(--muted);font-size:12px}.bib-h{color:var(--muted);font-size:12px}.bib-ac{display:flex;gap:6px}
+.bib-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.bib-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:8px}.bib-card:hover{box-shadow:var(--shadow)}.bib-card b{font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bib-card small{color:var(--muted);font-size:12px}
+.bib-th{height:110px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,transparent) center/cover no-repeat;display:grid;place-items:center;color:var(--c);font-weight:700;text-transform:uppercase}.bib-th.foto i{display:none}.bib-vazio{padding:40px;text-align:center;border:1px dashed var(--line-2);border-radius:14px}
+.media-chip{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line-2);background:var(--panel);border-radius:12px;padding:8px 12px;margin:6px 6px 0 0}.media-chip b{font-weight:500}.media-chip small{color:var(--muted)}
+.plug-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:-4px 0 14px}.plug-abas{display:inline-flex;gap:4px;background:var(--sunken);border-radius:12px;padding:4px}.plug-abas button{border:0;background:transparent;border-radius:9px;padding:7px 14px;font-size:14px;color:var(--muted)}.plug-abas button.on{background:var(--panel);color:var(--ink,#111);font-weight:600;box-shadow:var(--shadow)}
+.plug-dest{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:14px}.plug-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:14px}.plug-card:hover{box-shadow:var(--shadow)}.plug-card b{font-size:15px}.plug-card small{color:var(--muted);font-size:12.5px;line-height:1.35}.plug-st{margin-top:4px;font-size:12px;font-weight:600;color:var(--accent,#1f7a4d)}.plug-st.ok{color:#1e8e3e}.plug-flash{outline:2px solid var(--accent,#1f7a4d);outline-offset:2px;border-radius:12px;transition:outline .3s}
+.aut-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:22px}.aut-card{display:flex;flex-direction:column;gap:8px;align-items:flex-start;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:18px}.aut-card:hover{box-shadow:var(--shadow);transform:translateY(-1px)}.aut-card b{font-size:16px}.aut-card small{color:var(--muted);line-height:1.4}
+.aut-ic{width:40px;height:40px;border-radius:12px;background:var(--sunken);display:grid;place-items:center;color:var(--ink,#111)}.aut-ic.sm{width:34px;height:34px;flex:0 0 34px}.aut-form{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;margin-bottom:20px}.aut-form h3{margin:0}.aut-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}.aut-form input,.aut-form textarea,.aut-form select{border:1px solid var(--line-2);border-radius:10px;padding:8px 10px;font:inherit;color:var(--ink,#111);background:var(--panel)}.aut-form .row{gap:10px;flex-wrap:wrap;align-items:flex-end}.aut-dias{display:flex;gap:10px;flex-wrap:wrap}.aut-dias label{flex-direction:row;align-items:center;gap:4px}.aut-h{margin:8px 0 10px}
+.feed-h{display:flex;align-items:center;justify-content:space-between;margin:14px 0 10px}.feed-h h3{margin:0}.feed-ideias{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.feed-card{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px}.feed-card p{color:var(--muted);margin:0;font-size:13.5px;line-height:1.45;flex:1}.feed-em{font-size:22px}
+.reg-t{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px 14px;margin-bottom:8px}.reg-t summary{cursor:pointer;display:flex;flex-direction:column}.reg-t summary small{color:var(--muted)}.reg-sub{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);margin:10px 0 4px;font-weight:600}.reg-ac,.reg-plano{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:13px}.reg-ac code{font-size:12px;color:var(--muted)}.reg-ac li.erro b{color:var(--bad)}.reg-plano li.ok{color:var(--muted);text-decoration:line-through}.reg-a{font-size:13px}.reg-a i{color:var(--muted)}
+.expl-hero{padding:26px 28px;border-radius:20px;background:linear-gradient(135deg,var(--sunken),var(--panel));border:1px solid var(--line);margin-bottom:16px}.expl-hero h2{margin:0 0 6px;font-size:30px}.expl-hero p{margin:0;color:var(--muted);max-width:640px}
+.expl-box{border:1px solid var(--line-2);background:var(--panel);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow);margin-bottom:22px}.expl-box textarea{width:100%;border:0;outline:0;resize:vertical;font:inherit;background:transparent;color:var(--ink,#111)}.expl-box .row{gap:8px;align-items:center}.expl-box select{border:1px solid var(--line-2);border-radius:999px;padding:5px 10px;background:var(--panel);font:inherit;font-size:13px}
+.expl-chip{border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;background:color-mix(in srgb,var(--accent,#1f7a4d) 12%,transparent);color:var(--accent,#1f7a4d)}
+.expl-mod{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.expl-card{display:flex;flex-direction:column;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:16px;overflow:hidden;padding:0}.expl-card:hover{box-shadow:var(--shadow);transform:translateY(-1px)}
+.expl-cap{height:120px;display:flex;align-items:flex-end;padding:12px}.expl-cap b{color:#fff;font-size:20px;line-height:1.1;text-shadow:0 1px 8px #0004}.expl-tx{padding:10px 12px;display:flex;flex-direction:column;gap:2px}.expl-tx small{color:var(--muted)}
+.comp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:22px}.pc-card{display:grid;grid-template-columns:46px 1fr;gap:12px;align-items:start;border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:16px}.pc-ic{width:46px;height:46px;border-radius:14px;background:var(--sunken);display:grid;place-items:center;flex:0 0 46px}.pc-tx{flex:1;display:flex;flex-direction:column;gap:4px}.pc-tx small{color:var(--muted);line-height:1.4}.pc-card>.btn{grid-column:2;justify-self:start}
+.pc-st{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:600}.pc-st i{width:8px;height:8px;border-radius:50%;background:#c0c4c8}.pc-st.ok{color:#1e8e3e}.pc-st.ok i{background:#1e8e3e}
+.dif-abas{display:inline-flex;gap:2px;background:var(--sunken);border-radius:10px;padding:3px;margin:8px}.dif-abas button{border:0;background:transparent;border-radius:8px;padding:5px 12px;font-size:12.5px;color:var(--muted)}.dif-abas button.on{background:var(--panel);color:var(--ink,#111);font-weight:600;box-shadow:var(--shadow)}
+.lc.dif-mais{background:rgba(30,142,62,.12)}.lc.dif-menos{background:rgba(198,40,40,.12);text-decoration:line-through;text-decoration-color:rgba(198,40,40,.35)}.lc.dif-pula{background:var(--sunken)}
+.pc-done{display:inline-flex;align-items:center;gap:6px;color:#1e8e3e;font-size:13px;font-weight:600;padding:6px 2px 0}
+.media-prev{width:100%;max-width:520px;margin:8px 0 4px;border-radius:14px;overflow:hidden;background:var(--sunken)}.media-prev video,.media-prev img{display:block;width:100%;max-height:70vh;object-fit:contain;background:#000}.media-prev audio{width:100%}
 </style>
 
 <div class="app" id="app">
   <aside class="side" id="side">
     <div class="side-top"><span class="logo" aria-hidden="true" id="sideLogo"></span><b id="sideName">Central de Agentes</b></div>
-    <button class="new" id="newBtn" type="button"><span aria-hidden="true">＋</span> Nova tarefa</button>
-    <input class="search" id="search" type="search" placeholder="Buscar tarefas" aria-label="Buscar tarefas">
+    <button class="new" id="newBtn" type="button"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Nova tarefa</button>
+    <button type="button" class="navtop" id="navBusca"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Pesquisar</button>
+    <input class="search" id="search" type="search" placeholder="Buscar tarefas" aria-label="Buscar tarefas" hidden>
+    <button type="button" class="navtop" data-page="biblioteca" id="navBib"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h3v16H5zM10 4h3v16h-3z"/><path d="M15.2 4.9l2.9-.8 3.9 14.6-2.9.8z"/></svg>Biblioteca</button>
+    <nav class="nav" aria-label="Seções">
+      <div class="nav-g">Minha Central</div>
+      <button type="button" data-page="plugins" id="navPlugins"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 13.5v7M13.5 17h7"/></svg></span>Plugins e Habilidades<span class="badge" id="skillsBadge"></span></button>
+      <button type="button" data-page="feed" id="navFeed"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></span>Ideias e metas</button>
+      <button type="button" data-page="routines" id="navRoutines"><span class="ni" data-x="1"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a3 3 0 0 1 3 3v6.5"/><path d="M15.5 18H10a3 3 0 0 1-3-3V8.5"/></svg></span>Automações</button>
+      <button type="button" data-page="channels"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg></span>Canais</button>
+      <button type="button" data-page="memory"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg></span>Memória<span class="badge" id="memBadge"></span></button>
+      <button type="button" data-page="inbox" id="navInbox" hidden><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg></span>Caixa de entrada<span class="badge" id="inboxBadge"></span></button>
+      <button type="button" data-page="computadores" id="navComp"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>Computadores</button>
+      <div class="nav-g">Explorar</div>
+      <button type="button" data-page="sites"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg></span>Sites</button>
+      <button type="button" data-page="slides"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg></span>Slides</button>
+      <button type="button" data-page="video"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg></span>Vídeo</button>
+      <div class="nav-g">Histórico</div>
+      <button type="button" data-page="registro" id="navReg"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h9a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M10 9h6M10 13h6M10 17h3"/></svg></span>Registro</button>
+      <div class="nav-g">Conta</div>
+      <button type="button" id="navSuporte" onclick="window.open('/suporte','_blank')"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l3.5 3.5M14.5 14.5L18 18M18 6l-3.5 3.5M9.5 14.5L6 18"/></svg></span>Suporte remoto</button>
+      <button type="button" data-page="setup" id="navSetup" hidden><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg></span>Motor e segurança<span class="badge" id="setupBadge"></span></button>
+      <button type="button" data-page="plans"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg></span>Planos</button>
+      <button type="button" data-page="settings"><span class="ni"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>Configurações</button>
+    </nav>
+    <div class="nav-sep"></div>
     <div class="side-label">Tarefas</div>
     <ul class="tasks" id="tasks"></ul>
-    <nav class="nav" aria-label="Seções">
-      <button type="button" data-page="skills"><span class="ni">✦</span>Habilidades<span class="badge" id="skillsBadge"></span></button>
-      <button type="button" data-page="memory"><span class="ni">◆</span>Memória<span class="badge" id="memBadge"></span></button>
-      <button type="button" data-page="channels"><span class="ni">☏</span>Canais</button>
-      <button type="button" data-page="conectores"><span class="ni">🔌</span>Conectores</button>
-      <button type="button" data-page="routines" id="navRoutines"><span class="ni">⏱</span>Rotinas automáticas</button>
-      <button type="button" id="navSuporte" onclick="window.open('/suporte','_blank')"><span class="ni">🛠</span>Suporte remoto</button>
-      <button type="button" data-page="inbox" id="navInbox" hidden><span class="ni">✉</span>Caixa de entrada<span class="badge" id="inboxBadge"></span></button>
-      <button type="button" data-page="setup" id="navSetup" hidden><span class="ni">⚙</span>Motor e segurança<span class="badge" id="setupBadge"></span></button>
-      <button type="button" data-page="plans"><span class="ni">★</span>Planos</button>
-      <button type="button" data-page="settings"><span class="ni">⚙</span>Configurações</button>
-    </nav>
     <button class="me" id="meBtn" type="button" data-page="account">
       <span class="avatar" id="avatar">?</span>
       <span class="me-tx"><b id="meName">Sua conta</b><small><i class="dot" id="aiDot"></i><span id="aiText">Verificando IA…</span></small></span>
@@ -548,9 +588,9 @@ button{cursor:pointer}
   <div class="main" id="main">
     <section class="chat" id="chat">
       <header class="top">
-        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Abrir menu">☰</button>
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Abrir menu"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
         <h1 id="title"></h1>
-        <button class="icon-btn" id="delTask" type="button" hidden aria-label="Excluir esta conversa" title="Excluir esta conversa">🗑</button>
+        <button class="icon-btn" id="delTask" type="button" hidden aria-label="Excluir esta conversa" title="Excluir esta conversa"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg></button>
         <button class="icon-btn" id="pcBtn" type="button" hidden>Computador</button>
       </header>
       <div class="scroll" id="scroll"><div id="view"></div></div>
@@ -580,7 +620,7 @@ button{cursor:pointer}
 
     <section class="pc" id="pc" hidden aria-label="Computador do agente">
       <div class="pc-win">
-        <div class="pc-h"><b>Computador do agente</b><button class="icon-btn pc-close" id="pcClose" type="button" aria-label="Fechar">✕</button><button class="icon-btn" id="pcHide" type="button" aria-label="Recolher painel">⇥</button></div>
+        <div class="pc-h"><b>Computador do agente</b><button class="icon-btn pc-close" id="pcClose" type="button" aria-label="Fechar"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="icon-btn" id="pcHide" type="button" aria-label="Recolher painel"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h12M12 8l4 4-4 4M20 5v14"/></svg></button></div>
         <div class="pc-sub"><div class="app-ic" id="pcIc">—</div><span><b id="pcUsing">Aguardando</b><code id="pcWhat">nenhuma ação ainda</code></span></div>
         <div class="pc-tabs" role="tablist">
           <button type="button" role="tab" id="tabLive" aria-selected="true">Atividade</button>
@@ -593,6 +633,7 @@ button{cursor:pointer}
           <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Rever ações">
           <button class="live" id="liveBtn" type="button" aria-pressed="true"><i></i>ao vivo</button>
         </div>
+        <div class="pc-done" id="pcDone" hidden>✓ Tarefa concluída</div>
       </div>
     </section>
   </div>
@@ -1175,7 +1216,7 @@ function ocToolLabel(d, args) {
   return d.title || (d.name ? d.name.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ") : "Ferramenta");
 }
 const ocToolArg = (a) => String(a.url || a.targetUrl || a.text || a.selector || a.ref || a.name || "").slice(0, 120);
-function ocToolKind(name) { const n = String(name || "").toLowerCase(); if (/(exec|bash|shell|process|terminal|python|code)/.test(n)) return "code"; if (/(browser|web|fetch|search|navigate)/.test(n)) return "web"; if (/(write|edit|patch)/.test(n)) return "write"; if (/(read|file|fs|list)/.test(n)) return "read"; return "list"; }
+function ocToolKind(name) { const n = String(name || "").toLowerCase(); if (/^(editar|escrever_arquivo|escrever)$/.test(n)) return "write"; if (/^(comando|codigo|processo)$/.test(n)) return "code"; if (/^(navegador|pesquisar)$/.test(n)) return "web"; if (/^(ler_arquivo|buscar|listar)$/.test(n)) return "read"; if (/(exec|bash|shell|process|terminal|python|code)/.test(n)) return "code"; if (/(browser|web|fetch|search|navigate)/.test(n)) return "web"; if (/(write|edit|patch)/.test(n)) return "write"; if (/(read|file|fs|list)/.test(n)) return "read"; return "list"; }
 const isOcNotice = (x) => /^\s*(↪️|⚠️|ℹ️)?\s*Model Fallback/i.test(String(x || ""));
 function ocNotice(turn, text) {
   if (S.status?.owner === false) return; // cliente não vê troca de IA
@@ -1235,7 +1276,7 @@ function ocEvent(name, p) {
         const kind = ocToolKind(d.name); const args = d.args || {};
         const arg = String(args.command ?? args.cmd ?? args.url ?? args.query ?? args.path ?? args.file_path ?? (typeof args === "string" ? args : "")).slice(0, 120);
         const writeContent = args.content != null ? String(args.content) : undefined;
-        a = { ocId: id, kind, label: ocToolLabel(d, args), arg: arg || ocToolArg(args), code: kind === "code" ? arg : undefined, path: args.path || args.file_path, url: args.url, writeContent, content: kind === "write" && writeContent != null ? writeContent : undefined, running: true };
+        a = { ocId: id, tool: String(d.name || ""), kind, label: ocToolLabel(d, args), arg: arg || ocToolArg(args), code: kind === "code" ? arg : undefined, path: args.path || args.file_path || args.caminho, url: args.url, antes: args.trocar ?? args.old_string ?? args.oldText, depois: args.por ?? args.new_string ?? args.newText, anterior: kind === "write" ? t.files?.[args.path || args.file_path || args.caminho] : undefined, writeContent, content: kind === "write" && writeContent != null ? writeContent : undefined, running: true };
         // Quando o agente abre uma página no Chrome do usuário (extensão), mostra a mesma página na aba Navegador.
         if (args.url && /browser/i.test(String(d.name || ""))) api("/api/browser/mirror", { url: String(args.url) }).catch(() => {});
         t.actions.push(a); (step.actions ||= []).push(t.actions.length - 1);
@@ -1481,7 +1522,7 @@ function renderSide() {
     ul.appendChild(li);
   }
   if (!list.length) ul.innerHTML = `<li style="padding:6px 12px;font-size:13px;color:var(--muted)">${q ? "Nada encontrado." : "Nenhuma tarefa ainda."}</li>`;
-  document.querySelectorAll(".nav [data-page]").forEach(b => b.setAttribute("aria-current", S.page === b.dataset.page));
+  document.querySelectorAll(".nav [data-page], .navtop[data-page]").forEach(b => b.setAttribute("aria-current", S.page === b.dataset.page));
   $("meBtn").setAttribute("aria-current", S.page === "account");
   $("skillsBadge").textContent = S.skills.filter(s => s.on).length || "";
   $("memBadge").textContent = S.memory.length || "";
@@ -1523,7 +1564,7 @@ function render() {
   const isTask = S.page === "task" && t;
   const isChat = S.page === "home" || isTask;
   $("dock").hidden = !isChat;
-  $("title").textContent = isTask ? t.title : S.page === "home" ? "" : { skills: "Habilidades", memory: "Memória", routines: "Rotinas automáticas", plans: "Planos", account: "Conta", settings: "Configurações", setup: "Configuração", channels: "Canais", conectores: "Conectores", inbox: "Caixa de entrada" }[S.page] || "";
+  $("title").textContent = isTask ? t.title : S.page === "home" ? "" : { biblioteca: "Biblioteca", sites: "Sites", slides: "Slides", video: "Vídeo", computadores: "Computadores", plugins: "Plugins e Habilidades", feed: "Ideias e metas", registro: "Registro", skills: "Habilidades", memory: "Memória", routines: "Automações", plans: "Planos", account: "Conta", settings: "Configurações", setup: "Configuração", channels: "Canais", conectores: "Conectores", inbox: "Caixa de entrada" }[S.page] || "";
   $("pcBtn").hidden = !isTask || S.pcOpen;
   $("delTask").hidden = !isTask || !!t?.example;
   $("main").classList.toggle("with-pc", !!isTask && S.pcOpen);
@@ -1533,14 +1574,21 @@ function render() {
   if (isClient()) {
     // Cliente: só tarefas, conversas, seletor de modelo e o necessário para pagar.
     const f = S.status?.features || [];
-    const allowed = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), conectores: f.includes("canais"), routines: f.includes("rotinas"), inbox: f.includes("canais") };
+    const allowed = { plugins: f.includes("habilidades") || f.includes("canais"), skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), conectores: f.includes("canais"), routines: f.includes("rotinas"), inbox: f.includes("canais") };
     if (S.page === "plans") { S.page = "settings"; S.setSec = "cobranca"; }
     if (S.page === "setup" || (S.page in allowed && !allowed[S.page])) S.page = "home";
   }
   if (S.page === "home" || (S.page === "task" && !t)) return renderHome(v);
+  if (S.page === "biblioteca") return renderBiblioteca(v);
+  if (S.page === "skills" || S.page === "conectores") { PLUG.aba = S.page === "skills" ? "habilidades" : "conectores"; S.page = "plugins"; }
+  if (S.page === "plugins") return renderPlugins(v);
+  if (S.page === "feed") return renderFeed(v);
+  if (S.page === "registro") return renderRegistro(v);
+  if (S.page === "sites" || S.page === "slides" || S.page === "video") return renderExplorar(v, S.page);
+  if (S.page === "computadores") return renderComputadores(v);
   if (S.page === "skills") return renderSkills(v);
   if (S.page === "memory") return renderMemory(v);
-  if (S.page === "routines") { S.page = "settings"; S.setSec = "tempo"; return renderSettings(v); }
+  if (S.page === "routines") return renderAutomacoes(v);
   if (S.page === "plans") return renderPlans(v);
   if (S.page === "account") { S.page = "settings"; S.setSec = S.setSec || "conta"; }
   if (S.page === "settings") return renderSettings(v);
@@ -1550,6 +1598,249 @@ function render() {
   if (S.page === "inbox") return renderInbox(v);
   renderThread(v, t);
 }
+
+// ---------- BIBLIOTECA: tudo o que o agente produziu (arquivos do computador da Central) ----------
+const BIB = { itens: null, aba: "todos", q: "", grade: false, carregando: false, thumbs: {} };
+const BIB_ABAS = [["todos", "Todos"], ["documento", "Texto e PDF"], ["site", "Sites"], ["slides", "Slides"], ["planilha", "Planilhas"], ["imagem", "Imagens"], ["video", "Vídeos"], ["audio", "Áudio"], ["app", "Aplicativos"], ["outro", "Outros"]];
+const BIB_COR = { documento: "#2563eb", site: "#0f766e", slides: "#ea580c", planilha: "#16a34a", imagem: "#d97706", video: "#7c3aed", audio: "#db2777", app: "#0284c7", outro: "#6b7280" };
+const BIB_EXT_TIPO = { mov: "video", webm: "video", m4a: "audio", ogg: "audio", svg: "imagem", doc: "documento", xls: "planilha", ppt: "slides", htm: "site", pdf: "documento", docx: "documento", txt: "documento", md: "documento", html: "site", pptx: "slides", xlsx: "planilha", csv: "planilha", png: "imagem", jpg: "imagem", jpeg: "imagem", gif: "imagem", webp: "imagem", mp4: "video", mp3: "audio", wav: "audio", apk: "app", zip: "outro" };
+const BIB_VER = new Set(["pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "mp4", "webm", "mp3", "wav", "ogg", "m4a", "html", "htm", "txt", "md", "csv"]);
+async function bibBlob(q) { const r = await fetch("/api/biblioteca/arquivo?" + q, { headers: { "x-central": "1" } }); if (!r.ok) throw new Error("arquivo não encontrado"); return r.blob(); }
+async function bibAbrir(q, nome, ver) {
+  try { const b = await bibBlob(q + (ver ? "&ver=1" : "")); const url = URL.createObjectURL(b);
+    if (ver) window.open(url, "_blank", "noopener"); else { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { toast(e.message); }
+}
+window.bibAbrir = bibAbrir;
+function bibDia(ms) { const d = new Date(ms), h = new Date(); const dias = Math.round((new Date(h.toDateString()) - new Date(d.toDateString())) / 86400000);
+  return dias === 0 ? "Hoje" : dias === 1 ? "Ontem" : dias < 7 ? d.toLocaleDateString("pt-BR", { weekday: "long" }).replace(/^./, (c) => c.toUpperCase()) : d.toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: d.getFullYear() === h.getFullYear() ? undefined : "numeric" }); }
+async function carregarBib(forcar) {
+  if (BIB.carregando || (BIB.itens && !forcar)) return; BIB.carregando = true;
+  try { BIB.itens = (await api("/api/biblioteca")).itens || []; } catch (e) { BIB.itens = BIB.itens || []; toast("Não consegui ler a biblioteca: " + e.message); }
+  BIB.carregando = false; if (S.page === "biblioteca") render();
+}
+function renderBiblioteca(v) {
+  if (!BIB.itens) carregarBib();
+  const todos = BIB.itens || []; const q = BIB.q.trim().toLowerCase();
+  const lista = todos.filter((x) => (BIB.aba === "todos" || x.tipo === BIB.aba) && (!q || (x.nome + " " + x.pasta).toLowerCase().includes(q)));
+  const grupos = []; for (const x of lista) { const g = bibDia(x.data); const ult = grupos[grupos.length - 1]; if (ult && ult.g === g) ult.l.push(x); else grupos.push({ g, l: [x] }); }
+  const qs = (x) => "id=" + encodeURIComponent(x.id);
+  const linha = (x) => `<div class="bib-row"><span class="bib-ic" style="--c:${BIB_COR[x.tipo] || "#6b7280"}">${esc(x.ext.slice(0, 4))}</span>
+    <span class="bib-tx"><b title="${esc(x.nome)}">${esc(x.nome)}</b><small>${esc(x.pasta || "Meus arquivos")} · ${x.kb >= 1024 ? (x.kb / 1024).toFixed(1) + " MB" : x.kb + " KB"}</small></span>
+    <span class="bib-h">${new Date(x.data).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
+    <span class="bib-ac">${BIB_VER.has(x.ext) ? `<button class="btn sm" type="button" data-bib-ver="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}">Ver</button>` : ""}<button class="btn sm" type="button" data-bib-baixar="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}">Baixar</button></span></div>`;
+  const card = (x) => `<button type="button" class="bib-card" data-bib-${BIB_VER.has(x.ext) ? "ver" : "baixar"}="${esc(qs(x))}" data-bib-nome="${esc(x.nome)}"><span class="bib-th" ${x.tipo === "imagem" ? `data-bib-th="${esc(qs(x))}"` : ""} style="--c:${BIB_COR[x.tipo] || "#6b7280"}"><i>${esc(x.ext.slice(0, 4))}</i></span><b title="${esc(x.nome)}">${esc(x.nome)}</b><small>${esc(x.pasta || "Meus arquivos")}</small></button>`;
+  v.innerHTML = `<div class="page bib"><div class="bib-top"><h2>Biblioteca</h2><input class="bib-q" id="bibQ" type="search" placeholder="Buscar arquivos" value="${esc(BIB.q)}">
+      <button class="icon-btn" type="button" id="bibAtual" title="Atualizar" aria-label="Atualizar">⟳</button><span class="seg"><button type="button" class="${BIB.grade ? "" : "on"}" id="bibLista">Lista</button><button type="button" class="${BIB.grade ? "on" : ""}" id="bibGrade">Grade</button></span></div>
+    <div class="bib-abas">${BIB_ABAS.map(([id, n]) => { const c = id === "todos" ? todos.length : todos.filter((x) => x.tipo === id).length; return c || id === "todos" ? `<button type="button" class="${BIB.aba === id ? "on" : ""}" data-bib-aba="${id}">${n}${id !== "todos" ? ` <i>${c}</i>` : ""}</button>` : ""; }).join("")}</div>
+    ${!BIB.itens ? `<div class="row"><span class="spin"></span><span class="hint">Lendo os arquivos…</span></div>` : !lista.length ? `<div class="bib-vazio"><b>${todos.length ? "Nada encontrado." : "Ainda não há arquivos."}</b><p class="hint">Tudo o que o agente criar — planilhas, documentos, sites, imagens, vídeos, APKs e projetos — aparece aqui.</p></div>`
+      : grupos.map((g) => `<div class="bib-g"><h4>${esc(g.g)} <i>${g.l.length}</i></h4>${BIB.grade ? `<div class="bib-grade">${g.l.map(card).join("")}</div>` : `<div class="bib-lista">${g.l.map(linha).join("")}</div>`}</div>`).join("")}</div>`;
+  const qEl = v.querySelector("#bibQ"); qEl.oninput = () => { BIB.q = qEl.value; const pos = qEl.selectionStart; render(); const n = document.getElementById("bibQ"); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} };
+  v.querySelector("#bibAtual").onclick = () => carregarBib(true);
+  v.querySelector("#bibLista").onclick = () => { BIB.grade = false; render(); };
+  v.querySelector("#bibGrade").onclick = () => { BIB.grade = true; render(); };
+  v.querySelectorAll("[data-bib-aba]").forEach((b) => b.onclick = () => { BIB.aba = b.dataset.bibAba; render(); });
+  v.querySelectorAll("[data-bib-ver]").forEach((b) => b.onclick = () => bibAbrir(b.dataset.bibVer, b.dataset.bibNome, true));
+  v.querySelectorAll("[data-bib-baixar]").forEach((b) => b.onclick = () => bibAbrir(b.dataset.bibBaixar, b.dataset.bibNome, false));
+  v.querySelectorAll("[data-bib-th]").forEach(async (el) => { const k = el.dataset.bibTh; try { BIB.thumbs[k] ||= URL.createObjectURL(await bibBlob(k + "&ver=1")); el.style.backgroundImage = `url(${BIB.thumbs[k]})`; el.classList.add("foto"); } catch {} });
+}
+// Linhas "MEDIA:<caminho>" na resposta viram botões de arquivo (baixar/ver) — nunca aparecem como texto cru.
+function extrairMidias(txt) {
+  const arqs = []; const add = (c) => { c = String(c || "").trim().replace(/[`'"*)\].,;:]+$/, ""); if (c && !arqs.includes(c)) arqs.push(c); };
+  let limpo = String(txt || "").replace(/^\s*(?:MEDIA|ARQUIVO):\s*(.+?)\s*$/gim, (_, p) => { add(p); return ""; });
+  // caminhos completos de entregas citados no texto (C:\…\arquivo.mp4, /home/…/relatorio.pdf)
+  const re = /(?:[A-Za-z]:\\|\/(?:home|root|data|mnt|tmp)\/)[^\n<>"|?*`]*?\.(mp4|mov|webm|mp3|wav|m4a|ogg|png|jpe?g|gif|webp|svg|pdf|docx?|xlsx?|csv|pptx?|html?|zip|apk)\b/gi;
+  for (const m of limpo.matchAll(re)) add(m[0]);
+  return { limpo: limpo.replace(/\n{3,}/g, "\n\n").trim(), arqs };
+}
+
+
+const CX_DOM_G = { "n-google": "google.com", "n-microsoft": "microsoft365.com", "n-meta": "facebook.com", "n-github": "github.com", notion: "notion.so", clickup: "clickup.com", monday: "monday.com", todoist: "todoist.com", atlassian: "atlassian.com", linear: "linear.app", airtable: "airtable.com", dropbox: "dropbox.com", canva: "canva.com", figma: "figma.com", miro: "miro.com", intercom: "intercom.com", mercadopago: "mercadopago.com.br", stripe: "stripe.com", paypal: "paypal.com" };
+const cxDominioG = (c) => { if (CX_DOM_G[c.id]) return CX_DOM_G[c.id]; try { return new URL(c.url).hostname.replace(/^(mcp|ai|api)\./, ""); } catch { return ""; } };
+const cxLogoG = (c) => { const d = cxDominioG(c), ini = esc(String(c.nome || "?").trim().charAt(0).toUpperCase());
+    return `<span class="cxlogo">${d ? `<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'${ini}'}))">` : `<b>${ini}</b>`}</span>`; };
+
+// ---------- ETAPA 3: Explorar (Sites, Slides, Vídeo) com modelos prontos ----------
+const EXPL = {
+  sites: { titulo: "Sites", sub: "Do pedido ao site pronto: páginas, formulário, layout para celular. O agente cria, abre, confere e entrega o pacote.", ph: "Descreva o site que você quer criar", chip: "Site",
+    prefixo: "Crie um SITE profissional seguindo a habilidade site (padrão de agência: várias páginas, imagens geradas por IA, celular, SEO, WhatsApp) e as habilidades de design. Use o modo desenvolvedor, confira com prints no computador e no celular antes de entregar e mande os prints junto. Pedido: ",
+    modelos: [["Loja de roupas", "Vitrine com produtos, carrinho simples e botão de WhatsApp", "#7c2d12,#ea580c"], ["Restaurante e delivery", "Cardápio com fotos, horários, pedido pelo WhatsApp", "#991b1b,#f59e0b"], ["Clínica e beleza", "Serviços, agenda, depoimentos e localização", "#9d174d,#f472b6"], ["Empresa de coleta", "Serviços, área atendida, pedido de orçamento", "#14532d,#22c55e"], ["Portfólio", "Trabalhos, sobre mim e contato", "#1e293b,#64748b"], ["Página de vendas", "Oferta, benefícios, perguntas e chamada para ação", "#1e3a8a,#3b82f6"]] },
+  slides: { titulo: "Slides", sub: "Apresentações prontas para a reunião: o agente pesquisa, organiza e entrega em PowerPoint e PDF.", ph: "Descreva o tema da sua apresentação", chip: "Slides",
+    prefixo: "Crie uma APRESENTAÇÃO de slides profissional (arquivo .pptx com python-pptx — instale se faltar — e também um PDF), com título, tópicos claros, números e gráficos quando fizer sentido, e uma identidade visual limpa. Confira abrindo o arquivo e entregue os dois. Tema: ",
+    modelos: [["Relatório mensal", "Resultados do mês, gráficos e próximos passos", "#0f172a,#334155"], ["Proposta comercial", "Problema, solução, preço e prazos para o cliente", "#7c2d12,#f97316"], ["Treinamento da equipe", "Passo a passo de um processo com exemplos", "#14532d,#16a34a"], ["Análise de custos", "Custos por área, comparação e economia possível", "#1e3a8a,#2563eb"]] },
+  video: { titulo: "Vídeo", sub: "Vídeos curtos com narração e legendas para redes sociais, produtos e explicações.", ph: "Descreva o vídeo que você quer criar", chip: "Vídeo",
+    prefixo: "Crie um VÍDEO seguindo a habilidade video: roteiro forte, imagens geradas por IA em cada cena com a ferramenta fazer-video, narração em português e texto na tela, formato {formato}, cerca de {duracao}. Olhe a prévia antes de entregar e mande o vídeo e a prévia. Pedido: ",
+    modelos: [["Anúncio de produto", "Apresenta o produto, benefícios e chamada final", "#581c87,#a855f7"], ["Vídeo explicativo", "Explica um serviço ou processo em poucos passos", "#0c4a6e,#0ea5e9"], ["Reels / Stories", "Vertical, rápido, com legenda grande", "#831843,#ec4899"], ["Institucional", "Quem somos, o que fazemos e contato", "#134e4a,#14b8a6"]] },
+};
+const EXV = { formato: "vertical 9:16", duracao: "30 segundos" };
+function renderExplorar(v, tipo) {
+  const E = EXPL[tipo];
+  v.innerHTML = `<div class="page expl"><div class="expl-hero"><div><h2>${E.titulo}</h2><p>${E.sub}</p></div></div>
+    <div class="expl-box"><textarea id="exTxt" rows="3" placeholder="${esc(E.ph)}"></textarea><div class="row"><span class="expl-chip">${E.chip}</span>
+      ${tipo === "video" ? `<select id="exFmt"><option ${EXV.formato.startsWith("vertical") ? "selected" : ""}>vertical 9:16</option><option ${EXV.formato.startsWith("horizontal") ? "selected" : ""}>horizontal 16:9</option><option ${EXV.formato.startsWith("quadrado") ? "selected" : ""}>quadrado 1:1</option></select><select id="exDur"><option>15 segundos</option><option selected>30 segundos</option><option>1 minuto</option></select>` : ""}
+      <span style="flex:1"></span><button class="btn primary" type="button" id="exIr">Criar</button></div></div>
+    <h3 class="aut-h">Modelos</h3><div class="expl-mod">${E.modelos.map(([n, d, c]) => { const [c1, c2] = c.split(","); return `<button type="button" class="expl-card" data-em="${esc(n)}"><span class="expl-cap" style="background:linear-gradient(135deg,${c1},${c2})"><b>${esc(n)}</b></span><span class="expl-tx"><b>${esc(n)}</b><small>${esc(d)}</small></span></button>`; }).join("")}</div></div>`;
+  const ir = (txt) => { if (!txt.trim()) return toast("Descreva o que você quer."); if (tipo === "video") { EXV.formato = v.querySelector("#exFmt").value; EXV.duracao = v.querySelector("#exDur").value; }
+    iniciarTarefa(E.prefixo.replace("{formato}", EXV.formato).replace("{duracao}", EXV.duracao) + txt.trim()); };
+  v.querySelector("#exIr").onclick = () => ir(v.querySelector("#exTxt").value);
+  v.querySelector("#exTxt").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) ir(e.target.value); };
+  v.querySelectorAll("[data-em]").forEach((b) => b.onclick = () => { const m = E.modelos.find((x) => x[0] === b.dataset.em); const ta = v.querySelector("#exTxt"); ta.value = `${m[0]}: ${m[1]}. ` ; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); toast("Complete com os detalhes do seu negócio e toque em Criar."); });
+}
+// ---------- ETAPA 4: Computadores (onde o agente trabalha) ----------
+function renderComputadores(v) {
+  const st = S.status || {}; const nuvem = !!st.nuvem; const remoto = st.remote || {};
+  const card = (titulo, sub, estado, ok, acao, botao, ic) => `<div class="pc-card"><span class="pc-ic">${ic}</span><div class="pc-tx"><b>${titulo}</b><small>${sub}</small><span class="pc-st ${ok ? "ok" : ""}"><i></i>${estado}</span></div>${botao ? `<button class="btn sm" type="button" data-pcg="${acao}">${botao}</button>` : ""}</div>`;
+  v.innerHTML = `<div class="page comp"><div class="page-h"><h2>Computadores</h2><p>Onde o seu agente trabalha. Ele usa os programas, arquivos e o navegador de cada um — você acompanha tudo ao vivo e pode assumir o controle quando quiser.</p></div>
+    <div class="comp-grid">
+      ${card("Este computador (Windows)", "Programas do Windows, ERP, planilhas, arquivos e o navegador do agente. Funciona enquanto o PC está ligado.", nuvem ? "Esta Central roda na nuvem" : "Ligado agora", !nuvem, "settings:geral", "Configurar", PC_IC.win)}
+      ${card("Nuvem 24 horas (Linux)", "Um computador só do agente que não desliga: rotinas, gatilhos e o celular funcionando mesmo com o PC desligado.", nuvem ? "Você está nela agora" : "Ainda não ligada", nuvem, "nuvem", nuvem ? "" : "Como ligar", PC_IC.nuvem)}
+      ${card("Celular", "Converse, aprove ações, receba arquivos e acompanhe tudo pelo app — no Wi-Fi ou no 4G.", remoto.url || remoto.state === "on" ? "Acesso pela internet ligado" : "Acesso pela internet desligado", !!(remoto.url || remoto.state === "on"), "settings:geral", "Abrir ajustes", PC_IC.cel)}
+    </div>
+    <h3 class="aut-h">Controle e segurança</h3><div class="bib-lista">
+      <div class="bib-row"><span class="aut-ic sm">${PC_IC.olho}</span><span class="bib-tx"><b>Modo visível</b><small>O agente usa a tela, o mouse e o teclado como uma pessoa — com moldura verde em tudo o que ele toca.</small></span><button class="btn sm" type="button" data-pcg="settings:recursos">Ajustar</button></div>
+      <div class="bib-row"><span class="aut-ic sm">${PC_IC.escudo}</span><span class="bib-tx"><b>Pedir autorização antes de agir</b><small>Enviar, publicar, pagar, apagar e instalar sempre pedem o seu SIM.</small></span><button class="btn sm" type="button" data-pcg="settings:privacidade">Ajustar</button></div>
+    </div></div>`;
+  v.querySelectorAll("[data-pcg]").forEach((b) => b.onclick = () => { const a = b.dataset.pcg; if (a === "nuvem") { iniciarTarefa("Quero ligar a minha Central 24 horas na nuvem (Linux), para funcionar com o PC desligado. Me explique o passo a passo, o que eu preciso fazer e o que você faz sozinho."); return; } go(a); });
+}
+const PC_IC = { win: `<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`, nuvem: `<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19.5 11a3.5 3.5 0 0 1-.5 7z"/></svg>`, cel: `<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>`, olho: `<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/></svg>`, escudo: `<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg>` };
+// ---------- Computador do agente: Diferença · Original · Modificado nas edições ----------
+const DIFV = { aba: "dif" };
+function diffLinhas(a, b) {
+  const A = String(a ?? "").split("\n"), B = String(b ?? "").split("\n");
+  if (A.length * B.length > 400000) return null;
+  const n = A.length, m = B.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (A[i] === B[j]) { out.push([" ", A[i]]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(["-", A[i++]]); else out.push(["+", B[j++]]); }
+  while (i < n) out.push(["-", A[i++]]); while (j < m) out.push(["+", B[j++]]); return out;
+}
+function diffView(antes, depois) {
+  const d = diffLinhas(antes, depois); if (!d) return codeView(depois);
+  // mostra só as mudanças com 3 linhas de contexto
+  const mostrar = new Set(); d.forEach((x, k) => { if (x[0] !== " ") for (let q = Math.max(0, k - 3); q <= Math.min(d.length - 1, k + 3); q++) mostrar.add(q); });
+  let h = ""; let pulou = false;
+  d.forEach((x, k) => { if (!mostrar.has(k)) { if (!pulou) { h += `<span class="ln">⋯</span><span class="lc dif-pula"> </span>`; pulou = true; } return; } pulou = false;
+    h += `<span class="ln">${x[0] === " " ? "" : x[0]}</span><span class="lc ${x[0] === "+" ? "dif-mais" : x[0] === "-" ? "dif-menos" : ""}">${esc(x[1]) || " "}</span>`; });
+  return `<div class="code">${h || `<span class="ln"></span><span class="lc">(sem mudanças)</span>`}</div>`;
+}
+
+// ---------- ETAPA 2: Plugins e Habilidades · Automações · Ideias e metas · Registro ----------
+function iniciarTarefa(txt) { if (S.running) { toast("O agente já está numa tarefa. Deixei o pedido na caixa de texto."); newTask(); $("input").value = txt; autosize(); return; } newTask(); $("input").value = txt; autosize(); $("form").requestSubmit(); }
+window.iniciarTarefa = iniciarTarefa;
+const PLUG = { aba: "conectores", q: "", cat: "" };
+function renderPlugins(v) {
+  if (PLUG.aba === "habilidades") renderSkills(v); else { const rec = PLUG.recarga; PLUG.recarga = false; renderConectores(v, rec); }
+  const pg = v.firstElementChild; if (!pg) return;
+  const h = pg.querySelector(".page-h") || pg.firstElementChild;
+  const barra = document.createElement("div"); barra.className = "plug-top";
+  barra.innerHTML = `<div class="plug-abas"><button type="button" data-pa="conectores" class="${PLUG.aba === "conectores" ? "on" : ""}">Conectores</button><button type="button" data-pa="habilidades" class="${PLUG.aba === "habilidades" ? "on" : ""}">Habilidades</button></div><input class="bib-q" type="search" id="plugQ" placeholder="Pesquisar" value="${esc(PLUG.q)}">`;
+  h.insertAdjacentElement("afterend", barra);
+  if (h.querySelector("h2")) h.querySelector("h2").textContent = "Plugins e Habilidades";
+  if (h.querySelector("p")) h.querySelector("p").textContent = PLUG.aba === "conectores" ? "Ligue seus apps ao agente. Você entra na página oficial de cada serviço — a Central nunca vê sua senha." : "O que o agente sabe fazer. Ligue, desligue ou peça uma habilidade nova.";
+  barra.querySelectorAll("[data-pa]").forEach((b) => b.onclick = () => { PLUG.aba = b.dataset.pa; PLUG.q = ""; PLUG.cat = ""; render(); });
+  if (PLUG.aba === "conectores") {
+    // destaques (os conectores de login oficial) no topo, como cartões grandes
+    const nativos = (CX.dados?.conectores || []).filter((c) => c.nativo && (c.ligado || S.status?.owner));
+    if (nativos.length) { const d = document.createElement("div"); d.className = "plug-dest";
+      d.innerHTML = nativos.map((c) => `<button type="button" class="plug-card" data-pd="${esc(c.id)}">${cxLogoG(c)}<b>${esc(c.nome)}</b><small>${esc(String(c.desc || "").split("·")[0])}</small><span class="plug-st ${c.conectado ? "ok" : ""}">${c.conectado ? "Conectado" : c.ligado ? "Conectar" : "Ativar"}</span></button>`).join("");
+      barra.insertAdjacentElement("afterend", d);
+      d.querySelectorAll("[data-pd]").forEach((b) => b.onclick = () => { const alvo = [...v.querySelectorAll(".item")].find((it) => it.querySelector(`[data-cx-on="${b.dataset.pd}"],[data-cx-noff="${b.dataset.pd}"],[data-cx-ativar="${b.dataset.pd}"]`)); alvo?.scrollIntoView({ behavior: "smooth", block: "center" }); alvo?.classList.add("plug-flash"); setTimeout(() => alvo?.classList.remove("plug-flash"), 1600); });
+    }
+    v.querySelectorAll(".sect h3").forEach((h3) => { for (const n of h3.childNodes) if (n.nodeType === 3) { n.textContent = n.textContent.replace(/^[^\p{L}\p{N}]+/u, ""); break; } }); // sem emoji nos títulos
+    const cats = [...v.querySelectorAll(".sect h3")].map((x) => x.textContent.trim()).filter(Boolean);
+    if (cats.length > 2) { const c = document.createElement("div"); c.className = "bib-abas"; c.innerHTML = [`<button type="button" class="${!PLUG.cat ? "on" : ""}" data-pc="">Todos</button>`, ...cats.map((n) => `<button type="button" class="${PLUG.cat === n ? "on" : ""}" data-pc="${esc(n)}">${esc(n)}</button>`)].join(""); (v.querySelector(".plug-dest") || barra).insertAdjacentElement("afterend", c);
+      c.querySelectorAll("[data-pc]").forEach((b) => b.onclick = () => { PLUG.cat = b.dataset.pc; render(); }); }
+  }
+  const filtrar = () => { const q = PLUG.q.trim().toLowerCase();
+    v.querySelectorAll(".sect").forEach((sec) => { const t = sec.querySelector("h3")?.textContent.trim() || ""; const itens = [...sec.querySelectorAll(".item")]; let vis = 0;
+      itens.forEach((it) => { const ok = !q || it.textContent.toLowerCase().includes(q); it.style.display = ok ? "" : "none"; if (ok) vis++; });
+      sec.style.display = (PLUG.cat && t !== PLUG.cat) || (q && itens.length && !vis) ? "none" : ""; }); };
+  const qEl = barra.querySelector("#plugQ"); qEl.oninput = () => { PLUG.q = qEl.value; filtrar(); };
+  filtrar();
+}
+// ---- Automações ----
+const AUT = { lista: null, form: null };
+async function carregarAut() { try { AUT.lista = (await api("/api/routines")).list || []; } catch { AUT.lista = AUT.lista || []; } if (S.page === "routines") render(); }
+function renderAutomacoes(v) {
+  if (!AUT.lista) carregarAut();
+  const dias = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const desc = (r) => r.tipo === "gatilho" ? `Confere a cada ${r.intervalo} min (${esc(r.janela || "")})` : `${esc(r.time || "")} · ${(r.days || []).length === 7 ? "todo dia" : (r.days || []).map((d) => dias[d]).join(", ")}`;
+  const f = AUT.form;
+  v.innerHTML = `<div class="page aut"><div class="page-h"><h2>Automações</h2><p>Trabalhos que o agente faz sozinho: num horário, quando algo acontece, ou do jeito que você descrever.</p></div>
+    ${!f ? `<div class="aut-cards">
+      <button type="button" class="aut-card" data-af="agendamento"><span class="aut-ic">${AUT_IC.cal}</span><b>Agendamento</b><small>Escolha o dia e a hora: relatórios, resumos, conferências que se repetem.</small></button>
+      <button type="button" class="aut-card" data-af="gatilho"><span class="aut-ic">${AUT_IC.raio}</span><b>Gatilho</b><small>Quando algo acontecer (e-mail de um cliente, mensagem, mudança num site), o agente age.</small></button>
+      <button type="button" class="aut-card" data-af="avancada"><span class="aut-ic">${AUT_IC.chat}</span><b>Descreva com suas palavras</b><small>Conte quando e o que fazer — o agente monta a automação e te mostra antes de ligar.</small></button></div>`
+    : `<div class="aut-form"><h3>${f === "agendamento" ? "Novo agendamento" : f === "gatilho" ? "Novo gatilho" : "Descreva a automação"}</h3>
+      ${f === "avancada" ? `<textarea id="autTxt" rows="4" placeholder="Ex.: toda segunda às 8h, pegue as coletas da semana passada, monte um resumo por cliente e me mande no WhatsApp."></textarea>`
+      : `<label>Nome <input id="autNome" placeholder="${f === "gatilho" ? "Ex.: E-mail de cliente importante" : "Ex.: Resumo da manhã"}"></label>
+      ${f === "gatilho" ? `<label>Quando isto acontecer <input id="autCond" placeholder="Ex.: chegar e-mail de alguém da Prefeitura de Sabará"></label><label>Faça isto <input id="autAcao" placeholder="Ex.: resuma o e-mail e me avise no WhatsApp"></label>
+        <div class="row"><label>Conferir a cada <select id="autInt"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">1 hora</option><option value="180">3 horas</option></select></label><label>Das <input id="autIni" type="time" value="07:00"></label><label>às <input id="autFim" type="time" value="20:00"></label></div>`
+      : `<label>O que o agente deve fazer <textarea id="autTxt" rows="3" placeholder="Ex.: veja meus e-mails não lidos e a agenda do dia e me mande um resumo."></textarea></label><div class="row"><label>Horário <input id="autHora" type="time" value="08:00"></label></div>`}
+      <div class="aut-dias">${dias.map((d, i) => `<label><input type="checkbox" data-dia="${i}" ${i >= 1 && i <= 5 ? "checked" : ""}> ${d}</label>`).join("")}</div>`}
+      <div class="row"><button class="btn primary" type="button" id="autSalvar">${f === "avancada" ? "Montar com o agente" : "Salvar e ligar"}</button><button class="btn" type="button" id="autCancelar">Cancelar</button></div></div>`}
+    <h3 class="aut-h">Suas automações</h3>
+    ${!AUT.lista ? `<div class="row"><span class="spin"></span></div>` : !AUT.lista.length ? `<p class="hint">Nenhuma ainda. Escolha um dos tipos acima.</p>` : `<div class="bib-lista">${AUT.lista.map((r) => `<div class="bib-row"><span class="aut-ic sm">${r.tipo === "gatilho" ? AUT_IC.raio : AUT_IC.cal}</span><span class="bib-tx"><b>${esc(r.name)}</b><small>${desc(r)}${r.lastStatus ? " · última: " + esc(String(r.lastStatus).slice(0, 60)) : ""}</small></span>
+      <button class="switch" type="button" role="switch" aria-checked="${!!r.on}" data-at="${esc(r.id)}" aria-label="Ligar"></button><button class="btn sm" type="button" data-ar="${esc(r.id)}">Rodar agora</button><button class="btn sm danger" type="button" data-ad="${esc(r.id)}">Apagar</button></div>`).join("")}</div>`}
+    <p class="hint" style="margin-top:12px"><button class="linkbtn" type="button" id="autAvancado">Editor completo de rotinas</button></p></div>`;
+  v.querySelectorAll("[data-af]").forEach((b) => b.onclick = () => { AUT.form = b.dataset.af; render(); });
+  const cancelar = v.querySelector("#autCancelar"); if (cancelar) cancelar.onclick = () => { AUT.form = null; render(); };
+  const salvar = v.querySelector("#autSalvar"); if (salvar) salvar.onclick = async () => {
+    const val = (id) => (v.querySelector("#" + id)?.value || "").trim(); const days = [...v.querySelectorAll("[data-dia]")].filter((x) => x.checked).map((x) => Number(x.dataset.dia));
+    if (f === "avancada") { const t = val("autTxt"); if (!t) return toast("Descreva a automação."); AUT.form = null; iniciarTarefa(`Monte uma automação (rotina automática) para mim: ${t}\nAntes de ligar, me mostre como ela vai funcionar (quando roda e o que faz) e peça minha confirmação.`); return; }
+    const routine = f === "gatilho" ? { name: val("autNome") || "Gatilho", condicao: val("autCond"), acao: val("autAcao"), intervalo: Number(val("autInt")), janela: `${val("autIni") || "07:00"}-${val("autFim") || "20:00"}`, days, text: "", on: true }
+      : { name: val("autNome") || "Agendamento", text: val("autTxt"), time: val("autHora") || "08:00", days, on: true };
+    if (f === "gatilho" && !routine.condicao) return toast("Diga quando o gatilho deve disparar.");
+    try { AUT.lista = (await api("/api/routines", { action: "save", routine })).list; AUT.form = null; toast("Automação ligada."); render(); } catch (e) { toast(e.message); } };
+  v.querySelectorAll("[data-at]").forEach((b) => b.onclick = async () => { try { AUT.lista = (await api("/api/routines", { action: "toggle", id: b.dataset.at, on: b.getAttribute("aria-checked") !== "true" })).list; render(); } catch (e) { toast(e.message); } });
+  v.querySelectorAll("[data-ar]").forEach((b) => b.onclick = async () => { try { AUT.lista = (await api("/api/routines", { action: "run", id: b.dataset.ar })).list; toast("Rodando agora."); render(); } catch (e) { toast(e.message); } });
+  v.querySelectorAll("[data-ad]").forEach((b) => b.onclick = async () => { if (!confirm("Apagar esta automação?")) return; try { AUT.lista = (await api("/api/routines", { action: "delete", id: b.dataset.ad })).list; render(); } catch (e) { toast(e.message); } });
+  v.querySelector("#autAvancado").onclick = () => { S.page = "settings"; S.setSec = "tempo"; render(); };
+}
+// ---- Ideias e metas (o agente sugere e acompanha) ----
+const FEED = { ideias: null, metas: null, cats: [], nova: false };
+async function carregarFeed(novas) { try { FEED.ideias = (await api("/api/celular/ideias" + (novas ? "?novas=1" : ""))).ideias || []; } catch { FEED.ideias = FEED.ideias || []; }
+  try { const m = await api("/api/celular/metas"); FEED.metas = m.metas || []; FEED.cats = m.categorias || []; } catch { FEED.metas = FEED.metas || []; } if (S.page === "feed") render(); }
+function renderFeed(v) {
+  if (!FEED.ideias) carregarFeed();
+  const ativas = (FEED.metas || []).filter((m) => m.status !== "apagada");
+  const nomeCat = (id) => FEED.cats.find((c) => c.id === id)?.nome || "Outro";
+  v.innerHTML = `<div class="page feed"><div class="page-h"><h2>Ideias e metas</h2><p>O agente aprende com você, sugere o que pode fazer e acompanha suas metas todo dia.</p></div>
+    <div class="feed-h"><h3>Ideias para hoje</h3><button class="btn sm" type="button" id="feedNovas">Novas ideias</button></div>
+    ${!FEED.ideias ? `<div class="row"><span class="spin"></span><span class="hint">Pensando em ideias…</span></div>` : !FEED.ideias.length ? `<p class="hint">Sem ideias agora. Toque em "Novas ideias".</p>` : `<div class="feed-ideias">${FEED.ideias.map((x) => `<div class="feed-card"><span class="feed-em">${esc(x.emoji || "💡")}</span><b>${esc(x.titulo)}</b><p>${esc(x.texto)}</p><div class="row"><button class="btn sm primary" type="button" data-fi="${esc(x.id)}">Fazer agora</button><button class="btn sm" type="button" data-fx="${esc(x.id)}">Dispensar</button></div></div>`).join("")}</div>`}
+    <div class="feed-h"><h3>Metas</h3><button class="btn sm" type="button" id="feedNovaMeta">Nova meta</button></div>
+    ${FEED.nova ? `<div class="aut-form"><label>Meta <input id="metaTit" placeholder="Ex.: reduzir 10% o custo de combustível da frota"></label><label>Detalhes <textarea id="metaDesc" rows="2" placeholder="Prazo, números, o que conta como pronto"></textarea></label><label>Categoria <select id="metaCat">${FEED.cats.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join("")}</select></label><div class="row"><button class="btn primary" type="button" id="metaSalvar">Criar e acompanhar</button><button class="btn" type="button" id="metaCanc">Cancelar</button></div></div>` : ""}
+    ${!ativas.length ? `<p class="hint">Nenhuma meta. Crie uma e o agente revisa todo dia às 8h30 e age por ela.</p>` : `<div class="bib-lista">${ativas.map((m) => `<div class="bib-row"><span class="aut-ic sm">${AUT_IC.alvo}</span><span class="bib-tx"><b>${esc(m.titulo)}</b><small>${esc(nomeCat(m.categoria))} · ${m.status === "concluida" ? "concluída ✓" : m.status === "pausada" ? "pausada" : "acompanhando"}${m.andamento ? " · " + esc(m.andamento.slice(0, 90)) : ""}</small></span>
+      ${m.status === "ativa" ? `<button class="btn sm" type="button" data-ms="${esc(m.id)}" data-st="pausada">Pausar</button>` : m.status === "pausada" ? `<button class="btn sm" type="button" data-ms="${esc(m.id)}" data-st="ativa">Retomar</button>` : ""}${m.status !== "concluida" ? `<button class="btn sm" type="button" data-ms="${esc(m.id)}" data-st="concluida">Concluir</button>` : ""}<button class="btn sm danger" type="button" data-ms="${esc(m.id)}" data-st="apagada">Apagar</button></div>`).join("")}</div>`}</div>`;
+  v.querySelector("#feedNovas").onclick = () => { FEED.ideias = null; render(); carregarFeed(true); };
+  v.querySelector("#feedNovaMeta").onclick = () => { FEED.nova = true; render(); };
+  v.querySelectorAll("[data-fi]").forEach((b) => b.onclick = () => { const x = FEED.ideias.find((i) => i.id === b.dataset.fi); if (x) iniciarTarefa(x.pedido || x.titulo); });
+  v.querySelectorAll("[data-fx]").forEach((b) => b.onclick = async () => { try { FEED.ideias = (await api("/api/celular/ideias", { dispensar: b.dataset.fx })).ideias; render(); } catch (e) { toast(e.message); } });
+  v.querySelectorAll("[data-ms]").forEach((b) => b.onclick = async () => { if (b.dataset.st === "apagada" && !confirm("Apagar esta meta?")) return; try { FEED.metas = (await api("/api/celular/metas", { id: b.dataset.ms, status: b.dataset.st })).metas; render(); } catch (e) { toast(e.message); } });
+  const ms = v.querySelector("#metaSalvar"); if (ms) ms.onclick = async () => { const titulo = v.querySelector("#metaTit").value.trim(); if (!titulo) return toast("Escreva a meta."); try { FEED.metas = (await api("/api/celular/metas", { titulo, descricao: v.querySelector("#metaDesc").value.trim(), categoria: v.querySelector("#metaCat").value, acompanhar: true })).metas; FEED.nova = false; toast("Meta criada. O agente vai acompanhar."); render(); } catch (e) { toast(e.message); } };
+  const mc = v.querySelector("#metaCanc"); if (mc) mc.onclick = () => { FEED.nova = false; render(); };
+}
+// ---- Registro: tudo o que o agente fez (e o que planejava fazer), por tarefa ----
+const REG = { q: "" };
+function renderRegistro(v) {
+  const tarefas = (S.tasks || []).filter((t) => !t.example && (t.actions?.length || t.turns?.length)).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 60);
+  const q = REG.q.trim().toLowerCase();
+  const blocos = tarefas.map((t) => {
+    const acoes = (t.actions || []).filter((a) => !q || `${a.label} ${a.arg || ""}`.toLowerCase().includes(q) || (t.title || "").toLowerCase().includes(q));
+    const aprov = (t.turns || []).filter((u) => u.approval).map((u) => u.approval);
+    const plano = (t.turns || []).flatMap((u) => u.plan || []);
+    if (q && !acoes.length) return "";
+    return `<details class="reg-t"><summary><b>${esc(t.title || "Tarefa")}</b><small>${t.updated ? new Date(t.updated).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""} · ${acoes.length} ações${aprov.length ? ` · ${aprov.length} pedido(s) de autorização` : ""}</small></summary>
+      ${plano.length ? `<div class="reg-sub">Plano</div><ol class="reg-plano">${plano.map((p) => `<li class="${p.status === "done" ? "ok" : ""}">${esc(p.text || p.title || p.titulo || "")}</li>`).join("")}</ol>` : ""}
+      ${aprov.length ? `<div class="reg-sub">Autorizações</div>${aprov.map((a) => `<div class="reg-a">${esc(a.titulo || "Posso continuar?")} — ${esc(String(a.command || "").slice(0, 160))} <i>${esc(a.done === "deny" ? "recusado" : a.done ? "permitido" : "sem resposta")}</i></div>`).join("")}` : ""}
+      <div class="reg-sub">Ações</div><ol class="reg-ac">${acoes.map((a) => `<li class="${a.ok === false ? "erro" : ""}"><b>${esc(a.label || a.kind || "")}</b> <code>${esc(String(a.arg || a.path || a.url || "").slice(0, 140))}</code></li>`).join("")}</ol></details>`;
+  }).join("");
+  v.innerHTML = `<div class="page reg"><div class="page-h"><h2>Registro</h2><p>Tudo o que o agente fez em cada tarefa: o plano, cada ação e cada pedido de autorização.</p></div><input class="bib-q" type="search" id="regQ" placeholder="Buscar ações" value="${esc(REG.q)}" style="margin-bottom:12px">${blocos || `<p class="hint">Nada registrado ainda.</p>`}</div>`;
+  const qEl = v.querySelector("#regQ"); qEl.oninput = () => { REG.q = qEl.value; const pos = qEl.selectionStart; render(); const n = document.getElementById("regQ"); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} };
+}
+const AUT_IC = { cal: `<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>`, raio: `<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg>`, chat: `<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/><path d="M8.5 11h7M8.5 14h4"/></svg>`, alvo: `<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>` };
+
 function renderHome(v) {
   const name = (S.prefs.name || S.viewer?.name || "").split(" ")[0];
   const lic = BRAND.info?.license; const licNote = lic && lic.required && (!lic.ok || lic.status === "teste") ? `<div class="notice">${lic.ok ? `Período de teste: ${lic.daysLeft} dia(s) restante(s).` : "Sua licença não está ativa: o agente não trabalha até você assinar ou ativar."} <button type="button" class="linkbtn" data-go="settings:cobranca">${lic.ok ? "Ver planos" : "Assinar ou ativar"}</button></div>` : "";
@@ -1634,7 +1925,15 @@ function renderAgentTurn(t, turn) {
     }
     box.appendChild(row); a.appendChild(box);
   }
-  if (turn.answer) a.insertAdjacentHTML("beforeend", `<div class="md">${md(turn.answer)}</div>`);
+  if (turn.answer) { const mm = extrairMidias(turn.answer); a.insertAdjacentHTML("beforeend", `<div class="md">${md(mm.limpo)}</div>`);
+    if (mm.arqs.length) { const f = document.createElement("div"); f.className = "files"; for (const cam of mm.arqs) { const nome = cam.split(/[\\/]/).pop(); const ext = (nome.split(".").pop() || "").toLowerCase(); const q = "caminho=" + encodeURIComponent(cam);
+      const b = document.createElement("span"); b.className = "media-chip"; b.innerHTML = `<span class="bib-ic" style="--c:${BIB_COR[BIB_EXT_TIPO[ext]] || "#6b7280"}">${esc(ext.slice(0, 4))}</span><span><b>${esc(nome)}</b><br><small>pronto para baixar</small></span>${BIB_VER.has(ext) ? `<button class="btn sm" type="button">Ver</button>` : ""}<button class="btn sm primary" type="button">Baixar</button>`;
+      const bts = b.querySelectorAll("button"); bts[bts.length - 1].onclick = () => bibAbrir(q, nome, false); if (bts.length > 1) bts[0].onclick = () => bibAbrir(q, nome, true);
+      // vídeo, imagem e áudio aparecem tocando ali mesmo, na resposta
+      const tipoM = BIB_EXT_TIPO[ext];
+      if (["video", "imagem", "audio"].includes(tipoM)) { const box = document.createElement("div"); box.className = "media-prev"; box.innerHTML = `<span class="spin"></span>`; f.appendChild(box);
+        bibBlob(q + "&ver=1").then((bl) => { const url = URL.createObjectURL(bl); box.innerHTML = tipoM === "video" ? `<video src="${url}" controls playsinline preload="metadata"></video>` : tipoM === "audio" ? `<audio src="${url}" controls></audio>` : `<img src="${url}" alt="${esc(nome)}">`; }).catch(() => { box.innerHTML = `<small class="hint">Não consegui abrir a prévia (o arquivo foi movido?).</small>`; }); }
+      f.appendChild(b); } a.appendChild(f); } }
   if (turn.files && turn.files.length) {
     const f = document.createElement("div"); f.className = "files";
     for (const p of turn.files) {
@@ -2198,7 +2497,7 @@ function renderChannels(v, fromLoad) {
 
     <div class="sect"><h3>📱 Seu WhatsApp</h3><div id="cxWaDono"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     <div class="sect-group">WhatsApp da empresa (o agente lê e responde quando você pedir)</div>
-    <div class="sect"><h3>💬 WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
+    <div class="sect"><h3 class="h-ic"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     <div class="sect-group">Para sua empresa (APIs oficiais da Meta)</div>
     <div class="sect"><h3>Atendimento automático</h3><p class="hint">O robô responde seus clientes só sobre a sua empresa, com as informações abaixo. Quando não souber ou o cliente pedir uma pessoa, ele pausa e avisa você na Caixa de entrada.</p>
       <div class="field"><label for="bzName">Nome da empresa</label><input id="bzName" value="${esc(b.name || "")}" placeholder="Ex.: Minha Empresa"></div>
@@ -2370,13 +2669,13 @@ async function carregarConectores() {
   if (CX.carregando) return; CX.carregando = true;
   try { CX.dados = await api("/api/conectores"); } catch (e) { CX.dados = { ok: false, erro: e.message, conectores: [], outros: [], email: { configurado: false } }; }
   CX.carregando = false;
-  if (S.page === "conectores") renderConectores($("view"), true);
+  if (S.page === "conectores") renderConectores($("view"), true); else if (S.page === "plugins" && PLUG.aba === "conectores") { PLUG.recarga = true; render(); }
   clearTimeout(CX.poll);
-  if (S.page === "conectores" && (CX.dados?.atualizando || (CX.dados?.conectores || []).some(c => (c.entrando && !c.conectado) || c.conectado === null))) CX.poll = setTimeout(carregarConectores, 3000);
+  if ((S.page === "conectores" || (S.page === "plugins" && PLUG.aba === "conectores")) && (CX.dados?.atualizando || (CX.dados?.conectores || []).some(c => (c.entrando && !c.conectado) || c.conectado === null))) CX.poll = setTimeout(carregarConectores, 3000);
 }
 function secAgenda(d) {
   const ag = d.agenda || {};
-  return `<div class="sect"><h3>📅 Agenda e contatos</h3>
+  return `<div class="sect"><h3 class="h-ic"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Agenda e contatos</h3>
     <div class="item" style="flex-wrap:wrap;gap:10px"><div class="grow" style="min-width:220px"><b>Outlook do computador</b><p>Ver e criar compromissos e reuniões, e procurar e-mail e telefone de contatos. Usa o Outlook clássico instalado neste PC.</p>
       <div class="row" style="gap:6px;margin-top:4px">${ag.outlook && ag.configurado ? `<i class="mdot ok"></i><b>Conectado</b>` : `<i class="mdot"></i><span class="hint">Não conectado</span>`}</div></div>
       <div class="row">${ag.outlook && ag.configurado ? `<button class="btn sm danger" type="button" data-cx-agout="0">Desligar</button>` : `<button class="btn sm primary" type="button" data-cx-agout="1">Conectar</button>`}</div></div>
@@ -2459,7 +2758,19 @@ function renderConectores(v, doLoad) {
   const cards = (d?.conectores || []);
   const cats = [...new Set(cards.map(c => c.cat))];
   const estado = (c) => c.conectado === null ? `<span class="spin"></span><span class="hint">Verificando…</span>` : c.conectado ? `<i class="mdot ok"></i><b>Conectado</b>` : c.entrando ? `<span class="spin"></span><b>Esperando você aprovar no navegador…</b>` : c.ligado ? `<i class="mdot warn"></i><b>Falta entrar na conta</b>` : `<i class="mdot"></i><span class="hint">Não conectado</span>`;
-  const card = (c) => `<div class="item" style="flex-wrap:wrap;align-items:flex-start;gap:10px">
+  // Ícone oficial de cada serviço: o próprio ícone do site da marca (sempre o atual). Sem internet, mostra a inicial.
+  const CX_DOM = { "n-google": "google.com", "n-microsoft": "microsoft365.com", "n-meta": "facebook.com", "n-github": "github.com", notion: "notion.so", clickup: "clickup.com", monday: "monday.com", todoist: "todoist.com", atlassian: "atlassian.com", linear: "linear.app", airtable: "airtable.com", dropbox: "dropbox.com", canva: "canva.com", figma: "figma.com", miro: "miro.com", intercom: "intercom.com", mercadopago: "mercadopago.com.br", stripe: "stripe.com", paypal: "paypal.com" };
+  const cxDominio = (c) => { if (CX_DOM[c.id]) return CX_DOM[c.id]; try { return new URL(c.url).hostname.replace(/^(mcp|ai|api)\./, ""); } catch { return ""; } };
+  const cxLogo = (c) => { const d = cxDominio(c), ini = esc(String(c.nome || "?").trim().charAt(0).toUpperCase());
+    return `<span class="cxlogo">${d ? `<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'${ini}'}))">` : `<b>${ini}</b>`}</span>`; };
+  // Conectores nativos (Google, Microsoft, Meta, GitHub): login oficial do serviço.
+  const cardNativo = (c) => `<div class="item" style="flex-wrap:wrap;align-items:flex-start;gap:10px">
+      <div class="grow" style="min-width:220px"><b>${esc(c.nome)}</b><p>${esc(c.desc)}</p><div class="row" style="margin-top:4px;gap:6px">${c.conectado ? `<i class="mdot ok"></i><span class="hint">Conectado</span>` : c.entrando ? `<span class="spin"></span><b>Esperando você aprovar no navegador…</b>` : c.ligado ? `<span class="hint">Pronto para conectar</span>` : `<span class="hint">${S.status?.owner ? "Precisa ser ativado" : "Em breve"}</span>`}</div>
+        ${c.ligado && c.erro && !c.conectado ? `<p class="hint" style="color:var(--bad)">${esc(c.erro)}</p>` : ""}
+        ${!c.ligado && S.status?.owner ? `<p class="hint">Para ativar, cadastre o aplicativo de login deste serviço (ID do cliente e, se o serviço pedir, a chave secreta) — o guia "Conectores nativos" no projeto explica o passo a passo.</p>` : ""}</div>
+      <div class="row" style="gap:6px">${c.conectado ? `<button class="btn sm danger" type="button" data-cx-noff="${esc(c.id)}">Desconectar</button>` : c.ligado ? `<button class="btn sm primary" type="button" data-cx-on="${esc(c.id)}" data-cx-acao="entrar">Conectar</button>` : ""}${S.status?.owner ? `<button class="btn sm" type="button" data-cx-ativar="${esc(c.id)}">${c.ligado ? "Trocar aplicativo" : "Ativar"}</button>` : ""}</div></div>`;
+  const card = (c) => (c.nativo ? cardNativo(c) : cardBase(c)).replace('<div class="grow" style="min-width:220px">', cxLogo(c) + '<div class="grow" style="min-width:220px">');
+  const cardBase = (c) => `<div class="item" style="flex-wrap:wrap;align-items:flex-start;gap:10px">
       <div class="grow" style="min-width:220px"><b>${esc(c.nome)}</b><p>${esc(c.desc)}</p><div class="row" style="margin-top:4px;gap:6px">${estado(c)}</div>${c.erro ? `<p class="hint" style="color:var(--bad)">${esc(c.erro)}</p>` : ""}
         ${c.entrando && !c.conectado ? `<details style="margin-top:6px"><summary class="hint">A janela não abriu ou você aprovou pelo celular?</summary>
           <div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-cx-reabrir="${esc(c.id)}">Abrir a página de login de novo</button></div>
@@ -2495,13 +2806,13 @@ function renderConectores(v, doLoad) {
         <div class="row"><a class="hint" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Gerar um token no GitHub ↗</a><span class="hint grow" id="cxGhMsg"></span></div>`}</div>`; };
   const el = pageShell(v, "Conectores", "Ligue seus apps ao agente. Você entra na sua conta na página oficial de cada serviço — a Central não vê sua senha.",
     `${d?.erro ? `<div class="notice">${esc(d.erro)}</div>` : ""}${d?.aviso ? `<div class="notice">Não consegui consultar o motor do agente agora (${esc(d.aviso).slice(0, 160)}). Tente de novo em instantes.</div>` : ""}
-    <div class="sect"><h3>✉ E-mail</h3>
+    <div class="sect"><h3 class="h-ic"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg>E-mail</h3>
       ${em.configurado && !CX.editarEmail ? `<div class="row" style="gap:6px"><i class="mdot ok"></i><b>Conectado</b><span class="hint">${esc(em.email || "")}${em.modo === "outlook" ? " · Outlook do computador" : ""}</span></div>
         <p class="hint">Peça ao agente: "veja meus e-mails não lidos", "procure o e-mail da nota fiscal e salve o anexo", "responda dizendo que recebi". Para <b>enviar</b>, ele sempre pede sua confirmação.</p>
         <div class="row"><button class="btn sm" type="button" id="cxTrocar">Trocar conta</button><button class="btn sm danger" type="button" data-cx-off="email">Desconectar</button></div>`
       : emailForm()}
       <p class="hint" style="margin-top:8px">Qualquer site em que você já está logado no navegador (webmail, agenda, sistemas da empresa) o agente também usa direto, sem configurar nada.</p></div>
-    <div class="sect"><h3>💬 WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
+    <div class="sect"><h3 class="h-ic"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>WhatsApp da empresa</h3><div id="cxWaEmp"><div class="row"><span class="spin"></span><span class="hint">Verificando…</span></div></div></div>
     ${d ? secAgenda(d) + secPastas(d) + secGithub(d) : ""}
     ${!d ? `<div class="sect"><div class="row"><span class="spin"></span><span class="hint">Carregando conectores…</span></div></div>` : cats.map(cat => `<div class="sect"><h3>${esc(cat)}</h3><div class="list">${cards.filter(c => c.cat === cat).map(card).join("")}</div></div>`).join("")}
     <div class="sect"><h3>Outro serviço (avançado)</h3><p class="hint">Se um serviço oferece um endereço de conexão para agentes, cole aqui.</p>
@@ -2520,6 +2831,17 @@ function renderConectores(v, doLoad) {
     const id = b.dataset.cxCodok, inp = el.querySelector(`[data-cx-cod="${id}"]`);
     ocupado(b, true);
     try { const r = await api("/api/conectores", { acao: "codigo", id, codigo: inp?.value || "" }); toast(r.ok ? "Conectado." : (r.error || "Não deu certo.")); } catch (e) { toast(e.message); }
+    carregarConectores();
+  });
+  el.querySelectorAll("[data-cx-noff]").forEach(b => b.onclick = async () => {
+    if (!confirm("Desconectar este serviço do agente?")) return;
+    try { const r = await api("/api/conectores", { acao: "nativo-sair", id: b.dataset.cxNoff }); toast(r.ok ? "Desconectado." : (r.error || "Não deu certo.")); } catch (e) { toast(e.message); }
+    carregarConectores();
+  });
+  el.querySelectorAll("[data-cx-ativar]").forEach(b => b.onclick = async () => {
+    const clientId = prompt("ID do cliente (client ID) do aplicativo de login deste serviço:"); if (!clientId) return;
+    const clientSecret = prompt("Chave secreta (client secret) — deixe em branco se o serviço não usar (Google para computador e Microsoft não precisam):") || "";
+    try { const r = await api("/api/conectores", { acao: "nativo-app", id: b.dataset.cxAtivar, clientId, clientSecret }); toast(r.ok ? "Ativado. Agora toque em Conectar." : (r.error || "Não deu certo.")); } catch (e) { toast(e.message); }
     carregarConectores();
   });
   el.querySelectorAll("[data-cx-off]").forEach(b => b.onclick = async () => {
@@ -2548,13 +2870,13 @@ function renderConectores(v, doLoad) {
     try { const r = await api("/api/conectores", { acao: "github-salvar", token: inp.value }); inp.value = ""; if (r.ok) { toast("GitHub conectado como " + r.usuario + "."); carregarConectores(); } else { if (msg) msg.textContent = r.error || "Não deu certo."; ocupado(b, false); } }
     catch (err) { if (msg) msg.textContent = err.message; ocupado(b, false); }
   });
-  $("cxPastasAtualizar")?.addEventListener("click", () => { CX.dados = null; renderConectores($("view"), true); carregarConectores(); });
-  el.querySelectorAll("[data-cx-modo]").forEach(b => b.onclick = () => { CX.emailModo = b.dataset.cxModo; renderConectores($("view"), true); });
-  $("cxTrocar")?.addEventListener("click", () => { CX.editarEmail = true; CX.emailModo = em.modo || "imap"; CX.detect = em.modo === "imap" ? { email: em.email, nome: "", imapHost: em.imapHost, imapPort: em.imapPort, smtpHost: em.smtpHost, smtpPort: em.smtpPort, smtpTls: em.smtpTls } : null; renderConectores($("view"), true); });
+  $("cxPastasAtualizar")?.addEventListener("click", () => { CX.dados = null; (S.page === "plugins" ? (PLUG.recarga = true, render()) : renderConectores($("view"), true)); carregarConectores(); });
+  el.querySelectorAll("[data-cx-modo]").forEach(b => b.onclick = () => { CX.emailModo = b.dataset.cxModo; (S.page === "plugins" ? (PLUG.recarga = true, render()) : renderConectores($("view"), true)); });
+  $("cxTrocar")?.addEventListener("click", () => { CX.editarEmail = true; CX.emailModo = em.modo || "imap"; CX.detect = em.modo === "imap" ? { email: em.email, nome: "", imapHost: em.imapHost, imapPort: em.imapPort, smtpHost: em.smtpHost, smtpPort: em.smtpPort, smtpTls: em.smtpTls } : null; (S.page === "plugins" ? (PLUG.recarga = true, render()) : renderConectores($("view"), true)); });
   $("cxDetectar")?.addEventListener("click", async (e) => {
     const email = $("cxEmail").value.trim(); ocupado(e.currentTarget, true);
     try { const r = await api("/api/conectores", { acao: "email-detectar", email }); CX.detect = { ...r, email }; if (r.microsoft) CX.emailModo = "imap"; } catch (err) { toast(err.message); }
-    renderConectores($("view"), true);
+    (S.page === "plugins" ? (PLUG.recarga = true, render()) : renderConectores($("view"), true));
   });
   $("cxEmail")?.addEventListener("keydown", (e) => { if (e.key === "Enter") $("cxDetectar")?.click(); });
   $("cxSalvar")?.addEventListener("click", async (e) => {
@@ -3245,7 +3567,7 @@ function isClient() { return S.status?.owner === false; }
 function clientNav() {
   if (!isClient()) return;
   const f = S.status?.features || [];
-  const show = { skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), conectores: f.includes("canais"), routines: f.includes("rotinas"), setup: false };
+  const show = { computadores: true, sites: true, slides: true, video: true, plugins: f.includes("habilidades") || f.includes("canais"), feed: true, registro: true, skills: f.includes("habilidades"), memory: f.includes("memoria"), channels: f.includes("canais"), conectores: f.includes("canais"), routines: f.includes("rotinas"), setup: false };
   document.querySelectorAll(".nav [data-page]").forEach(b => { if (b.dataset.page in show) b.hidden = !show[b.dataset.page]; });
   const sup = document.getElementById("navSuporte"); if (sup) sup.hidden = !f.includes("suporte");
 }
@@ -3507,6 +3829,8 @@ function liveStart() {
       LIVEV.last = m; LIVEV.url = m.url || LIVEV.url; LIVEV.lastAt = Date.now(); $("liveDot").hidden = false;
       const t = task();
       // Com uma tarefa rodando, o painel mostra o navegador sozinho (a menos que você tenha escolhido outra aba).
+      const ultTool = t?.actions?.[t.actions.length - 1]?.tool || ""; const usaTela = /programa|computer|screen|tela|mouse/i.test(ultTool);
+      if (m.fonte === "tela" && !usaTela) { if (S.pcTab === "browser" && !LIVEV.userPicked) { S.pcTab = "live"; refreshPC(); } return; } // terminal/arquivos: a Atividade mostra; tela inteira só quando ele usa um programa
       if (S.pcTab !== "browser" && t && S.running === t.id && S.follow && !LIVEV.userPicked && S.pcOpen && S.page === "task") { S.pcTab = "browser"; refreshPC(); return; }
       if (S.pcTab === "browser") drawLive();
     }
@@ -3892,6 +4216,7 @@ function showAction(i) {
   const n = t.actions.length;
   $("scrub").max = Math.max(0, n - 1); $("scrub").value = Math.max(0, i);
   $("scrubN").textContent = `${n ? i + 1 : 0}/${n}`;
+  { const dn = $("pcDone"); if (dn) dn.hidden = S.running === t.id || !n || !!t.turns?.[t.turns.length - 1]?.error; }
   $("liveBtn").setAttribute("aria-pressed", S.follow);
   if (S.pcTab !== "live") { S.pcTab = "live"; $("tabLive").setAttribute("aria-selected", true); $("tabFiles").setAttribute("aria-selected", false); $("tabBrowser").setAttribute("aria-selected", false); }
   const scr = $("scr");
@@ -3923,6 +4248,11 @@ function showAction(i) {
     const content = a.kind === "write" ? (a.content ?? t.files[a.path] ?? "") : (a.out ?? "");
     setBar((a.kind === "write" ? "editando · " : "lendo · ") + (a.path || ""));
     if (isImagem(a.path, content)) scr.innerHTML = `<div style="padding:16px;display:flex;justify-content:center"><img src="${esc(toImageDataUrl(a.path, content))}" alt="${esc(a.path || "imagem")}" style="max-width:100%;max-height:60vh;border-radius:10px;object-fit:contain"></div>`;
+    else if (a.kind === "write" && (a.antes != null || a.anterior != null)) {
+      const orig = a.antes != null ? a.antes : a.anterior, novo = a.antes != null ? (a.depois ?? "") : content;
+      scr.innerHTML = `<div class="dif-abas">${[["dif", "Diferença"], ["orig", "Original"], ["mod", "Modificado"]].map(([k, n]) => `<button type="button" data-dv="${k}" class="${DIFV.aba === k ? "on" : ""}">${n}</button>`).join("")}</div>` + (DIFV.aba === "orig" ? codeView(orig) : DIFV.aba === "mod" ? codeView(novo) : diffView(orig, novo));
+      scr.querySelectorAll("[data-dv]").forEach((b) => b.onclick = () => { DIFV.aba = b.dataset.dv; showAction(i); });
+    }
     else scr.innerHTML = codeView(content);
   } else {
     setBar(k.app.toLowerCase());
@@ -4732,6 +5062,7 @@ chatEl.addEventListener("drop", (e) => { e.preventDefault(); dragN = 0; $("drop"
 $("newBtn").onclick = () => { newTask(); $("side").classList.remove("open"); };
 $("search").oninput = renderSide;
 document.querySelectorAll("[data-page]").forEach(b => b.onclick = () => go(b.dataset.page));
+$("navBusca").onclick = () => { const s = $("search"); s.hidden = !s.hidden; if (!s.hidden) s.focus(); else { s.value = ""; s.dispatchEvent(new Event("input")); } };
 $("menuBtn").onclick = () => $("side").classList.toggle("open");
 $("side").addEventListener("click", (e) => { if (e.target === $("side")) $("side").classList.remove("open"); });
 $("pcBtn").onclick = () => { S.pcOpen = true; render(); refreshPC(); };

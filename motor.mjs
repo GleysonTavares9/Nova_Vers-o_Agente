@@ -1009,7 +1009,7 @@ try {
 
   // Faxina do agente: tira os scripts de rascunho que ele deixa para trás (tentativas, testes).
   // ferramentas/ guarda só as ferramentas da Central; o resto vai para temp/ e é apagado depois.
-  const FERR_SISTEMA = new Set(["abrir-chrome.ps1", "abrir-no-bloco-de-notas.ps1", "abrir-site.ps1", "aprender.ps1", "atuador-windows.ps1", "automacao-web.mjs", "caminho.ps1", "criar-planilha.mjs", "enviar-arquivo.ps1", "escrever-no-bloco-de-notas.ps1", "executar-autocorrecao.ps1", "lembrar.ps1", "ler-pagina.ps1", "ler-planilha.mjs", "pesquisar.ps1", "print-tela.ps1", "transcrever-audio.mjs", "visao-som.ps1", "xlsx.mjs", "excel.ps1", "rotinas", "criar-documento.mjs", "indicadores.mjs", "autoteste.mjs", "abrir-app.ps1", "powerbi.mjs", "gerar-bi-html.mjs"]);
+  const FERR_SISTEMA = new Set(["abrir-chrome.ps1", "abrir-no-bloco-de-notas.ps1", "abrir-site.ps1", "aprender.ps1", "atuador-windows.ps1", "automacao-web.mjs", "caminho.ps1", "criar-planilha.mjs", "enviar-arquivo.ps1", "escrever-no-bloco-de-notas.ps1", "executar-autocorrecao.ps1", "lembrar.ps1", "ler-pagina.ps1", "ler-planilha.mjs", "pesquisar.ps1", "print-tela.ps1", "transcrever-audio.mjs", "visao-som.ps1", "xlsx.mjs", "excel.ps1", "rotinas", "criar-documento.mjs", "indicadores.mjs", "autoteste.mjs", "abrir-app.ps1", "powerbi.mjs", "gerar-bi-html.mjs", "narrar.mjs", "gerar-imagem.mjs"]);
   function faxinaWorkspace() {
     try {
       const ferr = path.join(WORKSPACE, "ferramentas"), temp = path.join(WORKSPACE, "temp"), agora = Date.now();
@@ -1565,10 +1565,23 @@ try {
   function startIfOff() { if (!M.child && !M.restarting && installed() && configured() && !meta.useExisting && nodeOk()) { M.restarts = 0; startGateway(); } }
 
   // Full bring-up. Each step is idempotent, so running it again after a failure continues where it stopped.
+  // Voz das respostas (componentes da Central): aplica a correção do serviço da Microsoft mesmo num PC novo,
+  // antes de existir qualquer configuração.
+  function corrigirVoz() {
+    for (const et of [path.join(path.dirname(MOTOR), "componentes", "node_modules", "node-edge-tts", "dist"), path.join(MOTOR, "node_modules", "node-edge-tts", "dist")]) {
+      try {
+        if (fs.existsSync(path.join(et, "drm.js")) && !fs.readFileSync(path.join(et, "drm.js"), "utf8").includes("generateSecMsGecToken_V2")) {
+          fs.writeFileSync(path.join(et, "drm.js"), EDGE_TTS_DRM_JS, "utf8");
+          fs.writeFileSync(path.join(et, "edge-tts.js"), EDGE_TTS_JS, "utf8");
+          push("Voz das respostas em áudio atualizada.");
+        }
+      } catch {}
+    }
+  }
   async function ensure() {
     if (M.busy || meta.useExisting) return;
     // Agente novo atendendo tudo: não instala nem liga o agente anterior; só prepara as ferramentas da área de trabalho.
-    if (reserva()) { try { syncGatewayConfig(); } catch (e) { try { ensureTools(); } catch {} push("Ferramentas: " + e.message); } set("stopped", "Agente anterior em espera — o agente novo está atendendo"); return; }
+    if (reserva()) { try { syncGatewayConfig(); } catch (e) { try { ensureTools(); } catch {} push("Ferramentas: " + e.message); } corrigirVoz(); set("stopped", "Agente anterior em espera — o agente novo está atendendo"); return; }
     M.busy = true;
     try {
       if (!nodeOk()) { set("node_old", `O motor precisa do Node.js ${MIN_NODE.join(".")} ou mais novo (você tem ${process.versions.node}).`); return; }

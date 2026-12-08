@@ -23,7 +23,12 @@ import { criarPonteWhatsApp } from "./ponte-whatsapp.mjs";
 import { criarTelegramDono } from "./telegram-dono.mjs";
 import { carregarComponente, transcreverNaNuvem } from "./componentes.mjs";
 import { criarConectoresRemotos } from "./conectores-remotos.mjs";
+import { criarConectoresOAuth } from "./conectores-oauth.mjs";
 import { migrarCasa, arquivarCasaAntiga } from "./migracao-casa.mjs";
+import { criarCelular } from "./celular.mjs";
+import { criarBateria } from "./bateria.mjs";
+import { criarProfessor } from "./professor.mjs";
+import { criarPainelCelular } from "./painel-celular.mjs";
 import { criarMotorCentral } from "./motor-central.mjs";
 import {
   criarDetectorAntiLoop,
@@ -59,7 +64,7 @@ setTimeout(() => { arquivarCasaAntiga(DATA, (s) => console.log("  " + s)).catch(
 fs.mkdirSync(DATA, { recursive: true });
 const CONFIG_PATH = path.join(DATA, "config.json");
 const FILES_DIR = path.join(DATA, "meus-arquivos");
-const VERSION = "4.1.31";
+const VERSION = "4.1.33";
 
 /* ---------------- Config ---------------- */
 const DEFAULT_PROVIDERS = [
@@ -750,6 +755,48 @@ function decodeImageBufferIfNeeded(filePath, content) {
   } catch {}
   return null;
 }
+
+// ---------- BIBLIOTECA: tudo o que o agente produziu, num lugar só (painel e app) ----------
+const BIB_RAIZES = () => [FILES_DIR, path.join(DATA, "motor", "casa", ".central", "workspace"), path.join(DATA, "dados", "celular", "arquivos")];
+const BIB_TEMP = new Set(["temp", "tmp"]); // pasta temporária: só entra o que é entrega final (vídeo, slides, app, PDF, planilha, zip)
+const BIB_FINAL = new Set(["video", "slides", "app", "planilha"]);
+const BIB_FORA = new Set(["node_modules", ".git", ".venv", "venv", "__pycache__", "teste-bateria", "ferramentas", ".cache", "build", "dist", ".gradle", "intermediates", "skills", "habilidades", "memoria", "memory", "agents", "sessions", "sessoes", "logs", "vozes", "cache", "media", "inbound", "recebidos", "anexos-recebidos"]); // áudios e anexos que chegaram de fora não são "produção" do agente
+const BIB_TIPOS = { pdf: "documento", doc: "documento", docx: "documento", txt: "documento", md: "documento", rtf: "documento", odt: "documento",
+  html: "site", htm: "site", ppt: "slides", pptx: "slides", odp: "slides", xls: "planilha", xlsx: "planilha", csv: "planilha", ods: "planilha",
+  png: "imagem", jpg: "imagem", jpeg: "imagem", gif: "imagem", webp: "imagem", svg: "imagem", mp4: "video", mov: "video", webm: "video", mkv: "video",
+  mp3: "audio", wav: "audio", ogg: "audio", m4a: "audio", apk: "app", aab: "app", zip: "outro", json: "outro" };
+function bibListar() {
+  const itens = []; const vistos = new Set();
+  for (const raiz of BIB_RAIZES()) {
+    const andar = (dir, nivel, temp = false) => {
+      if (nivel > 6 || itens.length > 3000) return;
+      let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        if (e.name.startsWith(".") && e.name !== ".central") continue;
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) { if (!BIB_FORA.has(e.name.toLowerCase())) andar(p, nivel + 1, temp || BIB_TEMP.has(e.name.toLowerCase())); continue; }
+        const ext = path.extname(e.name).slice(1).toLowerCase(); const tipo = BIB_TIPOS[ext]; if (!tipo) continue;
+        if (temp && !(BIB_FINAL.has(tipo) || ext === "pdf" || ext === "docx" || ext === "zip")) continue;
+        if (ext === "json" && !/entrega|resultado|relat/i.test(e.name)) continue;
+        if (raiz !== FILES_DIR && ["md", "txt"].includes(ext)) continue; // na área de trabalho do agente, texto solto é rascunho
+        if (/^(package(-lock)?\.json|notas\.md|leia-?me\.md|readme\.md)$/i.test(e.name)) continue;
+        let st; try { st = fs.statSync(p); } catch { continue; } if (!st.size) continue;
+        const real = path.resolve(p).toLowerCase(); if (vistos.has(real)) continue; vistos.add(real);
+        const rel = path.relative(raiz, p).split(path.sep);
+        const pasta = rel.length > 1 ? rel[rel[0] === "projetos" && rel.length > 2 ? 1 : 0] : "";
+        itens.push({ id: Buffer.from(path.resolve(p)).toString("base64url"), nome: e.name, ext, tipo, pasta, kb: Math.max(1, Math.round(st.size / 1024)), data: st.mtimeMs });
+      }
+    };
+    andar(raiz, 0);
+  }
+  return itens.sort((a, b) => b.data - a.data).slice(0, 600);
+}
+function bibCaminho(id, caminho) {
+  let p = ""; try { p = caminho ? path.resolve(String(caminho)) : path.resolve(Buffer.from(String(id || ""), "base64url").toString("utf8")); } catch { return null; }
+  const ok = BIB_RAIZES().some((r) => { const rr = path.resolve(r) + path.sep; return p.toLowerCase().startsWith(rr.toLowerCase()); });
+  return ok && fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+}
+const BIB_MIME = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", txt: "text/plain; charset=utf-8", md: "text/plain; charset=utf-8", csv: "text/plain; charset=utf-8" };
 const safeSeg = (s) => String(s || "tarefa").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.\- ]+/g, "_").trim().slice(0, 80) || "tarefa";
 function saveFile(taskTitle, rel, content) {
   const dir = path.join(FILES_DIR, safeSeg(taskTitle));
@@ -887,6 +934,59 @@ async function transcribeAudioBuffer(filename, buf) {
 const OC = { state: "off", detail: "", ws: null, hello: null, pending: new Map(), listeners: new Set(), retry: null, requestId: null, url: "", token: "" };
 function ocPublic() { return { state: OC.state, detail: OC.detail, requestId: OC.requestId, url: OC.url, embedded: !motor.useExisting }; }
 // Versão de cliente: o motor usa só a IA da nuvem (orquestrada no servidor do dono), com o nome da marca.
+// ---------------- IAs por função (motor próprio) ----------------
+// No PC onde há chaves cadastradas (o do dono), cada função usa as IAs em que é melhor; o que não tiver chave é pulado.
+// Nos clientes (sem chaves), tudo vai pelo cérebro da nuvem — a troca de IA acontece lá, invisível para o cliente.
+// O dono pode mudar a ordem em dados/motor-central/ias.json: { "conversa": ["padrao", "deepseek", "openrouter:modelo/exato"], ... }
+const IAS_PADRAO = {
+  // "padrao"/"avancado"/"rapido" = cérebro da nuvem (Google pelo Google Cloud); "gemini" = chave do Google direto (AI Studio), reserva
+  conversa: ["padrao", "gemini", "deepseek", "anthropic", "openai", "openrouter", "xai", "aimlapi", "avancado", "rapido"],
+  codigo: ["anthropic", "deepseek", "avancado", "gemini", "openai", "openrouter", "padrao", "rapido"],
+  revisor: ["openai", "xai", "anthropic", "avancado", "gemini", "deepseek", "openrouter", "padrao"],
+  rapido: ["ollama", "groq", "cerebras", "rapido", "gemini", "sambanova", "deepseek", "openrouter", "padrao"],
+};
+function iasParaFuncao(funcao) {
+  let ordem = IAS_PADRAO[funcao] || IAS_PADRAO.conversa;
+  try { const j = JSON.parse(fs.readFileSync(path.join(DATA, "dados", "motor-central", "ias.json"), "utf8")); if (Array.isArray(j?.[funcao]) && j[funcao].length) ordem = j[funcao]; } catch {}
+  const provs = (CFG.providers || []).filter((p) => p.enabled && !p.searchOnly && p.id !== "perplexity" && (p.key || p.local));
+  const comChave = provs.filter((p) => p.key);
+  const NUVEM_PADRAO = { conversa: ["padrao", "avancado", "rapido"], codigo: ["avancado", "padrao", "rapido"], revisor: ["avancado", "padrao", "rapido"], rapido: ["rapido", "padrao", "avancado"] };
+  const local = provs.find((p) => p.id === "ollama");
+  const localEnt = local ? { id: "ollama", base: local.base, key: "", model: local.model, headers: {} } : null;
+  // cliente sem chaves: cérebro da nuvem em todos os níveis e, por último, a IA do próprio PC (se houver)
+  if (!comChave.length) return [...(NUVEM_PADRAO[funcao] || NUVEM_PADRAO.conversa), ...(localEnt ? [localEnt] : [])];
+  const temNuvem = !!(cloudProvider() || ownerCloudProvider("padrao"));
+  const out = [];
+  for (const item of ordem) {
+    const [id, ...resto] = String(item).split(":"); const modelo = resto.join(":");
+    if (["padrao", "avancado", "rapido"].includes(id)) { if (temNuvem) out.push(id); continue; }
+    const p = provs.find((x) => x.id === id); if (!p) continue;
+    if (p.id === "ollama" && funcao !== "rapido") continue; // modelo local: nas outras funções entra só como último recurso (abaixo)
+    const headers = {};
+    if (p.id === "openrouter") { headers["HTTP-Referer"] = "http://127.0.0.1"; headers["X-Title"] = brand.appName(); }
+    if (p.id === "anthropic") { headers["x-api-key"] = p.key; headers["anthropic-version"] = "2023-06-01"; }
+    out.push({ id: p.id, base: p.base, key: p.key || "", model: modelo || p.model, headers });
+  }
+  // garantia: todos os níveis da nuvem entram na lista, e a IA do PC por último
+  if (temNuvem) for (const t of NUVEM_PADRAO[funcao] || NUVEM_PADRAO.conversa) if (!out.includes(t)) out.push(t);
+  if (localEnt && !out.some((x) => x?.id === "ollama")) out.push(localEnt);
+  return out.length ? out : null;
+}
+// Pesquisa rápida com fontes (chave de pesquisa do dono). Sem chave, o agente usa o navegador.
+const provPesquisa = () => (CFG.providers || []).find((p) => p.id === "perplexity" && p.enabled && p.key) || (CFG.providers || []).find((p) => p.id === "tavily" && p.enabled && p.key) || null;
+async function pesquisaRapida(pergunta, { profundo = false } = {}) {
+  const p = provPesquisa(); if (!p) throw new Error("sem pesquisa configurada");
+  if (p.id === "tavily") {
+    const r = await fetchT("https://api.tavily.com/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ api_key: p.key, query: pergunta, search_depth: profundo ? "advanced" : "basic", include_answer: true, max_results: profundo ? 8 : 5 }) }, 60000);
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("pesquisa " + r.status);
+    return `${j.answer || ""}\n\nFontes:\n${(j.results || []).map((x) => `- ${x.title}: ${x.url}\n  ${String(x.content || "").slice(0, 300)}`).join("\n")}`.trim();
+  }
+  const r = await fetchT(p.base.replace(/\/+$/, "") + "/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify({ model: profundo ? "sonar-pro" : "sonar", messages: [{ role: "system", content: "Responda em português do Brasil, objetivo, com números e datas exatos. Diga quando a informação não for encontrada." }, { role: "user", content: pergunta }], temperature: 0.1 }) }, profundo ? 120000 : 60000);
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("pesquisa " + r.status);
+  const txt = j?.choices?.[0]?.message?.content || "";
+  const fontes = (j.search_results || []).map((x) => `- ${x.title || ""} ${x.url}${x.date ? " (" + x.date + ")" : ""}`).concat((j.citations || []).filter((u) => !(j.search_results || []).some((x) => x.url === u)).map((u) => "- " + u));
+  return `${txt}${fontes.length ? "\n\nFontes:\n" + fontes.slice(0, 10).join("\n") : ""}`;
+}
 function cloudProvider() {
   try { const c = brand.cloud(); return c ? { id: "nuvem", name: brand.appName(), base: c.base, model: "avancado", key: c.bearer, enabled: true, vision: true } : null; } catch { return null; }
 }
@@ -1065,7 +1165,7 @@ let motorCentral = null;
 CFG.motorNovo = true; CFG.motorNovoJanela = true; // único agente, no PC e na nuvem
 const motorNovo = () => {
   if (!CFG.motorNovo) return null;
-  if (!motorCentral) { try { motorCentral = criarMotorCentral({ DATA, MOTOR_DIR: path.join(DATA, "motor"), obterIA: () => cloudProvider() || (brand.isOwner() ? ownerCloudProvider("avancado") : null), navegadorVisivel: () => { if (NUVEM) return false; try { return motor.status().browserVisible !== false; } catch { return true; } }, remotos, extensao: { pedir: pedirExtensao, conectada: extensaoConectada }, log: (s) => console.log(s) }); } catch (e) { console.log("motor próprio: " + e.message); return null; } }
+  if (!motorCentral) { try { motorCentral = criarMotorCentral({ DATA, MOTOR_DIR: path.join(DATA, "motor"), modulos: [professor, painelCelular], dinamicas: { lista: () => nativos.ferramentas(), usar: (nome, a, ctx) => nativos.chamar(nativos.idDaFerramenta(nome), a, ctx) }, obterIAs: (f) => iasParaFuncao(f), cotaPlano: () => (brand.isOwner() || CFG.license?.quota?.semLimite ? null : CFG.license?.quota || null), pesquisar: (q, o) => pesquisaRapida(q, o), pesquisaDisponivel: () => !!provPesquisa(), canaisMissao: () => ({ avisar: (t, x, extra) => celular.publicar(t, x, "aviso", extra || {}), aprovar: (d) => celular.pedirAutorizacao(d, 30), enviarArquivo: (f, l) => celular.enviarArquivoDono(f, l) }), obterIA: () => cloudProvider() || (brand.isOwner() ? ownerCloudProvider("avancado") : null), navegadorVisivel: () => { if (NUVEM) return false; try { return motor.status().browserVisible !== false; } catch { return true; } }, remotos, extensao: { pedir: pedirExtensao, conectada: extensaoConectada }, log: (s) => console.log(s) }); } catch (e) { console.log("motor próprio: " + e.message); return null; } }
   return motorCentral;
 };
 // Conectores (MCP): grava direto no arquivo de configuração que os dois agentes leem.
@@ -1084,7 +1184,38 @@ function reservaAplicar() {
   const emEspera = !NUVEM && !!CFG.motorNovoJanela && !!CFG.motorNovo;
   setTimeout(() => { motor.action(emEspera ? "stop" : "start").catch(() => {}); if (!emEspera) setTimeout(ocConnect, 1500); }, 300);
 }
+// Conversa do aplicativo do celular com o agente (estilo assistente pessoal, com o mascote).
+const celular = criarCelular({ DATA, motor: () => motorNovoForcado(), mascote, log: (s) => console.log("  " + s), criarRotina: () => {
+  if (CFG.routines.some((r) => r.id === "resumo-manha")) return;
+  CFG.routines.push({ id: "resumo-manha", on: true, name: "Resumo da manhã", time: "07:00", days: [1, 2, 3, 4, 5, 6], celular: true,
+    text: "Prepare o meu resumo da manhã, curto e em tópicos: compromissos de hoje na agenda; e-mails importantes não lidos; clientes do WhatsApp da empresa esperando resposta; o que ficou pendente ontem. Só consulta: não envie nem altere nada." });
+  saveConfig(); try { ocBroadcast({ type: "routines", list: routinePublic() }); } catch {}
+} });
 const motorNovoForcado = () => { const prev = CFG.motorNovo; CFG.motorNovo = true; const m = motorNovo(); CFG.motorNovo = prev; return m; };
+
+// Professor de idiomas (módulo da Central; roda onde a Central roda — PC ou máquina virtual).
+const professor = criarProfessor({ DATA,
+  chamarIA: (m, f) => { const mc = motorNovoForcado(); if (!mc?.iaTexto) throw new Error("agente desligado"); return mc.iaTexto(m, f === "conversa" ? "conversa" : "rapido"); },
+  falar: async (texto, voz, arquivo) => { const { EdgeTTS } = await carregarComponente(DATA, "node-edge-tts"); const t = new EdgeTTS({ voice: voz, lang: voz.slice(0, 5), outputFormat: "audio-24khz-48kbitrate-mono-mp3", timeout: 30000 }); await t.ttsPromise(texto, arquivo); },
+  publicar: (titulo, texto) => { try { celular.publicar(titulo, texto, "resumo"); } catch {} },
+  log: (s) => console.log("  " + s) });
+
+// Telas do app: Ideias (o agente sugere), Metas (acompanhadas) e Biblioteca.
+const painelCelular = criarPainelCelular({ DATA, motor: () => motorNovoForcado(), conversaRecente: () => celular.recentes(), log: (s) => console.log("  " + s) });
+// Bateria de testes da noite (03:30): tarefas reais com o agente, placar no celular de manhã. Ligada no PC do dono.
+const bateria = criarBateria({ DATA, MOTOR_DIR: path.join(DATA, "motor"), motor: () => motorNovoForcado(), log: (s) => console.log("  " + s),
+  publicar: (t, txt) => { try { celular.publicar(t, txt, "aviso"); } catch {} },
+  ativa: () => CFG.bateriaNoturna === true || (CFG.bateriaNoturna !== false && brand.isOwner()) });
+// Parceiro: a cada hora (das 7h às 21h) vê se o dono pede a mesma coisa todo dia no mesmo horário e oferece virar rotina.
+setInterval(() => {
+  try {
+    const h = new Date().getHours(); if (h < 7 || h > 21) return;
+    const m = motorNovoForcado(); const s = m?.aprendizado?.sugestaoDeRotina?.(); if (!s) return;
+    const pedido = s.pedido.length > 120 ? s.pedido.slice(0, 117) + "…" : s.pedido;
+    celular.publicar("Ideia para você", `Percebi que você me pede “${pedido}” quase todo dia, por volta das ${s.hora}. Quer que eu faça isso sozinho todo dia nesse horário e te mande o resultado?`, "aviso",
+      { sugestao: `Sim, crie uma rotina todo dia às ${s.hora}: ${pedido}` });
+  } catch {}
+}, 60 * 60 * 1000).unref?.();
 // Janela da Central usando o novo agente: traduz para os eventos que a tela já entende (chat/agent/autorização).
 const JAN = { aprovacoes: new Map() };
 const evJan = (event, payload) => {
@@ -1141,6 +1272,7 @@ setInterval(async () => {
   try {
     const resp = await m.conversar({ sessao: "agent:main:heartbeat", texto: "[Checagem automática da Central] Leia o HEARTBEAT.md da área de trabalho e faça o que estiver pendente. Se não houver nada a fazer ou avisar agora, responda exatamente NO_REPLY.", aprovar: async () => false });
     if (resp && !/NO_REPLY/i.test(resp)) {
+      try { celular.publicar("Aviso do agente", resp, "aviso"); } catch {}
       if (ponteWa.conectado()) await ponteWa.enviar({ message: resp });
       else if (tgDono.status().ligado && tgDono.status().pareado) await tgDono.avisarDono(resp);
     }
@@ -1227,7 +1359,10 @@ function pedirExtensao(cmd, ms = 60000) {
 }
 const CONECTORES_LOGIN = new Map();
 // Conectores por endereço (Notion, ClickUp, Canva…): login e uso pela própria Central.
-const remotos = criarConectoresRemotos({ DATA, porta: PORT, nomeApp: () => brand.appName() || "Central de Agentes", log: (s) => console.log("  " + s) });
+const remotos = criarConectoresRemotos({ DATA, porta: PORT, nomeApp: () => brand.appName() || "Central de Agentes", retornoPublico: () => { try { return remote.status().url || ""; } catch { return ""; } }, log: (s) => console.log("  " + s) });
+// Conectores nativos com login (Google, Microsoft, Meta, GitHub): acessos criptografados, renovação automática.
+const nativos = criarConectoresOAuth({ DATA, porta: PORT, retornoPublico: () => { try { return remote.status().url || ""; } catch { return ""; } }, ponte: () => { try { const base = brand.licenseServer?.(), bearer = brand.supportBearer?.(); return base && bearer ? { base, bearer } : null; } catch { return null; } }, log: (s) => console.log("  " + s) });
+nativos.carregar().catch(() => {});
 const CONECTORES_STATUS = { t: 0, porNome: {}, rodando: null, erro: "" };
 // Conector do GitHub (próprio da Central, sem dependências): escrito em motor/conectores ao conectar.
 const CENTRAL_GITHUB_MJS = "// Central de Agentes — conector do GitHub (MCP por stdio, sem dependências).\n// Repositórios, arquivos, commits, issues, pull requests, GitHub Actions (CI) e releases, pela API oficial do GitHub.\n// O token fica guardado criptografado pelo Windows (DPAPI) em github.json; só este usuário deste PC abre.\n// Uso: node central-github.mjs --config <github.json> [--testar]\nimport fs from \"node:fs\";\nimport { execFile } from \"node:child_process\";\n\nconst arg = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : \"\"; };\nlet CFG = {}; try { CFG = JSON.parse(fs.readFileSync(arg(\"--config\"), \"utf8\")); } catch {}\nconst API = \"https://api.github.com\";\nconst LOG = (s) => { try { process.stderr.write(\"[central-github] \" + s + \"\\n\"); } catch {} };\n\nfunction ps(script, input = \"\", timeout = 30000) {\n  return new Promise((resolve) => {\n    const c = execFile(\"powershell.exe\", [\"-NoProfile\", \"-NonInteractive\", \"-ExecutionPolicy\", \"Bypass\", \"-Command\", \"$ErrorActionPreference='Stop';\" + script], { timeout, windowsHide: true }, (err, out) => resolve({ ok: !err, out: String(out || \"\") }));\n    if (input) c.stdin.write(input); c.stdin.end();\n  });\n}\nlet TOKEN = null;\nasync function token() {\n  if (TOKEN) return TOKEN;\n  if (process.env.CDA_GITHUB_TESTE_TOKEN) return (TOKEN = process.env.CDA_GITHUB_TESTE_TOKEN);\n  if (!CFG.tokenDpapi) throw new Error(\"GitHub não conectado. Peça ao dono para abrir Conectores > GitHub na Central.\");\n  const r = await ps(\"Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect($b,$null,'CurrentUser')))\", CFG.tokenDpapi);\n  if (!r.ok || !r.out.trim()) throw new Error(\"Não consegui abrir o token guardado do GitHub. Peça ao dono para conectar de novo em Conectores > GitHub.\");\n  return (TOKEN = Buffer.from(r.out.trim(), \"base64\").toString(\"utf8\").trim());\n}\nasync function gh(metodo, rota, corpo, aceitar) {\n  const r = await fetch(rota.startsWith(\"http\") ? rota : API + rota, {\n    method: metodo,\n    headers: { authorization: \"Bearer \" + (await token()), accept: aceitar || \"application/vnd.github+json\", \"x-github-api-version\": \"2022-11-28\", \"user-agent\": \"CentralDeAgentes\", ...(corpo ? { \"content-type\": \"application/json\" } : {}) },\n    body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(45000),\n  });\n  if (r.status === 204) return {};\n  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch {}\n  if (!r.ok) {\n    const msg = j?.message || txt.slice(0, 200);\n    if (r.status === 401) throw new Error(\"O token do GitHub é inválido ou venceu. Peça ao dono para gerar outro e conectar de novo em Conectores > GitHub.\");\n    if (r.status === 403 && /rate limit/i.test(msg)) throw new Error(\"Limite de uso da API do GitHub atingido; tente de novo em alguns minutos.\");\n    if (r.status === 403 || r.status === 404) throw new Error(`Sem acesso (${r.status}): ${msg}. Confira se o repositório existe e se o token tem permissão para ele.`);\n    if (r.status === 422) throw new Error(\"O GitHub recusou: \" + msg + (j?.errors ? \" — \" + JSON.stringify(j.errors).slice(0, 300) : \"\"));\n    throw new Error(`GitHub respondeu ${r.status}: ${msg}`);\n  }\n  return j ?? txt;\n}\nconst repoDe = (r) => { r = String(r || \"\").trim().replace(/^https?:\\/\\/github\\.com\\//i, \"\").replace(/\\.git$/, \"\").replace(/\\/+$/, \"\"); if (!r) throw new Error('Informe o repositório (\"dono/nome\").'); return r.includes(\"/\") ? r : `${CFG.usuario}/${r}`; };\nconst dt = (s) => (s ? new Date(s).toLocaleString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", dateStyle: \"short\", timeStyle: \"short\" }) : \"-\");\nconst corta = (s, n = 1500) => { s = String(s || \"\").trim(); return s.length > n ? s.slice(0, n) + \"… (cortado)\" : s; };\nconst n = (x, def, max) => Math.min(max, Math.max(1, Number(x) || def));\nconst STATUS = { success: \"✅ sucesso\", failure: \"❌ falhou\", cancelled: \"⏹ cancelado\", skipped: \"⏭ pulado\", timed_out: \"⏱ tempo esgotado\", action_required: \"⚠️ precisa de ação\", neutral: \"• neutro\", startup_failure: \"❌ falhou ao iniciar\" };\nconst st = (run) => (run.status === \"completed\" ? STATUS[run.conclusion] || run.conclusion : run.status === \"in_progress\" ? \"⏳ rodando\" : \"🕓 \" + run.status);\n\nconst T = (name, description, properties = {}, required = [], escreve = false) => ({ name, description, inputSchema: { type: \"object\", properties, required }, annotations: { readOnlyHint: !escreve, destructiveHint: escreve } });\nconst R = { repo: { type: \"string\", description: 'Repositório \"dono/nome\" (ou só \"nome\" se for do dono)' } };\nconst TOOLS = [\n  T(\"github_eu\", \"Quem está conectado no GitHub e um resumo da conta.\"),\n  T(\"github_repos_listar\", \"Lista repositórios do dono (ou de uma organização), do mais recente para o mais antigo.\", { dono: { type: \"string\", description: \"usuário ou organização (padrão: o dono)\" }, busca: { type: \"string\" }, quantidade: { type: \"number\" } }),\n  T(\"github_repo_info\", \"Detalhes de um repositório: descrição, branch principal, estrelas, issues e PRs abertos, último push.\", R, [\"repo\"]),\n  T(\"github_arquivo_ler\", \"Lê um arquivo (ou lista uma pasta) do repositório.\", { ...R, caminho: { type: \"string\", description: \"caminho no repositório; vazio = raiz\" }, ref: { type: \"string\", description: \"branch, tag ou commit (padrão: principal)\" } }, [\"repo\"]),\n  T(\"github_commits_listar\", \"Últimos commits de um repositório/branch.\", { ...R, branch: { type: \"string\" }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_issues_listar\", \"Lista issues (sem os PRs).\", { ...R, estado: { type: \"string\", enum: [\"abertas\", \"fechadas\", \"todas\"] }, quantidade: { type: \"number\" }, rotulo: { type: \"string\" } }, [\"repo\"]),\n  T(\"github_issue_ver\", \"Mostra uma issue ou PR com os comentários.\", { ...R, numero: { type: \"number\" } }, [\"repo\", \"numero\"]),\n  T(\"github_prs_listar\", \"Lista pull requests.\", { ...R, estado: { type: \"string\", enum: [\"abertos\", \"fechados\", \"todos\"] }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_pr_ver\", \"Detalhes de um pull request: arquivos alterados, revisões e situação do CI.\", { ...R, numero: { type: \"number\" } }, [\"repo\", \"numero\"]),\n  T(\"github_actions_listar\", \"Últimas execuções do GitHub Actions (CI): status, branch, quando e link.\", { ...R, branch: { type: \"string\" }, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_actions_detalhe\", \"Jobs e etapas de uma execução do Actions, mostrando onde falhou (e o final do log da etapa que falhou).\", { ...R, run_id: { type: \"number\" } }, [\"repo\", \"run_id\"]),\n  T(\"github_releases_listar\", \"Lista as versões publicadas (releases).\", { ...R, quantidade: { type: \"number\" } }, [\"repo\"]),\n  T(\"github_buscar_codigo\", \"Busca um texto no código (em um repositório ou em todos do dono).\", { consulta: { type: \"string\" }, repo: { type: \"string\" } }, [\"consulta\"]),\n  T(\"github_issue_criar\", \"Cria uma issue. (Pede confirmação do dono.)\", { ...R, titulo: { type: \"string\" }, texto: { type: \"string\" }, rotulos: { type: \"array\", items: { type: \"string\" } } }, [\"repo\", \"titulo\"], true),\n  T(\"github_comentar\", \"Comenta numa issue ou pull request. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, texto: { type: \"string\" } }, [\"repo\", \"numero\", \"texto\"], true),\n  T(\"github_issue_estado\", \"Fecha ou reabre uma issue/PR. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, estado: { type: \"string\", enum: [\"fechar\", \"reabrir\"] } }, [\"repo\", \"numero\", \"estado\"], true),\n  T(\"github_pr_criar\", \"Abre um pull request de uma branch para outra. (Pede confirmação do dono.)\", { ...R, titulo: { type: \"string\" }, de: { type: \"string\", description: \"branch com as mudanças\" }, para: { type: \"string\", description: \"branch de destino (padrão: principal)\" }, texto: { type: \"string\" }, rascunho: { type: \"boolean\" } }, [\"repo\", \"titulo\", \"de\"], true),\n  T(\"github_pr_merge\", \"Faz o merge de um pull request. (Pede confirmação do dono.)\", { ...R, numero: { type: \"number\" }, metodo: { type: \"string\", enum: [\"merge\", \"squash\", \"rebase\"] } }, [\"repo\", \"numero\"], true),\n  T(\"github_actions_reexecutar\", \"Roda de novo uma execução do Actions (só os jobs que falharam, por padrão). (Pede confirmação do dono.)\", { ...R, run_id: { type: \"number\" }, tudo: { type: \"boolean\" } }, [\"repo\", \"run_id\"], true),\n  T(\"github_release_criar\", \"Publica uma versão (release) a partir de uma tag. (Pede confirmação do dono.)\", { ...R, tag: { type: \"string\" }, titulo: { type: \"string\" }, texto: { type: \"string\" }, rascunho: { type: \"boolean\" }, gerar_notas: { type: \"boolean\" } }, [\"repo\", \"tag\"], true),\n];\n\nasync function executar(nome, a) {\n  if (nome === \"github_eu\") { const u = await gh(\"GET\", \"/user\"); return `Conectado como ${u.login}${u.name ? \" (\" + u.name + \")\" : \"\"} · ${u.public_repos} repositórios públicos${u.total_private_repos != null ? \", \" + u.total_private_repos + \" privados\" : \"\"} · ${u.html_url}`; }\n  if (nome === \"github_repos_listar\") {\n    const q = n(a.quantidade, 20, 100); const dono = String(a.dono || \"\").trim();\n    let l = dono && dono.toLowerCase() !== String(CFG.usuario || \"\").toLowerCase() ? await gh(\"GET\", `/users/${encodeURIComponent(dono)}/repos?sort=pushed&per_page=100`) : await gh(\"GET\", `/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member`);\n    if (a.busca) l = l.filter((r) => (r.full_name + \" \" + (r.description || \"\")).toLowerCase().includes(String(a.busca).toLowerCase()));\n    if (!l.length) return \"Nenhum repositório encontrado.\";\n    return l.slice(0, q).map((r) => `• ${r.full_name}${r.private ? \" 🔒\" : \"\"} — ${r.description || \"sem descrição\"} · último push ${dt(r.pushed_at)} · ${r.open_issues_count} issues/PRs abertos`).join(\"\\n\");\n  }\n  if (nome === \"github_repo_info\") {\n    const r = await gh(\"GET\", `/repos/${repoDe(a.repo)}`);\n    const prs = await gh(\"GET\", `/repos/${r.full_name}/pulls?state=open&per_page=100`).catch(() => []);\n    return `${r.full_name}${r.private ? \" (privado)\" : \"\"}\\n${r.description || \"\"}\\nBranch principal: ${r.default_branch} · ⭐ ${r.stargazers_count} · issues abertas: ${r.open_issues_count - prs.length} · PRs abertos: ${prs.length}\\nLinguagem: ${r.language || \"-\"} · último push: ${dt(r.pushed_at)}\\n${r.html_url}`;\n  }\n  if (nome === \"github_arquivo_ler\") {\n    const c = await gh(\"GET\", `/repos/${repoDe(a.repo)}/contents/${String(a.caminho || \"\").replace(/^\\/+/, \"\").split(\"/\").map(encodeURIComponent).join(\"/\")}${a.ref ? \"?ref=\" + encodeURIComponent(a.ref) : \"\"}`);\n    if (Array.isArray(c)) return c.map((x) => `${x.type === \"dir\" ? \"📁\" : \"📄\"} ${x.path}${x.type === \"file\" ? \" (\" + x.size + \" bytes)\" : \"\"}`).join(\"\\n\") || \"(pasta vazia)\";\n    if (c.encoding === \"base64\") { const t = Buffer.from(c.content, \"base64\").toString(\"utf8\"); return `${c.path} (${c.size} bytes)\\n\\n${corta(t, 60000)}`; }\n    return `${c.path}: arquivo grande ou binário (${c.size} bytes). Baixe em ${c.download_url || c.html_url}`;\n  }\n  if (nome === \"github_commits_listar\") {\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/commits?per_page=${n(a.quantidade, 15, 100)}${a.branch ? \"&sha=\" + encodeURIComponent(a.branch) : \"\"}`);\n    return l.map((c) => `• ${c.sha.slice(0, 7)} ${dt(c.commit.author?.date)} ${c.commit.author?.name || \"\"}: ${c.commit.message.split(\"\\n\")[0]}`).join(\"\\n\") || \"Sem commits.\";\n  }\n  if (nome === \"github_issues_listar\") {\n    const est = { abertas: \"open\", fechadas: \"closed\", todas: \"all\" }[a.estado] || \"open\";\n    const l = (await gh(\"GET\", `/repos/${repoDe(a.repo)}/issues?state=${est}&per_page=100${a.rotulo ? \"&labels=\" + encodeURIComponent(a.rotulo) : \"\"}`)).filter((i) => !i.pull_request);\n    if (!l.length) return \"Nenhuma issue.\";\n    return l.slice(0, n(a.quantidade, 20, 100)).map((i) => `• #${i.number} ${i.state === \"open\" ? \"🟢\" : \"⚪\"} ${i.title} — ${i.user?.login} · ${dt(i.updated_at)}${i.labels?.length ? \" · \" + i.labels.map((x) => x.name).join(\", \") : \"\"}${i.comments ? \" · 💬\" + i.comments : \"\"}`).join(\"\\n\");\n  }\n  if (nome === \"github_issue_ver\") {\n    const repo = repoDe(a.repo); const i = await gh(\"GET\", `/repos/${repo}/issues/${Number(a.numero)}`);\n    const cs = i.comments ? await gh(\"GET\", `/repos/${repo}/issues/${Number(a.numero)}/comments?per_page=30`) : [];\n    return `#${i.number} ${i.pull_request ? \"(PR) \" : \"\"}${i.title} — ${i.state === \"open\" ? \"aberta\" : \"fechada\"}\\nPor ${i.user?.login} em ${dt(i.created_at)}${i.assignees?.length ? \" · responsável: \" + i.assignees.map((x) => x.login).join(\", \") : \"\"}\\n${i.html_url}\\n\\n${corta(i.body, 4000) || \"(sem descrição)\"}${cs.length ? \"\\n\\nComentários:\\n\" + cs.map((c) => `— ${c.user?.login} (${dt(c.created_at)}): ${corta(c.body, 800)}`).join(\"\\n\") : \"\"}`;\n  }\n  if (nome === \"github_prs_listar\") {\n    const est = { abertos: \"open\", fechados: \"closed\", todos: \"all\" }[a.estado] || \"open\";\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/pulls?state=${est}&per_page=${n(a.quantidade, 20, 100)}`);\n    return l.map((p) => `• #${p.number} ${p.draft ? \"📝 \" : \"\"}${p.title} — ${p.user?.login} · ${p.head.ref} → ${p.base.ref} · ${p.merged_at ? \"✅ merge feito\" : p.state === \"open\" ? \"🟢 aberto\" : \"⚪ fechado\"} · ${dt(p.updated_at)}`).join(\"\\n\") || \"Nenhum pull request.\";\n  }\n  if (nome === \"github_pr_ver\") {\n    const repo = repoDe(a.repo), num = Number(a.numero);\n    const p = await gh(\"GET\", `/repos/${repo}/pulls/${num}`);\n    const [arqs, revs, checks] = await Promise.all([gh(\"GET\", `/repos/${repo}/pulls/${num}/files?per_page=100`).catch(() => []), gh(\"GET\", `/repos/${repo}/pulls/${num}/reviews`).catch(() => []), gh(\"GET\", `/repos/${repo}/commits/${p.head.sha}/check-runs?per_page=50`).catch(() => ({ check_runs: [] }))]);\n    const cr = checks.check_runs || [];\n    return `PR #${p.number}: ${p.title} (${p.head.ref} → ${p.base.ref}) — ${p.merged ? \"merge feito\" : p.state === \"open\" ? \"aberto\" : \"fechado\"}${p.draft ? \" · rascunho\" : \"\"}\\nPor ${p.user?.login} · ${dt(p.created_at)} · pode fazer merge: ${p.mergeable === null ? \"calculando\" : p.mergeable ? \"sim\" : \"NÃO (conflito)\"}\\n+${p.additions} −${p.deletions} em ${p.changed_files} arquivo(s)\\n${p.html_url}\\n\\n${corta(p.body, 2500) || \"(sem descrição)\"}\\n\\nArquivos:\\n${arqs.slice(0, 40).map((f) => `• ${f.filename} (${f.status}, +${f.additions} −${f.deletions})`).join(\"\\n\")}${arqs.length > 40 ? `\\n… e mais ${arqs.length - 40}` : \"\"}\\n\\nRevisões: ${revs.length ? revs.map((r) => `${r.user?.login}: ${r.state}`).join(\" · \") : \"nenhuma\"}\\nCI: ${cr.length ? cr.map((c) => `${c.name} ${c.status === \"completed\" ? STATUS[c.conclusion] || c.conclusion : \"⏳ \" + c.status}`).join(\" · \") : \"sem verificações\"}`;\n  }\n  if (nome === \"github_actions_listar\") {\n    const j = await gh(\"GET\", `/repos/${repoDe(a.repo)}/actions/runs?per_page=${n(a.quantidade, 10, 50)}${a.branch ? \"&branch=\" + encodeURIComponent(a.branch) : \"\"}`);\n    const l = j.workflow_runs || [];\n    return l.map((r) => `• run ${r.id} · ${st(r)} · ${r.name} · ${r.head_branch} · ${r.event} · ${dt(r.created_at)} · ${r.html_url}`).join(\"\\n\") || \"Nenhuma execução do Actions.\";\n  }\n  if (nome === \"github_actions_detalhe\") {\n    const repo = repoDe(a.repo), id = Number(a.run_id);\n    const run = await gh(\"GET\", `/repos/${repo}/actions/runs/${id}`);\n    const jobs = (await gh(\"GET\", `/repos/${repo}/actions/runs/${id}/jobs?per_page=50`)).jobs || [];\n    let out = `Run ${id} · ${run.name} · ${st(run)} · ${run.head_branch} @ ${run.head_sha.slice(0, 7)} · ${dt(run.created_at)}\\n${run.html_url}\\n`;\n    for (const jb of jobs) {\n      out += `\\nJob \"${jb.name}\": ${st(jb)}`;\n      const falhas = (jb.steps || []).filter((s) => s.conclusion === \"failure\");\n      for (const s of falhas) out += `\\n   ❌ etapa ${s.number}: ${s.name}`;\n      if (jb.conclusion === \"failure\") {\n        try { const log = await gh(\"GET\", `/repos/${repo}/actions/jobs/${jb.id}/logs`, null, \"text/plain\"); const linhas = String(log).split(/\\r?\\n/).map((l) => l.replace(/^\\S+Z /, \"\")); const k = linhas.findIndex((l) => /##\\[error\\]/.test(l)); const trecho = k >= 0 ? linhas.slice(Math.max(0, k - 25), k + 5) : linhas.slice(-30); out += \"\\n   Trecho do log:\\n\" + trecho.map((l) => \"   | \" + l.slice(0, 220)).join(\"\\n\"); } catch (e) { out += `\\n   (não consegui ler o log: ${e.message})`; }\n      }\n    }\n    return out;\n  }\n  if (nome === \"github_releases_listar\") {\n    const l = await gh(\"GET\", `/repos/${repoDe(a.repo)}/releases?per_page=${n(a.quantidade, 10, 50)}`);\n    return l.map((r) => `• ${r.tag_name}${r.name && r.name !== r.tag_name ? \" — \" + r.name : \"\"}${r.draft ? \" (rascunho)\" : \"\"}${r.prerelease ? \" (pré-versão)\" : \"\"} · ${dt(r.published_at || r.created_at)} · ${r.assets?.length || 0} arquivo(s) · ${r.html_url}`).join(\"\\n\") || \"Nenhuma release.\";\n  }\n  if (nome === \"github_buscar_codigo\") {\n    const q = String(a.consulta || \"\").trim(); if (!q) throw new Error(\"Diga o que procurar.\");\n    const escopo = a.repo ? `repo:${repoDe(a.repo)}` : `user:${CFG.usuario}`;\n    const j = await gh(\"GET\", `/search/code?per_page=20&q=${encodeURIComponent(q + \" \" + escopo)}`);\n    return (j.items || []).map((i) => `• ${i.repository.full_name}: ${i.path} — ${i.html_url}`).join(\"\\n\") || \"Nada encontrado (a busca do GitHub só indexa a branch principal).\";\n  }\n  // ---- ações que mudam algo (a Central pede a confirmação do dono antes) ----\n  if (nome === \"github_issue_criar\") { const i = await gh(\"POST\", `/repos/${repoDe(a.repo)}/issues`, { title: String(a.titulo), body: String(a.texto || \"\"), ...(a.rotulos?.length ? { labels: a.rotulos } : {}) }); return `Issue criada: #${i.number} ${i.title} — ${i.html_url}`; }\n  if (nome === \"github_comentar\") { const c = await gh(\"POST\", `/repos/${repoDe(a.repo)}/issues/${Number(a.numero)}/comments`, { body: String(a.texto) }); return `Comentário publicado: ${c.html_url}`; }\n  if (nome === \"github_issue_estado\") { const i = await gh(\"PATCH\", `/repos/${repoDe(a.repo)}/issues/${Number(a.numero)}`, { state: a.estado === \"reabrir\" ? \"open\" : \"closed\" }); return `#${i.number} agora está ${i.state === \"open\" ? \"aberta\" : \"fechada\"}: ${i.html_url}`; }\n  if (nome === \"github_pr_criar\") {\n    const repo = repoDe(a.repo); const base = a.para || (await gh(\"GET\", `/repos/${repo}`)).default_branch;\n    const p = await gh(\"POST\", `/repos/${repo}/pulls`, { title: String(a.titulo), head: String(a.de), base, body: String(a.texto || \"\"), draft: !!a.rascunho });\n    return `Pull request aberto: #${p.number} ${p.title} (${p.head.ref} → ${p.base.ref}) — ${p.html_url}`;\n  }\n  if (nome === \"github_pr_merge\") { const r = await gh(\"PUT\", `/repos/${repoDe(a.repo)}/pulls/${Number(a.numero)}/merge`, { merge_method: [\"squash\", \"rebase\"].includes(a.metodo) ? a.metodo : \"merge\" }); return r.merged ? `Merge feito no PR #${a.numero} (${r.sha?.slice(0, 7)}).` : \"O GitHub não fez o merge: \" + (r.message || \"\"); }\n  if (nome === \"github_actions_reexecutar\") { await gh(\"POST\", `/repos/${repoDe(a.repo)}/actions/runs/${Number(a.run_id)}/${a.tudo ? \"rerun\" : \"rerun-failed-jobs\"}`); return `Execução ${a.run_id} mandada rodar de novo${a.tudo ? \"\" : \" (só os jobs que falharam)\"}. Confira em alguns minutos com github_actions_listar.`; }\n  if (nome === \"github_release_criar\") { const r = await gh(\"POST\", `/repos/${repoDe(a.repo)}/releases`, { tag_name: String(a.tag), name: String(a.titulo || a.tag), body: String(a.texto || \"\"), draft: !!a.rascunho, generate_release_notes: a.gerar_notas !== false && !a.texto }); return `Release ${r.draft ? \"(rascunho) \" : \"\"}criada: ${r.tag_name} — ${r.html_url}`; }\n  throw new Error(\"Ferramenta desconhecida: \" + nome);\n}\n\nconst responder = (id, result, error) => process.stdout.write(JSON.stringify(error ? { jsonrpc: \"2.0\", id, error } : { jsonrpc: \"2.0\", id, result }) + \"\\n\");\nasync function tratar(msg) {\n  const { id, method, params } = msg;\n  if (method === \"initialize\") return responder(id, { protocolVersion: params?.protocolVersion || \"2025-06-18\", capabilities: { tools: {} }, serverInfo: { name: \"central-github\", version: \"1.0.0\" }, instructions: `GitHub do dono (${CFG.usuario || \"?\"}). Ler é livre; criar issue, comentar, fechar, abrir PR, merge, rodar CI de novo e publicar release mudam o GitHub e passam pela confirmação do dono. Repositório \"nome\" sem dono = do próprio dono.` });\n  if (method === \"ping\") return responder(id, {});\n  if (method === \"tools/list\") return responder(id, { tools: TOOLS });\n  if (method === \"tools/call\") {\n    try { return responder(id, { content: [{ type: \"text\", text: String(await executar(params?.name, params?.arguments || {})) }] }); }\n    catch (e) { return responder(id, { content: [{ type: \"text\", text: \"Erro: \" + (e?.message || e) }], isError: true }); }\n  }\n  if (id !== undefined && id !== null) responder(id, null, { code: -32601, message: \"Método não suportado: \" + method });\n}\nif (process.argv.includes(\"--testar\")) {\n  executar(\"github_eu\", {}).then((t) => { process.stdout.write(\"OK\\n\" + t + \"\\n\"); process.exit(0); }, (e) => { process.stdout.write(\"ERRO \" + (e?.message || e) + \"\\n\"); process.exit(1); });\n} else {\n  let entrada = \"\"; process.stdin.setEncoding(\"utf8\");\n  process.stdin.on(\"data\", (d) => { entrada += d; let i; while ((i = entrada.indexOf(\"\\n\")) >= 0) { const l = entrada.slice(0, i).trim(); entrada = entrada.slice(i + 1); if (!l) continue; try { tratar(JSON.parse(l)); } catch (e) { LOG(\"mensagem inválida: \" + e.message); } } });\n  process.stdin.on(\"end\", () => process.exit(0));\n}\n";
@@ -1428,7 +1563,7 @@ async function runRoutine(r, manual) {
     try {
       const resp = await rodarJanela(motorNovoForcado(), key, `[Rotina automática "${r.name}"${manual ? ", rodada agora pelo usuário" : ""}]\n${r.text}`, "mc-" + crypto.randomUUID());
       r.lastStatus = "ok"; r.lastOutput = String(resp || "").slice(-6000);
-      if (resp && !/^NO_REPLY\b/i.test(resp)) await avisarRotina(r, `✅ Rotina "${r.name}":\n${resp}`.slice(0, 3500));
+      if (resp && !/^NO_REPLY\b/i.test(resp)) { try { celular.publicar(r.name, resp); } catch {} await avisarRotina(r, `✅ Rotina "${r.name}":\n${resp}`.slice(0, 3500)); }
     } catch (e) { r.lastStatus = "erro: " + (e.message || e); }
     finally { ROUT.running.delete(r.id); saveConfig(); ocBroadcast({ type: "routines", list: routinePublic() }); }
     return;
@@ -1443,7 +1578,11 @@ async function runRoutine(r, manual) {
 }
 setInterval(() => {
   const now = new Date(); const hm = now.toTimeString().slice(0, 5); const day = now.getDay(); const today = now.toDateString();
-  for (const r of CFG.routines) if (r.on && r.time === hm && (r.days || [0, 1, 2, 3, 4, 5, 6]).includes(day) && r.lastDay !== today) { r.lastDay = today; runRoutine(r, false); }
+  for (const r of CFG.routines) {
+    if (!r.on || !(r.days || [0, 1, 2, 3, 4, 5, 6]).includes(day)) continue;
+    if (r.tipo === "gatilho" && r.intervalo) { const [ini, fim] = String(r.janela || "00:00-23:59").split("-"); if (hm >= ini && hm <= fim && (!r.lastRun || Date.now() - r.lastRun >= r.intervalo * 60000)) runRoutine(r, false); continue; }
+    if (r.time === hm && r.lastDay !== today) { r.lastDay = today; runRoutine(r, false); }
+  }
 }, 20000);
 
 const CLAUDE = { installing: false, checked: false };
@@ -1767,7 +1906,7 @@ const server = http.createServer(async (req, res) => {
     if (!PORTAL_SECRET && await remote.guard(req, res, u)) return; // na nuvem quem autentica é o portal
     if (req.method === "GET" && u.pathname === "/conector-retorno") {
       // O serviço (Notion, ClickUp…) devolve o navegador para cá depois que o dono aprova.
-      const r = await remotos.retorno(u.searchParams); CONECTORES_STATUS.t = 0;
+      const r = nativos.ehNosso(u.searchParams.get("state")) ? await nativos.retorno(u.searchParams) : await remotos.retorno(u.searchParams); CONECTORES_STATUS.t = 0;
       const msg = r.ok ? "✅ Pronto! O conector foi ligado. Pode fechar esta aba e voltar para a Central." : "⚠️ Não deu certo: " + String(r.erro || "").replace(/[<>&]/g, "");
       return send(res, 200, `<!doctype html><meta charset="utf-8"><title>Central de Agentes</title><body style="font-family:system-ui;display:grid;place-items:center;height:90vh;background:#f5f7f6"><div style="background:#fff;padding:28px 36px;border-radius:14px;box-shadow:0 4px 20px #0001;font-size:18px;max-width:520px">${msg}</div>`, "text/html; charset=utf-8");
     }
@@ -1811,6 +1950,81 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, w.status());
         }
         if (p === "/api/whatsapp-dono/desconectar" && req.method === "POST") { await ponteWa.wa.desconectar(); return send(res, 200, ponteWa.wa.status()); }
+      } catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: "rota desconhecida" });
+    }
+    if (p === "/api/aprendizado" && req.method === "GET") { const m = motorNovoForcado(); return send(res, 200, m?.aprendizado?.tudo() || { perfil: [], jeitos: [] }); }
+    if (p === "/api/aprendizado/esquecer" && req.method === "POST") { const b = await readBody(req); const m = motorNovoForcado(); return send(res, 200, { apagados: m?.aprendizado?.esquecer({ id: String(b.id || ""), texto: String(b.texto || "") }) || 0 }); }
+    if (p === "/api/habilidades-agente" && req.method === "GET") { const m = motorNovoForcado(); return send(res, 200, { habilidades: m?.habilidades?.lista(m.desligadas()) || [] }); }
+    if (p === "/api/habilidades-agente/instalar" && req.method === "POST") { const b = await readBody(req); const m = motorNovoForcado(); try { return send(res, 200, { instaladas: await m.habilidades.instalar(String(b.origem || "")) }); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (p === "/api/habilidades-agente/remover" && req.method === "POST") { const b = await readBody(req); const m = motorNovoForcado(); return send(res, 200, { ok: !!m?.habilidades?.remover(String(b.id || "")) }); }
+    if (p.startsWith("/api/professor/")) {
+      const r = p.slice("/api/professor/".length);
+      try {
+        if (r === "estado" && req.method === "GET") return send(res, 200, professor.progresso());
+        if (r.startsWith("som/") && req.method === "GET") { const f = professor.arquivoAudio(r.slice(4)); if (!f || !fs.existsSync(f)) return send(res, 404, { error: "não encontrado" }); res.writeHead(200, { "content-type": "audio/mpeg", "cache-control": "private, max-age=86400" }); return fs.createReadStream(f).pipe(res); }
+        const b = req.method === "POST" ? await readBody(req) : {};
+        if (r === "conversar") return send(res, 200, await professor.conversar({ texto: String(b.texto || ""), situacao: b.situacao, segundos: Number(b.segundos) || 60 }));
+        if (r === "audio") { // fala do aluno (gravada no app) → texto → professor
+          const dados = Buffer.from(String(b.base64 || ""), "base64"); if (!dados.length || dados.length > 15 * 1048576) return send(res, 400, { error: "áudio inválido" });
+          const tmp = path.join(os.tmpdir(), "cda-aluno-" + Date.now() + "." + (String(b.ext || "m4a").replace(/[^a-z0-9]/gi, "") || "m4a"));
+          fs.writeFileSync(tmp, dados);
+          let texto = ""; try { texto = await transcreverNaNuvem(cloudProvider() || (brand.isOwner() ? ownerCloudProvider("avancado") : null), tmp); } finally { try { fs.rmSync(tmp, { force: true }); } catch {} }
+          if (!String(texto || "").trim()) return send(res, 200, { erro: "Não entendi o áudio. Tente falar de novo, mais perto do microfone." });
+          if (b.aula) return send(res, 200, { transcricao: texto, aula: await professor.aulaGuiada({ texto, segundos: Math.min(300, Number(b.segundos) || 30) }) });
+          return send(res, 200, { transcricao: texto, ...(await professor.conversar({ texto, situacao: b.situacao, segundos: Math.min(300, Number(b.segundos) || 30) })) });
+        }
+        if (r === "nivelamento") return send(res, 200, await professor.nivelamento({ resposta: String(b.resposta || "") }));
+        if (r === "aula-guiada") return send(res, 200, await professor.aulaGuiada({ texto: String(b.texto || ""), comecar: !!b.comecar, segundos: Number(b.segundos) || 60 }));
+        if (r === "plano") return send(res, 200, await professor.planoDeEstudos({ refazer: !!b.refazer }));
+        if (r === "aula") return send(res, 200, await professor.aulaDoDia({}));
+        if (r === "corrigir") return send(res, 200, await professor.corrigirAula({ respostas: String(b.respostas || "") }));
+        if (r === "configurar") return send(res, 200, professor.configurar(b));
+        return send(res, 404, { error: "rota desconhecida" });
+      } catch (e) { return send(res, 500, { error: e.message }); }
+    }
+    if (p === "/api/consumo" && req.method === "GET") { const m = motorNovoForcado(); return send(res, 200, m?.consumo?.status() || {}); }
+    if (p === "/api/consumo/limites" && req.method === "POST") { const b = await readBody(req); const m = motorNovoForcado(); if (!m?.consumo) return send(res, 400, { error: "agente desligado" }); const limpo = {}; for (const k of ["dia", "semana", "mes"]) if (b[k] && typeof b[k] === "object") limpo[k] = { custo: Math.max(0, Number(b[k].custo) || 0), tokens: Math.max(0, Number(b[k].tokens) || 0) }; if (b.aviso_pct) limpo.aviso_pct = Math.min(99, Math.max(10, Number(b.aviso_pct))); if (["economia", "parar"].includes(b.ao_estourar)) limpo.ao_estourar = b.ao_estourar; if (b.precos && typeof b.precos === "object") limpo.precos = b.precos; return send(res, 200, m.consumo.salvarLimites(limpo)); }
+    if (p === "/api/missoes" && req.method === "GET") { const m = motorNovoForcado(); return send(res, 200, { missoes: m?.missoes?.lista() || [] }); }
+    if (p === "/api/missoes/parar" && req.method === "POST") { const b = await readBody(req); const m = motorNovoForcado(); return send(res, 200, { ok: !!m?.missoes?.parar(String(b.id || "")) }); }
+    if (p === "/api/biblioteca" && req.method === "GET") return send(res, 200, { itens: bibListar() });
+    if (p === "/api/biblioteca/arquivo" && req.method === "GET") {
+      const f = bibCaminho(u.searchParams.get("id"), u.searchParams.get("caminho")); if (!f) return send(res, 404, { error: "arquivo não encontrado" });
+      const ext = path.extname(f).slice(1).toLowerCase(); const ver = u.searchParams.get("ver") === "1" && BIB_MIME[ext];
+      res.writeHead(200, { "content-type": ver ? BIB_MIME[ext] : "application/octet-stream", "content-disposition": `${ver ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(path.basename(f))}`, "cache-control": "no-store", "x-content-type-options": "nosniff", ...(ver && /html/.test(BIB_MIME[ext]) ? { "content-security-policy": "sandbox allow-scripts" } : {}) });
+      return fs.createReadStream(f).pipe(res);
+    }
+    if (p === "/api/bateria" && req.method === "GET") return send(res, 200, { ligada: CFG.bateriaNoturna === true || (CFG.bateriaNoturna !== false && brand.isOwner()), rodando: bateria.rodandoAgora(), ultimo: bateria.ultimo() });
+    if (p === "/api/bateria/ligar" && req.method === "POST") { const b = await readBody(req); CFG.bateriaNoturna = !!b.on; saveConfig(); return send(res, 200, { ligada: CFG.bateriaNoturna }); }
+    if (p === "/api/bateria/rodar" && req.method === "POST") { bateria.rodar({ motivo: "manual" }).catch((e) => console.log("  bateria: " + e.message)); return send(res, 200, { ok: true, rodando: true }); }
+    if (p.startsWith("/api/celular/")) {
+      try {
+        if (p === "/api/celular/conversa" && req.method === "GET") return send(res, 200, celular.conversa(Number(u.searchParams.get("depois")) || 0));
+        if (p === "/api/celular/estado" && req.method === "GET") return send(res, 200, celular.estado());
+        // Para o app conversar pelo cérebro da nuvem quando este PC estiver desligado (só com a sessão do celular já autenticada).
+        if (p === "/api/celular/biblioteca" && req.method === "GET") return send(res, 200, { itens: celular.biblioteca() });
+        if (p === "/api/celular/ideias" && req.method === "GET") return send(res, 200, { ideias: await painelCelular.gerarIdeias(u.searchParams.get("novas") === "1") });
+        if (p === "/api/celular/ideias" && req.method === "POST") { const b = await readBody(req); return send(res, 200, { ideias: painelCelular.dispensarIdeia(String(b.dispensar || "")) }); }
+        if (p === "/api/celular/metas" && req.method === "GET") return send(res, 200, { metas: painelCelular.listarMetas(), categorias: painelCelular.CATEGORIAS_META });
+        if (p === "/api/celular/metas" && req.method === "POST") { const b = await readBody(req); return send(res, 200, { meta: painelCelular.salvarMeta(b), metas: painelCelular.listarMetas() }); }
+        if (p === "/api/celular/nuvem" && req.method === "GET") {
+          const c = cloudProvider() || ownerCloudProvider("padrao"); if (!c) return send(res, 404, { error: "nuvem indisponível" });
+          let contexto = ""; try { contexto = String(motorNovoForcado()?.aprendizado?.contexto?.("") || "").slice(0, 3000); } catch {}
+          let nome = ""; try { nome = celular.estado()?.mascote?.nome || ""; } catch {}
+          return send(res, 200, { base: c.base, chave: c.key, marca: brand.appName(), nome, contexto, validade: Date.now() + 30 * 86400000 });
+        }
+        if (p === "/api/celular/arquivo" && req.method === "GET") {
+          const f = celular.arquivo(u.searchParams.get("id")); if (!f) return send(res, 404, { error: "arquivo não encontrado" });
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(f))}`, "cache-control": "no-store" });
+          return fs.createReadStream(f).pipe(res);
+        }
+        if (req.method === "POST") {
+          const b = await readBody(req);
+          if (p === "/api/celular/mensagem") return send(res, 200, await celular.enviar(b.texto));
+          if (p === "/api/celular/aprovar") return send(res, 200, celular.aprovar(String(b.id || ""), !!b.sim));
+          if (p === "/api/celular/parar") return send(res, 200, celular.parar());
+          if (p === "/api/celular/limpar") return send(res, 200, celular.limpar());
+        }
       } catch (e) { return send(res, 400, { error: e.message }); }
       return send(res, 404, { error: "rota desconhecida" });
     }
@@ -2497,7 +2711,10 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/routines" && req.method === "POST") {
       const b = await readBody(req);
       if (b.action === "save") {
-        const r = b.routine || {}; const clean = { id: r.id || crypto.randomBytes(5).toString("hex"), name: String(r.name || "Rotina").slice(0, 80), text: String(r.text || "").slice(0, 4000), time: /^\d{2}:\d{2}$/.test(r.time) ? r.time : "08:00", days: (Array.isArray(r.days) ? r.days : [1, 2, 3, 4, 5]).map(Number).filter(d => d >= 0 && d <= 6), on: r.on !== false };
+        const r = b.routine || {}; const clean = { id: r.id || crypto.randomBytes(5).toString("hex"), name: String(r.name || "Rotina").slice(0, 80), text: String(r.text || "").slice(0, 4000), time: /^\d{2}:\d{2}$/.test(r.time) ? r.time : "08:00", days: (Array.isArray(r.days) ? r.days : [1, 2, 3, 4, 5]).map(Number).filter(d => d >= 0 && d <= 6), on: r.on !== false,
+          // gatilho: confere a cada N minutos (dentro da janela de horário) e só avisa quando a condição acontece
+          ...(Number(r.intervalo) >= 5 ? { tipo: "gatilho", intervalo: Math.min(1440, Math.round(Number(r.intervalo))), janela: /^\d{2}:\d{2}-\d{2}:\d{2}$/.test(r.janela || "") ? r.janela : "07:00-20:00", condicao: String(r.condicao || "").slice(0, 600), acao: String(r.acao || "").slice(0, 1500) } : { tipo: r.tipo === "avancada" ? "avancada" : "agendamento", intervalo: undefined }) };
+        if (clean.tipo === "gatilho" && clean.condicao) clean.text = `GATILHO — confira agora se aconteceu: ${clean.condicao}\nSe NÃO aconteceu nada novo desde a última conferência, responda exatamente NO_REPLY (não avise o dono).\nSe aconteceu: ${clean.acao || "avise o dono com um resumo curto"}. Ações de enviar, publicar, pagar ou apagar continuam pedindo o SIM do dono.`;
         if (!clean.text.trim()) return send(res, 400, { error: "Escreva o que o agente deve fazer." });
         const i = CFG.routines.findIndex(x => x.id === clean.id); if (i >= 0) CFG.routines[i] = { ...CFG.routines[i], ...clean }; else CFG.routines.push(clean);
         saveConfig(); return send(res, 200, { list: routinePublic() });
@@ -2824,9 +3041,9 @@ const server = http.createServer(async (req, res) => {
         try { const i = r.out.indexOf("{"); return JSON.parse(r.out.slice(i)); } catch { return r.out; }
       };
       const abrirNoNavegador = (url) => { try { if (process.platform === "win32") execFile("rundll32.exe", ["url.dll,FileProtocolHandler", url], { windowsHide: true }); else execFile(process.platform === "darwin" ? "open" : "xdg-open", [url]); } catch {} };
-      const iniciarLogin = async (id) => {
+      const iniciarLogin = async (id, opc = {}) => {
         let def = {}; try { def = JSON.parse(fs.readFileSync(path.join(motorDir, "casa", ".central", "central.json"), "utf8")).mcp?.servers?.[id] || {}; } catch {}
-        const r = await remotos.iniciarLogin(id, def);
+        const r = await remotos.iniciarLogin(id, def, opc);
         const st = remotos.login(id); if (st) CONECTORES_LOGIN.set(id, st);
         return r;
       };
@@ -2847,6 +3064,7 @@ const server = http.createServer(async (req, res) => {
           const conectado = !s || s.enabled === false ? false : auth === null ? null : (auth.hasTokens === true || auth.state === "authenticated");
           return { ...c, ligado: !!s && s.enabled !== false, conectado, entrando: !!(login && !login.fim && Date.now() - login.inicio < 10 * 60000), erro: login?.fim && !login.ok ? login.erro : "" };
         });
+        try { for (const n of await nativos.status()) if (brand.isOwner() || n.ativado) lista.unshift({ id: "n-" + n.id, nome: n.nome, cat: n.cat, desc: n.desc + (n.conta ? " · " + n.conta : ""), ligado: n.ativado, conectado: n.conectado, entrando: !!n.entrando, erro: n.erro || (n.ativado ? "" : "Precisa ser ativado pelo administrador (credenciais do aplicativo de login)."), nativo: true, grupos: n.grupos }); } catch {}
         const outros = servidores.filter(s => s.name !== "email" && s.name !== "agenda" && s.name !== "github" && !CONECTORES_CATALOGO.some(c => c.id === s.name)).map(s => ({ id: s.name, nome: s.name, url: s.launch || "", conectado: s.auth !== "oauth" || s.authStatus?.hasTokens === true || s.authStatus?.state === "authenticated", oauth: s.auth === "oauth" }));
         const ec = lerEmailCfg();
         const ag = lerAgendaCfg();
@@ -2861,13 +3079,27 @@ const server = http.createServer(async (req, res) => {
       CS.t = 0;
       const idOk = (x) => /^[a-z][a-z0-9-]{1,40}$/.test(String(x || ""));
       try {
+        if (/^n-[a-z]+$/.test(String(b.id || "")) && (acao === "ligar" || acao === "entrar")) {
+          const daqui = remote.isRemote(req);
+          const r = await nativos.iniciar(String(b.id).slice(2), { grupos: Array.isArray(b.grupos) ? b.grupos : null, remoto: daqui });
+          if (!r.ok) return send(res, 200, { ok: false, error: r.error, precisaAtivar: !!r.precisaAtivar });
+          if (b.abrir !== false && !daqui) abrirNoNavegador(r.url);
+          return send(res, 200, { ok: true, url: r.url });
+        }
+        if (acao === "nativo-sair" && /^n-[a-z]+$/.test(String(b.id || ""))) { await nativos.sair(String(b.id).slice(2)); return send(res, 200, { ok: true }); }
+        if (acao === "nativo-app" && /^n-[a-z]+$/.test(String(b.id || ""))) {
+          if (!brand.isOwner()) return send(res, 403, { error: "Só o administrador da Central ativa este conector." });
+          if (remote.isRemote(req)) return send(res, 403, { error: "Cadastre as credenciais do aplicativo de login no próprio computador da Central." });
+          await nativos.salvarApp(String(b.id).slice(2), { clientId: b.clientId, clientSecret: b.clientSecret }); return send(res, 200, { ok: true });
+        }
         if (acao === "ligar" || acao === "entrar") {
           const c = CONECTORES_CATALOGO.find(x => x.id === b.id) || (acao === "entrar" && idOk(b.id) ? { id: b.id } : null);
           if (!c) return send(res, 400, { error: "Conector desconhecido." });
           if (acao === "ligar") await ocJson(["mcp", "set", c.id, JSON.stringify({ url: c.url, transport: c.transporte || "streamable-http", auth: "oauth", connectionTimeoutMs: 30000, requestTimeoutMs: 60000 })]);
-          const r = await iniciarLogin(c.id);
+          const daqui = remote.isRemote(req); // pelo celular: abre o login no próprio celular e volta pelo endereço público
+          const r = await iniciarLogin(c.id, { remoto: daqui });
           if (!r.ok) return send(res, 200, { ok: false, error: r.error });
-          if (b.abrir !== false) abrirNoNavegador(r.url);
+          if (b.abrir !== false && !daqui) abrirNoNavegador(r.url);
           return send(res, 200, { ok: true, url: r.url });
         }
         if (acao === "codigo") { // o navegador não conseguiu voltar para a Central (ex.: aprovou pelo celular): cola o endereço final
@@ -2894,8 +3126,9 @@ const server = http.createServer(async (req, res) => {
           let u; try { u = new URL(String(b.url || "").trim()); } catch { return send(res, 400, { error: "Endereço inválido." }); }
           if (u.protocol !== "https:" || !idOk(nome) || nome === "email") return send(res, 400, { error: "Use um nome simples e um endereço https://" });
           await ocJson(["mcp", "set", nome, JSON.stringify({ url: u.href, transport: /\/sse\/?$/.test(u.pathname) ? "sse" : "streamable-http", auth: "oauth", connectionTimeoutMs: 30000, requestTimeoutMs: 60000 })]);
-          const r = await iniciarLogin(nome);
-          if (r.ok && b.abrir !== false) abrirNoNavegador(r.url);
+          const daqui = remote.isRemote(req);
+          const r = await iniciarLogin(nome, { remoto: daqui });
+          if (r.ok && b.abrir !== false && !daqui) abrirNoNavegador(r.url);
           return send(res, 200, r.ok ? { ok: true, id: nome, url: r.url } : { ok: false, id: nome, error: r.error });
         }
         if (acao === "abrir-link") { // links fixos (nunca vindos do pedido): baixa/abre no navegador padrão do PC

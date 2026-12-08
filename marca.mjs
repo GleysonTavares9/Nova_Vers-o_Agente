@@ -296,7 +296,7 @@ class Program {
 
   // Monta a pasta da versão de cliente e o roteiro do instalador (testável em qualquer sistema).
   function stageClient({ runtimeDir = findRuntimeDir() } = {}) {
-    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao", "mascote.mjs", "mascote-sprites.mjs", "mascote.ps1", "whatsapp-empresa.mjs", "central-whatsapp.mjs", "whatsapp-dono.mjs", "ponte-whatsapp.mjs", "motor-central.mjs", "navegador-agente.mjs", "telegram-dono.mjs", "componentes.mjs", "conectores-remotos.mjs", "migracao-casa.mjs"];
+    const APP_FILES = [ "bootstrap.mjs", "servidor.mjs", "atualizador.mjs", "motor.mjs", "canais.mjs", "remoto.mjs", "navegador.mjs", "cerebro.mjs", "marca.mjs", "xlsx.mjs", "index.html", "overlay-desktop.ps1", "Central de Agentes.exe", "suporte.mjs", "leitor-planilha.mjs", "conhecimento.mjs", "central-acesso.cs", "instalar-acesso-bloqueado.cmd", "instalar-acesso-bloqueado.ps1", "CentralAcesso.exe", "CentralAcesso.versao", "mascote.mjs", "mascote-sprites.mjs", "mascote.ps1", "whatsapp-empresa.mjs", "central-whatsapp.mjs", "whatsapp-dono.mjs", "ponte-whatsapp.mjs", "motor-central.mjs", "navegador-agente.mjs", "telegram-dono.mjs", "componentes.mjs", "conectores-remotos.mjs", "migracao-casa.mjs", "celular.mjs", "programas-windows.mjs", "bateria.mjs", "aprendizado.mjs", "desenvolvedor.mjs", "missoes.mjs", "criacao.mjs", "habilidades.mjs", "consumo.mjs", "professor.mjs", "conectores-oauth.mjs", "painel-celular.mjs"];
     // Limpa a montagem anterior. No Windows a pasta pode ter caminhos longos (motor\node_modules) ou um arquivo preso
     // por antivírus/indexador: tenta de novo, depois esvazia com robocopy e, se ainda assim não der, usa uma pasta nova.
     let stage = path.join(os.tmpdir(), "cda_montagem");
@@ -334,6 +334,10 @@ class Program {
     // extensão do Chrome (para instalar sem a loja, se precisar): "Carregar sem compactação" nesta pasta
     const extSrc = path.join(dir, "extensao-chrome");
     if (fs.existsSync(extSrc)) fs.cpSync(extSrc, path.join(app, "extensao-chrome"), { recursive: true });
+    // habilidades extras do agente (licença Apache 2.0, textos adaptados)
+    const habSrc = path.join(dir, "habilidades-importadas");
+    if (fs.existsSync(habSrc)) fs.cpSync(habSrc, path.join(app, "habilidades-importadas"), { recursive: true });
+    if (fs.existsSync(habSrc + ".zip")) fs.copyFileSync(habSrc + ".zip", path.join(app, "habilidades-importadas.zip"));
     const motorDir = path.join(app, "motor");
     fs.mkdirSync(motorDir, { recursive: true });
     for (const mf of ["package.json", "package-lock.json"]) {
@@ -769,25 +773,72 @@ MAX_POR_SERVIDOR=6
 # Mais servidores (rede privada): HOSTS=[{"nome":"s1","docker":"unix:///var/run/docker.sock","max":6},{"nome":"s2","docker":"http://10.0.0.2:2375","ip":"10.0.0.2","max":8}]
 `);
     w("instalar.sh", `#!/usr/bin/env bash
-# Instala a versão na nuvem num servidor Ubuntu/Debian novo. Uso:  sudo bash instalar.sh app.seudominio.com.br
+# Instala a versão na nuvem num servidor Ubuntu/Debian novo (ex.: VPS da Hostinger). Pode rodar de novo sem problema.
+# Uso:  sudo bash instalar.sh app.seudominio.com.br
 set -euo pipefail
 DOMINIO="\${1:-}"
 [ -n "$DOMINIO" ] || { echo "Uso: sudo bash instalar.sh app.seudominio.com.br"; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "Rode com sudo."; exit 1; }
 cd "$(dirname "$0")"
-if ! command -v docker >/dev/null; then curl -fsSL https://get.docker.com | sh; fi
+export DEBIAN_FRONTEND=noninteractive
+echo "== 1/7 Sistema (fuso, atualizações de segurança automáticas)"
+timedatectl set-timezone America/Sao_Paulo 2>/dev/null || true
+apt-get update -qq && apt-get install -y -qq curl openssl ufw unattended-upgrades dnsutils >/dev/null
+dpkg-reconfigure -f noninteractive unattended-upgrades >/dev/null 2>&1 || true
+echo "== 2/7 Memória extra (swap) para aguentar picos"
+if ! swapon --show | grep -q .; then
+  TAM=$(( $(free -g | awk '/Mem:/{print $2}') >= 8 ? 4 : 2 ))G
+  fallocate -l "$TAM" /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+echo "== 3/7 Firewall (só SSH, HTTP e HTTPS)"
+if [ -f /etc/iptables/rules.v4 ] && grep -q REJECT /etc/iptables/rules.v4; then
+  # imagens da Oracle Cloud já vêm com regras próprias (iptables): só libera 80 e 443 antes do bloqueio
+  for P in 80 443; do iptables -C INPUT -p tcp -m state --state NEW --dport $P -j ACCEPT 2>/dev/null || iptables -I INPUT 5 -p tcp -m state --state NEW --dport $P -j ACCEPT; done
+  command -v netfilter-persistent >/dev/null && netfilter-persistent save >/dev/null 2>&1 || iptables-save > /etc/iptables/rules.v4
+  echo "   (Oracle Cloud: lembre de liberar 80 e 443 também na Security List da rede no painel da Oracle)"
+else
+  ufw allow OpenSSH >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null
+fi
+echo "== 4/7 Docker"
+if ! command -v docker >/dev/null; then curl -fsSL https://get.docker.com | sh >/dev/null; fi
+mkdir -p /etc/docker
+[ -f /etc/docker/daemon.json ] || echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
+systemctl enable --now docker >/dev/null 2>&1; systemctl restart docker
+echo "== 5/7 Configuração (.env com segredos novos)"
 if [ ! -f .env ]; then
   cp .env.exemplo .env
-  sed -i "s|^DOMINIO=.*|DOMINIO=$DOMINIO|" .env
   sed -i "s|^PORTAL_SECRET=.*|PORTAL_SECRET=$(openssl rand -hex 32)|" .env
   sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(openssl rand -hex 32)|" .env
   sed -i "s|^ADMIN_TOKEN=.*|ADMIN_TOKEN=$(openssl rand -hex 16)|" .env
+  # quantos clientes ao mesmo tempo cabem na memória deste servidor (~1,6 GB cada, 1 GB para o sistema)
+  MEM=$(free -m | awk '/Mem:/{print $2}'); MAX=$(( (MEM - 1024) / 1600 )); [ "$MAX" -lt 1 ] && MAX=1
+  sed -i "s|^MAX_POR_SERVIDOR=.*|MAX_POR_SERVIDOR=$MAX|" .env
 fi
-echo "Montando o computador dos clientes (alguns minutos na primeira vez)..."
-docker build -t cda-app:latest ./app
+sed -i "s|^DOMINIO=.*|DOMINIO=$DOMINIO|" .env
+echo "== 6/7 Conferindo se o domínio já aponta para este servidor (para o HTTPS automático)"
+IP=$(curl -fsS4 https://api.ipify.org || hostname -I | awk '{print $1}')
+for t in $(seq 1 30); do
+  R=$(dig +short A "$DOMINIO" @1.1.1.1 | tail -n1)
+  [ "$R" = "$IP" ] && { echo "   ok: $DOMINIO -> $IP"; break; }
+  [ "$t" = 1 ] && echo "   $DOMINIO ainda aponta para '\${R:-nada}'. Precisa apontar para $IP (registro A). Esperando até 15 min…"
+  sleep 30
+done
+echo "== 7/7 Montando e ligando (alguns minutos na primeira vez)"
+docker build -q -t cda-app:latest ./app >/dev/null
 docker compose up -d --build
+for t in $(seq 1 40); do curl -fsS -o /dev/null "https://$DOMINIO" 2>/dev/null && break; sleep 6; done
 echo
-echo "Pronto: https://$DOMINIO"
-echo "Painel de clientes: https://$DOMINIO/portal/admin  (senha = ADMIN_TOKEN no arquivo .env)"
+if curl -fsS -o /dev/null "https://$DOMINIO" 2>/dev/null; then echo "PRONTO: https://$DOMINIO"; else echo "Ligado, mas o HTTPS ainda não respondeu (confira o DNS e rode: docker compose logs https)"; fi
+echo "Painel de clientes: https://$DOMINIO/portal/admin  (senha: ADMIN_TOKEN no arquivo $(pwd)/.env)"
+echo "Clientes ao mesmo tempo neste servidor: $(grep ^MAX_POR_SERVIDOR .env | cut -d= -f2)"
+`, 0o755);
+    w("diagnostico.sh", `#!/usr/bin/env bash
+# Mostra a saúde do servidor da nuvem (sem segredos).
+cd "$(dirname "$0")"
+echo "Domínio: $(grep ^DOMINIO .env | cut -d= -f2)"; echo "Memória:"; free -h | sed -n 1,3p; echo "Disco:"; df -h / | tail -1
+echo "Contêineres:"; docker ps --format '  {{.Names}}  {{.Status}}' ; echo "Clientes ligados: $(docker ps -q --filter label=cda=1 | wc -l)"
+echo "Últimas linhas do portal:"; docker compose logs --tail 15 portal 2>/dev/null | sed 's/^/  /'
 `, 0o755);
     w("atualizar.sh", `#!/usr/bin/env bash
 # Depois de copiar um pacote novo por cima: reconstrói e troca os computadores dos clientes (os dados ficam).
@@ -813,7 +864,22 @@ O que você precisa
 Instalar (uma vez)
 1. Copie esta pasta "nuvem" para o servidor (ex.: com o WinSCP para /opt/nuvem).
 2. No servidor:  cd /opt/nuvem && sudo bash instalar.sh app.seudominio.com.br
+   (prepara tudo sozinho: fuso, atualizações de segurança, memória extra, firewall, Docker,
+    segredos, quantos clientes cabem, espera o domínio apontar e liga com HTTPS)
 3. Abra https://app.seudominio.com.br  -> tela de login com a sua marca. O HTTPS é automático.
+4. Saúde do servidor a qualquer momento:  sudo bash diagnostico.sh
+
+Oracle Cloud (grátis, servidor ARM)
+- Crie a conta "Free Tier" (região São Paulo ou Vinhedo). Para não perder a máquina por "ociosidade",
+  vale passar a conta para "Pay As You Go": continua grátis dentro dos limites gratuitos.
+- Crie a instância: imagem Ubuntu 24.04, forma VM.Standard.A1.Flex (até 2 OCPUs e 12 GB no grátis),
+  com a sua chave SSH pública. Se disser "sem capacidade", tente de novo mais tarde.
+- Na rede (VCN → Security List), libere entrada TCP 80 e 443. O instalar.sh libera no servidor sozinho.
+
+Hostinger (VPS KVM)
+- Contrate um VPS (KVM 1 para uso próprio; KVM 2 ou maior para clientes), datacenter no Brasil, sistema Ubuntu 24.04.
+- No painel da Hostinger, em DNS do seu domínio, crie um registro A: app -> IP do VPS.
+- A hospedagem de sites comum (compartilhada) NÃO serve: precisa ser VPS.
 
 Cobrança, licença e IAs
 - Usam o mesmo servidor de licenças da Cloudflare da versão PC. Nada muda no Stripe.

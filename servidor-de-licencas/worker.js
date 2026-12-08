@@ -10,6 +10,7 @@
 //
 // Segredos (wrangler secret put): STRIPE_WEBHOOK_SECRET, PRIVATE_KEY, STRIPE_SECRET_KEY (chave restrita: só "Portal do cliente")
 //   Chaves de IA (coloque as que tiver): GROQ_KEY, CEREBRAS_KEY, GEMINI_KEY, OPENROUTER_KEY, SAMBANOVA_KEY, ANTHROPIC_KEY, OPENAI_KEY
+// Conectores nativos (opcional): GOOGLE_CLIENT_ID/SECRET, MICROSOFT_CLIENT_ID/SECRET, META_APP_ID/SECRET, GITHUB_CLIENT_ID/SECRET — ver PORTEIRO DOS LOGINS.
 // Banco: KV com o nome LICENSES.
 // Opcionais (vars): MAX_MACHINES (padrão 2), APP_NAME, TRIAL_DAYS (padrão 7),
 //   LIMITS (pedidos por dia por plano, JSON, padrão {"teste":60,"*":1500}), ROUTES (JSON, troca as IAs de cada modelo).
@@ -215,6 +216,7 @@ function getCycleInfo(who) {
   };
 }
 
+const semLimiteDe = (env, who) => { const l = String(env.SEM_LIMITE || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean); return !!l.length && (l.includes(String(who?.id || "").toLowerCase()) || l.includes(String(who?.email || "").toLowerCase())); };
 async function getQuota(env, who) {
   const cycle = getCycleInfo(who);
   const tokenLimits = parseVar(env.TOKEN_LIMITS, DEFAULT_TOKEN_LIMITS);
@@ -232,6 +234,7 @@ async function getQuota(env, who) {
     daysLeft: cycle.daysLeft,
     period: cycle.periodName,
     cycleId: cycle.cycleId,
+    ...(semLimiteDe(env, who) ? { semLimite: true } : {}), // licença do dono: sem trava e com a IA mais forte
     plan: who.plan
   };
 }
@@ -329,7 +332,7 @@ async function orchestrate(req, env) {
     const planosTop = String(env.VERTEX_PLANOS_TOP || "empresa").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
     let lista = parseVar(env.VERTEX_MODELOS, padraoModelos)[tier] || padraoModelos[tier] || [];
     if (!Array.isArray(lista)) lista = [lista];
-    if (tier === "avancado" && !env.VERTEX_MODELOS && planosTop.includes(String(who.plan || "").toLowerCase())) lista = ["google/gemini-4-neon", ...lista];
+    if (tier === "avancado" && !env.VERTEX_MODELOS && (isFree || planosTop.includes(String(who.plan || "").toLowerCase()))) lista = ["google/gemini-4-neon", ...lista];
     return lista.map(model => ({ base, model, key: "VERTEX_KEY", vertex: true }));
   })();
   const baseRoutes = [...vertexRoutes, ...(parseVar(env.ROUTES, DEFAULT_ROUTES)[tier] || DEFAULT_ROUTES[tier])];
@@ -449,7 +452,7 @@ function legalPage(env, kind) {
 <h2>3. Para que usamos</h2><p>Para entregar o serviço, ativar e validar a licença, cobrar a assinatura, aplicar limites de uso, dar suporte e cumprir obrigações legais. Não vendemos dados pessoais.</p>
 <h2>4. Com quem compartilhamos</h2><p>Com a Stripe (pagamentos), a Cloudflare (hospedagem dos servidores) e os provedores de inteligência artificial que processam as mensagens para gerar as respostas. Cada um segue a sua própria política de privacidade.</p>
 <h2>5. Por quanto tempo</h2><p>Os dados de licença ficam guardados enquanto a assinatura existir e pelo prazo exigido por lei. As contagens de uso são diárias e não guardam o conteúdo das mensagens.</p>
-<h2>6. Seus direitos</h2><p>Você pode pedir acesso, correção ou exclusão dos seus dados, ou tirar dúvidas, pelo nosso contato.</p>
+<h2>6. Seus direitos</h2><p>Você pode pedir acesso, correção ou exclusão dos seus dados, ou tirar dúvidas, pelo nosso contato.</p><h2 id="exclusao">7. Como excluir seus dados</h2><p>Contas conectadas (Google, Microsoft, Facebook/Instagram, GitHub): na Central, abra Conectores e toque em Desconectar — o acesso é apagado do seu computador na hora. Você também pode remover a permissão direto no serviço (no Facebook: Configurações → Apps e sites → remover). Para excluir todos os dados da sua conta e licença, peça pelo nosso contato; atendemos em até 30 dias.</p>
 <h2>7. Segurança</h2><p>Usamos conexões criptografadas (HTTPS), licenças assinadas digitalmente e acesso restrito aos servidores.</p>
 <h2>8. Contato</h2>${contato}<p><a href="/termos">Termos de uso</a> · <a href="/">Voltar ao site</a></p>`;
   return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${kind === "termos" ? "Termos de uso" : "Política de privacidade"} · ${app}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:720px;margin:0 auto;padding:32px 16px 64px;color:#1a1a19;background:#fff}h1{color:#1f4e3d;margin-bottom:0}h2{font-size:18px;margin-top:28px;color:#1f4e3d}.s{color:#666;margin-top:4px}a{color:#1f8f5f}li{margin:6px 0}</style></head><body>${kind === "termos" ? termos : priv}</body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -792,6 +795,136 @@ $("rf").onclick=load;load();
 </script></body></html>`;
 }
 
+
+
+// ---------- IMAGEM POR IA (/v1/images/generations, formato OpenAI) ----------
+// Google (Vertex) primeiro, com a mesma chave do cérebro; depois GEMINI_KEY e OpenRouter. Cada imagem conta na franquia do plano.
+const IMG_TOKENS = 2500;
+function imgAspecto(size) { const [w, h] = String(size || "1024x1024").split("x").map(Number); if (!w || !h) return "1:1"; const r = w / h; return r > 1.6 ? "16:9" : r > 1.2 ? "4:3" : r < 0.62 ? "9:16" : r < 0.83 ? "3:4" : "1:1"; }
+function imgDoGoogle(j) { for (const c of j?.candidates || []) for (const p of c?.content?.parts || []) { const d = p.inlineData || p.inline_data; if (d?.data) return d.data; } return null; }
+async function gerarImagem(env, prompt, aspecto) {
+  const erros = [];
+  const corpo = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: aspecto } } });
+  const modelos = (() => { try { return JSON.parse(env.VERTEX_IMAGEM_MODELOS || "null") || ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"]; } catch { return ["gemini-2.5-flash-image"]; } })();
+  if (env.VERTEX_KEY && env.VERTEX_PROJECT) {
+    const loc = String(env.VERTEX_IMAGEM_LOCAL || env.VERTEX_LOCATION || "global").trim(); const host = loc === "global" ? "aiplatform.googleapis.com" : `${loc}-aiplatform.googleapis.com`;
+    for (const m of modelos) {
+      try { const r = await fetch(`https://${host}/v1/projects/${String(env.VERTEX_PROJECT).trim()}/locations/${loc}/publishers/google/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": env.VERTEX_KEY }, body: corpo });
+        const j = await r.json().catch(() => ({})); const b = imgDoGoogle(j); if (b) return b; erros.push(`google ${m}: ${r.status} ${j?.error?.message || "sem imagem"}`.slice(0, 200)); } catch (e) { erros.push("google: " + e.message); }
+    }
+  }
+  if (env.GEMINI_KEY) for (const m of modelos) {
+    try { const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_KEY }, body: corpo });
+      const j = await r.json().catch(() => ({})); const b = imgDoGoogle(j); if (b) return b; erros.push(`gemini ${m}: ${r.status} ${j?.error?.message || "sem imagem"}`.slice(0, 200)); } catch (e) { erros.push("gemini: " + e.message); }
+  }
+  if (env.OPENROUTER_KEY) {
+    try { const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + env.OPENROUTER_KEY }, body: JSON.stringify({ model: env.OPENROUTER_IMAGEM || "google/gemini-2.5-flash-image", modalities: ["image", "text"], messages: [{ role: "user", content: `${prompt}\n\nProporção da imagem: ${aspecto}.` }] }) });
+      const j = await r.json().catch(() => ({})); const u = j?.choices?.[0]?.message?.images?.[0]?.image_url?.url || "";
+      const m = u.match(/^data:image\/[a-z]+;base64,(.+)$/); if (m) return m[1]; erros.push(`reserva: ${r.status} ${j?.error?.message || "sem imagem"}`.slice(0, 200)); } catch (e) { erros.push("reserva: " + e.message); }
+  }
+  throw new Error(erros.length ? erros.join(" | ") : "nenhuma IA de imagem configurada no servidor");
+}
+async function rotaImagens(req, env) {
+  const who = await whoIs(req, env); if (who.error) return json({ error: { message: who.error } }, who.status);
+  const b = await req.json().catch(() => ({})); const prompt = String(b.prompt || "").slice(0, 4000);
+  if (!prompt) return json({ error: { message: "falta o prompt" } }, 400);
+  const quota = await getQuota(env, who);
+  if (!quota.semLimite && quota.used + IMG_TOKENS > quota.total) return json({ error: { message: "A franquia de IA do plano acabou neste ciclo." } }, 402);
+  const n = Math.max(1, Math.min(4, Number(b.n) || 1)); const aspecto = imgAspecto(b.size); const data = [];
+  try { for (let i = 0; i < n; i++) data.push({ b64_json: await gerarImagem(env, prompt, aspecto) }); }
+  catch (e) { return json({ error: { message: "Não consegui gerar a imagem: " + e.message } }, 502); }
+  const k = `tokens:${who.id}:${quota.cycleId}`; await env.LICENSES.put(k, String(quota.used + IMG_TOKENS * n));
+  return json({ created: Math.floor(Date.now() / 1000), data });
+}
+// ---------- PORTEIRO DOS LOGINS (OAuth) dos conectores nativos: Google, Microsoft, Meta e GitHub ----------
+// As chaves dos aplicativos de login ficam SÓ aqui (wrangler secret put), nunca no PC do cliente:
+//   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET · MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET
+//   META_APP_ID / META_APP_SECRET · GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET
+// Endereço de retorno a cadastrar em cada serviço: https://<este servidor>/oauth/retorno
+// Fluxo: a Central do cliente pede /oauth/iniciar (com a licença) → abre o login oficial → o serviço volta aqui →
+// troco o código pelo acesso → a Central busca em /oauth/resultado. Renovação em /oauth/renovar (só com licença ativa).
+const META_V = "v23.0";
+const OAUTH = {
+  google: { id: "GOOGLE_CLIENT_ID", segredo: "GOOGLE_CLIENT_SECRET", auth: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", sep: " ",
+    extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" }, sempre: ["openid", "email", "profile"],
+    grupos: { gmail: ["https://www.googleapis.com/auth/gmail.modify"], agenda: ["https://www.googleapis.com/auth/calendar"], drive: ["https://www.googleapis.com/auth/drive"],
+      planilhas: ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/documents", "https://www.googleapis.com/auth/presentations"],
+      contatos: ["https://www.googleapis.com/auth/contacts.readonly"], tarefas: ["https://www.googleapis.com/auth/tasks"], youtube: ["https://www.googleapis.com/auth/youtube.readonly"] } },
+  microsoft: { id: "MICROSOFT_CLIENT_ID", segredo: "MICROSOFT_CLIENT_SECRET", segredoOpcional: true, auth: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", sep: " ",
+    extra: { prompt: "select_account" }, sempre: ["offline_access", "openid", "email", "profile", "User.Read"],
+    grupos: { email: ["Mail.ReadWrite", "Mail.Send"], agenda: ["Calendars.ReadWrite"], arquivos: ["Files.ReadWrite.All"], contatos: ["Contacts.Read"], tarefas: ["Tasks.ReadWrite"], teams: ["Chat.ReadWrite"] } },
+  meta: { id: "META_APP_ID", segredo: "META_APP_SECRET", auth: `https://www.facebook.com/${META_V}/dialog/oauth`, token: `https://graph.facebook.com/${META_V}/oauth/access_token`, sep: ",", semPkce: true,
+    extra: {}, sempre: ["public_profile"],
+    grupos: { paginas: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_read_user_content", "pages_manage_engagement"],
+      instagram: ["instagram_basic", "instagram_content_publish", "instagram_manage_comments", "instagram_manage_insights"], anuncios: ["ads_read", "business_management"] } },
+  github: { id: "GITHUB_CLIENT_ID", segredo: "GITHUB_CLIENT_SECRET", auth: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", sep: " ",
+    extra: { allow_signup: "false" }, sempre: ["read:user", "user:email"], grupos: { repositorios: ["repo", "workflow"] } },
+};
+const oauthPronto = (env, p) => { const P = OAUTH[p]; return !!(P && env[P.id] && (P.segredoOpcional || env[P.segredo])); };
+const oauthRetorno = (url, env) => String(env.OAUTH_BASE || url.origin).replace(/\/+$/, "") + "/oauth/retorno"; // um endereço só (domínio próprio)
+async function oauthToken(env, P, campos) {
+  const corpo = new URLSearchParams({ client_id: env[P.id], ...(env[P.segredo] ? { client_secret: env[P.segredo] } : {}), ...campos });
+  const r = await fetch(P.token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: corpo });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok && !!j.access_token, j, status: r.status };
+}
+function oauthPagina(env, ok, msg) {
+  const nome = esc(env.APP_NAME || "Central de Agentes");
+  return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${nome}</title>
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f4f6;margin:0;display:grid;place-items:center;min-height:100vh;color:#111}
+.c{background:#fff;border-radius:24px;padding:36px 28px;max-width:420px;text-align:center;box-shadow:0 8px 30px #0001}.i{font-size:48px}h1{font-size:22px;margin:12px 0 8px}p{color:#555;line-height:1.5}</style></head>
+<body><div class="c"><div class="i">${ok ? "✅" : "⚠️"}</div><h1>${ok ? "Conectado!" : "Não deu certo"}</h1><p>${esc(msg)}</p></div></body></html>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+async function oauthRotas(req, env, url) {
+  if (url.pathname === "/oauth/provedores") return json({ provedores: Object.keys(OAUTH).filter((p) => oauthPronto(env, p)), retorno: oauthRetorno(url, env) });
+  if (url.pathname === "/oauth/retorno" && req.method === "GET") {
+    const sessao = String(url.searchParams.get("state") || "");
+    const s = /^[A-Za-z0-9_-]{20,80}$/.test(sessao) ? await get(env, "oa:" + sessao) : null;
+    if (!s) return oauthPagina(env, false, "Este pedido de conexão expirou. Volte à Central e toque em Conectar de novo.");
+    await env.LICENSES.delete("oa:" + sessao);
+    const guardar = (r) => env.LICENSES.put("oar:" + sessao, JSON.stringify({ ...r, who: s.who }), { expirationTtl: 600 });
+    if (url.searchParams.get("error")) { await guardar({ erro: url.searchParams.get("error_description") || url.searchParams.get("error") }); return oauthPagina(env, false, "A autorização foi cancelada. Você pode tentar de novo pela Central quando quiser."); }
+    const P = OAUTH[s.p];
+    let t = await oauthToken(env, P, { grant_type: "authorization_code", code: url.searchParams.get("code") || "", redirect_uri: oauthRetorno(url, env), ...(P.semPkce ? {} : { code_verifier: s.verificador }) });
+    if (!t.ok) { await guardar({ erro: t.j.error_description || t.j.error?.message || t.j.error || "O serviço recusou o acesso." }); return oauthPagina(env, false, "O serviço recusou o acesso. Volte à Central e tente conectar de novo."); }
+    let j = t.j;
+    if (s.p === "meta") { // acesso de longa duração (~60 dias)
+      const q = new URLSearchParams({ grant_type: "fb_exchange_token", client_id: env[P.id], client_secret: env[P.segredo], fb_exchange_token: j.access_token });
+      const j2 = await (await fetch(P.token + "?" + q)).json().catch(() => ({})); if (j2.access_token) j = { ...j, ...j2 };
+    }
+    await guardar({ ok: true, access: j.access_token, refresh: j.refresh_token || "", expires_in: Number(j.expires_in) || 0, grupos: s.grupos });
+    return oauthPagina(env, true, "Pronto. Pode fechar esta janela e voltar à Central — ela já pode usar esta conta por você.");
+  }
+  if (!["/oauth/iniciar", "/oauth/resultado", "/oauth/renovar"].includes(url.pathname) || req.method !== "POST") return null;
+  const who = await whoIs(req, env); if (who.error) return json({ error: who.error }, who.status);
+  const b = await req.json().catch(() => ({}));
+  if (url.pathname === "/oauth/iniciar") {
+    const p = String(b.p || ""); if (!oauthPronto(env, p)) return json({ error: "Este conector ainda não está disponível." }, 404);
+    const P = OAUTH[p]; const grupos = (Array.isArray(b.grupos) && b.grupos.length ? b.grupos : Object.keys(P.grupos)).filter((g) => P.grupos[g]);
+    const escopos = [...new Set([...P.sempre, ...grupos.flatMap((g) => P.grupos[g])])];
+    const sessao = b64url(crypto.getRandomValues(new Uint8Array(24))), verificador = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    await env.LICENSES.put("oa:" + sessao, JSON.stringify({ p, who: who.id, verificador, grupos, t: Date.now() }), { expirationTtl: 900 });
+    const q = new URLSearchParams({ client_id: env[P.id], redirect_uri: oauthRetorno(url, env), response_type: "code", scope: escopos.join(P.sep), state: sessao, ...P.extra });
+    if (!P.semPkce) { q.set("code_challenge", b64url(await crypto.subtle.digest("SHA-256", enc.encode(verificador)))); q.set("code_challenge_method", "S256"); }
+    return json({ ok: true, url: P.auth + "?" + q.toString(), sessao, grupos });
+  }
+  if (url.pathname === "/oauth/resultado") {
+    const sessao = String(b.sessao || ""); if (!/^[A-Za-z0-9_-]{20,80}$/.test(sessao)) return json({ error: "sessão inválida" }, 400);
+    const r = await get(env, "oar:" + sessao);
+    if (!r) return json({ pronto: false, expirou: !(await env.LICENSES.get("oa:" + sessao)) });
+    if (r.who !== who.id) return json({ error: "sessão de outra licença" }, 403);
+    await env.LICENSES.delete("oar:" + sessao); delete r.who;
+    return json({ pronto: true, ...r });
+  }
+  if (url.pathname === "/oauth/renovar") {
+    const p = String(b.p || ""); if (!oauthPronto(env, p) || !b.refresh) return json({ error: "Não dá para renovar este acesso." }, 400);
+    const t = await oauthToken(env, OAUTH[p], { grant_type: "refresh_token", refresh_token: String(b.refresh) });
+    if (!t.ok) return json({ error: t.j.error_description || t.j.error || "renovação recusada" }, 400);
+    return json({ ok: true, access: t.j.access_token, refresh: t.j.refresh_token || "", expires_in: Number(t.j.expires_in) || 0 });
+  }
+  return null;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -921,7 +1054,7 @@ export default {
           lic.machines.push(machine); await put(env, "lic:" + key, lic);
         }
         const token = await sign(env, { key, email: lic.email, plan: lic.plan, status: "active", machine, iat: Date.now(), exp: Date.now() + 3 * 864e5 });
-        const quota = await getQuota(env, { id: lic.key, plan: lic.plan || "pago", created: lic.created });
+        const quota = await getQuota(env, { id: lic.key, plan: lic.plan || "pago", created: lic.created, email: lic.email });
         return json({ token, quota });
       }
       // Consulta da cota e saldo de tokens do cliente
@@ -970,6 +1103,7 @@ export default {
         if (!r.ok) return json({ error: { message: "Não consegui transcrever o áudio agora." } }, 502);
         return json({ text: String(j.text || "").trim() });
       }
+      if (url.pathname === "/v1/images/generations" && req.method === "POST") return rotaImagens(req, env);
       if (url.pathname === "/v1/chat/completions" && req.method === "POST") return orchestrate(req, env);
       if (url.pathname === "/v1/diagnostico") {
         const w = await whoIs(req, env);
@@ -1020,6 +1154,7 @@ export default {
         const contato = String(env.CONTATO_SUPORTE || "").replace(/[<>&"]/g, "");
         return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cobranças</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0F1915;color:#EAF5EF;font-family:system-ui,sans-serif}.c{max-width:420px;padding:28px;text-align:center}p{color:#9BB5A8;line-height:1.5}</style></head><body><div class="c"><h2>Cobranças e assinatura</h2><p>Para ver suas faturas, trocar o cartão ou cancelar, fale com o suporte${contato ? ": <b>" + contato + "</b>" : "."}</p></div></body></html>`, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
       }
+      if (url.pathname.startsWith("/oauth/")) { const r = await oauthRotas(req, env, url); if (r) return r; }
       if (url.pathname === "/status") return json({ ok: true, servico: "licencas" });
       return json({ error: "não encontrado" }, 404);
     } catch (e) { return json({ error: String(e.message || e) }, 400); }

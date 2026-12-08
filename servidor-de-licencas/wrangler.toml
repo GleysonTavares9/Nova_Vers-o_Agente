@@ -2,6 +2,8 @@ name = "licencas-central"
 main = "worker.js"
 compatibility_date = "2026-06-01"
 workers_dev = true
+# mantém as variáveis criadas pelo painel do Cloudflare (não apaga nada ao publicar)
+keep_vars = true
 
 # Banco de licenças (KV) já criado.
 [[kv_namespaces]]
@@ -13,6 +15,9 @@ CF_ACCOUNT_ID = "2ff834429380bed07e2d0ba79081d0fc"
 TUNNEL_ZONE = "stockline.com.br"
 ROUTES = '{"rapido":[{"base":"https://api.groq.com/openai/v1","model":"qwen/qwen3.8-27b","key":"GROQ_KEY"},{"base":"https://generativelanguage.googleapis.com/v1beta/openai","model":"gemini-flash-lite-latest","key":"GEMINI_KEY"},{"base":"https://openrouter.ai/api/v1","model":"nvidia/nemotron-3-ultra-550b-a55b:free","key":"OPENROUTER_KEY"}],"padrao":[{"base":"https://generativelanguage.googleapis.com/v1beta/openai","model":"gemini-flash-lite-latest","key":"GEMINI_KEY"},{"base":"https://api.groq.com/openai/v1","model":"qwen/qwen3.8-27b","key":"GROQ_KEY"},{"base":"https://openrouter.ai/api/v1","model":"nvidia/nemotron-3-ultra-550b-a55b:free","key":"OPENROUTER_KEY"}],"avancado":[{"base":"https://generativelanguage.googleapis.com/v1beta/openai","model":"gemini-flash-lite-latest","key":"GEMINI_KEY"},{"base":"https://openrouter.ai/api/v1","model":"nvidia/nemotron-3-ultra-550b-a55b:free","key":"OPENROUTER_KEY"},{"base":"https://api.groq.com/openai/v1","model":"qwen/qwen3.8-27b","key":"GROQ_KEY"}]}'
 APP_NAME = "Central de Agentes"
+OAUTH_BASE = "https://agentes.stockline.com.br"
+# licenças do dono (e-mail ou chave, separados por vírgula): sem trava de franquia e com a IA mais forte
+SEM_LIMITE = "gleysontavares9@gmail.com"
 MAX_MACHINES = "2"
 TRIAL_DAYS = "7"
 LIMITS = '{"teste":100,"*":3000}'

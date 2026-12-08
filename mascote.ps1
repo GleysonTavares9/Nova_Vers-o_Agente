@@ -417,8 +417,14 @@ function Sair {
 
 # ---------- passeio: à toa, de vez em quando anda um pouco, olha para cima/para os lados ou acena ----------
 $Flip = New-Object System.Windows.Media.ScaleTransform 1, 1
+# respiração (estica e encolhe a partir dos pés) e flutuação: o mascote parece vivo mesmo parado
+$Resp = New-Object System.Windows.Media.ScaleTransform 1, 1, 75, 150
+$Bob = New-Object System.Windows.Media.TranslateTransform 0, 0
+$Grupo = New-Object System.Windows.Media.TransformGroup
+$Grupo.Children.Add($Flip); $Grupo.Children.Add($Resp); $Grupo.Children.Add($Bob)
 $Pet.RenderTransformOrigin = New-Object System.Windows.Point 0.5, 0.5
-$Pet.RenderTransform = $Flip
+$Pet.RenderTransform = $Grupo
+$Vida = @{ t0 = [DateTime]::Now; pulo = 0.0 }
 $Rnd = New-Object System.Random
 $Pas = @{ acao = $null; ate = [datetime]::MinValue; prox = (Get-Date).AddSeconds(12); alvo = 0.0; dir = 1; ligado = $true }
 function PararPasseio { if ($Pas.acao) { if ($Pas.acao -eq "andando") { SalvarPos }; $Pas.acao = $null; $Pas.prox = (Get-Date).AddSeconds($Rnd.Next(15, 40)) }; $Flip.ScaleX = 1 }
@@ -471,6 +477,15 @@ $anim.Add_Tick({
     if ($S.acc -ge $ms) { $S.acc = 0; $S.i = ($S.i + 1) % $lista.Count }
     if ($S.i -ge $lista.Count) { $S.i = 0 }
     $Pet.Source = $lista[$S.i]
+    # movimento contínuo: período e altura mudam com o humor (trabalhando = rapidinho; dormindo = lento e baixo)
+    $seg = ([DateTime]::Now - $Vida.t0).TotalSeconds
+    $per = 2.6; $alt = 3.0
+    if ($e -eq "trabalhando" -or $e -eq "mouse") { $per = 0.85; $alt = 1.2 } elseif ($e -eq "pensando") { $per = 3.2; $alt = 2.0 } elseif ($e -eq "dormindo") { $per = 5.0; $alt = 1.0 } elseif ($e -eq "andando") { $per = 0.5; $alt = 1.6 }
+    $onda = [math]::Sin($seg * 2 * [math]::PI / $per)
+    if ($e -eq "feito" -and $S.i -eq 0 -and $Vida.pulo -le 0) { $Vida.pulo = 1.0 }
+    $saltinho = 0.0; if ($Vida.pulo -gt 0) { $saltinho = [math]::Sin($Vida.pulo * [math]::PI) * 14; $Vida.pulo -= 0.06 }
+    $Bob.Y = -([math]::Abs($onda) * $alt) - $saltinho
+    $Resp.ScaleY = 1 + 0.025 * $onda; $Resp.ScaleX = 1 - 0.012 * $onda
     if ($S.balaoAte -and (Get-Date) -gt $S.balaoAte) { $S.balaoAte = $null; $Balao.Visibility = "Hidden" }
 })
 

@@ -134,6 +134,7 @@ ${msg ? `<div class="err">${msg}</div>` : ""}<button type="submit">Entrar</butto
   async function guard(req, res, u) {
     if (!isRemote(req)) return false;
     if (u.pathname.startsWith("/webhook/")) return false; // Webhooks da Meta sao publicos e assinados via HMAC
+    if (u.pathname === "/conector-retorno" && req.method === "GET") return false; // volta do login de conector (validada pelo "state" aleatório do pedido)
     if (!R.enabled || !R.pass) { html(res, 403, "Acesso de outro lugar está desligado."); return true; }
     if (u.pathname === "/entrar" && req.method === "POST") {
       const ip = clientIp(req); const f = fails.get(ip);

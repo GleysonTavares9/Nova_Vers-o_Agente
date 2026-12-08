@@ -64,3 +64,9 @@ instaladores/_extensao/
 Painel_BI*.html
 Relat*rio*.html
 CentralAcesso.versao
+
+# Componentes da Central (o preparar-motor.cmd instala de novo num PC novo)
+componentes/node_modules/
+# Cópia antiga da extensão do Chrome e pacotes gerados para a loja
+extensao-chrome-antiga/
+extensao-chrome-*.zip
