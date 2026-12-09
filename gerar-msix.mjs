@@ -2,6 +2,8 @@
 // Monta sozinho os arquivos da versão de cliente (sem a área do dono), igual ao instalador.
 // Saída: instaladores\Central-de-Agentes-<versão>.msix  (envie em Partner Center → Central de Agentes → Iniciar envio → Pacotes).
 // O pacote vai sem assinatura: a Microsoft assina na certificação da Store.
+// Desde 09/12/2026 o pacote NÃO pede a permissão restrita "unvirtualizedResources" (a Store recusou): a Central roda
+// dentro do isolamento normal do Windows. A extensão do Chrome (3.x) fala direto com a Central em 127.0.0.1, sem registro.
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -74,16 +76,13 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap desktop desktop6 rescap">
+  IgnorableNamespaces="uap desktop rescap">
   <Identity Name="${ID.name}" Publisher="${ID.publisher}" Version="${v4}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>${xe(ID.display)}</DisplayName>
     <PublisherDisplayName>${xe(ID.publisherName)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
@@ -107,7 +106,6 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
   <Capabilities>
     <Capability Name="internetClient" />
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>
 `;
@@ -193,6 +191,8 @@ for (const f of files) {
 }
 ok("pasta do pacote montada: " + LAYOUT);
 if (TESTE) { ok("modo de teste do gerador: pacote não criado"); process.exit(0); }
+// Teste rápido no PC do dono: só a pasta (registrada com Add-AppxPackage -Register), sem o makeappx.
+if (TESTE_PC && process.argv.includes("--so-pasta")) { ok("pasta de teste pronta (sem empacotar): " + LAYOUT); process.exit(0); }
 fs.rmSync(out, { force: true });
 console.log("  … empacotando com o makeappx (leva alguns minutos)");
 const mk = spawnSync(MAKEAPPX, ["pack", "/d", LAYOUT, "/p", out, "/o"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });

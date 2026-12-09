@@ -2,6 +2,9 @@
 // O pacote da Store é somente leitura: na 1ª abertura (e a cada atualização da Store) este lançador copia a Central
 // para %LOCALAPPDATA%\Programs\Central-de-Agentes — a mesma pasta do instalador comum — e roda de lá, igual ao instalador.
 // "CentralFundo.exe" (mesmo código) é o que o Windows abre ao ligar o PC: só liga o serviço, sem abrir janela.
+// Sem a permissão "unvirtualizedResources": o Windows guarda a cópia na pasta própria do pacote (LocalCache) e mostra
+// para a Central como se estivesse em %LOCALAPPDATA%\Programs. Nada é gravado no registro do Windows: a extensão do
+// Chrome (3.x) encontra a Central sozinha em 127.0.0.1, e o início automático vem do próprio pacote (startupTask).
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -9,7 +12,6 @@ using System.IO;
 using System.Net;
 using System.Threading;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 static class Lancador {
 #if TESTE
@@ -54,9 +56,6 @@ static class Lancador {
                 t.Join();
                 if (erro != null) throw erro;
             }
-#if !TESTE
-            RegistrarExtensao();
-#endif
             if (!Ligado()) {
                 var psi = new ProcessStartInfo("cmd.exe", "/c \"\"" + Path.Combine(Destino, "servico.cmd") + "\"\"");
                 psi.WorkingDirectory = Destino; psi.WindowStyle = ProcessWindowStyle.Hidden; psi.CreateNoWindow = true; psi.UseShellExecute = false;
@@ -101,17 +100,6 @@ static class Lancador {
                 if (caminho != null && caminho.StartsWith(Destino, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(5000); }
             } catch { }
         }
-    }
-
-    // Registro da extensão do Chrome (o mesmo que o instalador comum faz).
-    static void RegistrarExtensao() {
-        try {
-            string json = Path.Combine(Destino, "ai.openclaw.browser_bootstrap.json");
-            string host = Path.Combine(Destino, "native-host.cmd").Replace("\\", "\\\\");
-            File.WriteAllText(json, "{\n  \"name\": \"ai.openclaw.browser_bootstrap\",\n  \"description\": \"Central de Agentes - Native Messaging Host\",\n  \"path\": \"" + host + "\",\n  \"type\": \"stdio\",\n  \"allowed_origins\": [\n    \"chrome-extension://adkfapjngbpkfmmijfmjghgfcjkmjnpa/\",\n    \"chrome-extension://palddcgpbpjopemkndobcakimdgngnli/\"\n  ]\n}\n");
-            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Google\Chrome\NativeMessagingHosts\ai.openclaw.browser_bootstrap")) { k.SetValue("", json); }
-            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Google\Chrome\Extensions\adkfapjngbpkfmmijfmjghgfcjkmjnpa")) { k.SetValue("update_url", "https://clients2.google.com/service/update2/crx"); }
-        } catch (Exception e) { Registrar("extensao: " + e.Message); }
     }
 
     static bool Ligado() {
