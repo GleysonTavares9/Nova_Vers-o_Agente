@@ -766,14 +766,14 @@ async function suporteApi(p, req, env) {
 function suportePortalPage(env) {
   const app = String(env.APP_NAME || "Central de Agentes").replace(/[<>&"]/g, "");
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Suporte remoto · ${app}</title>
-<style>:root{--bg:#0f1915;--bg2:#15231d;--card:#1a2b24;--line:#27403a;--tx:#e7f3ee;--mut:#9cb7ac;--ac:#1F8F5F;--ac2:#3DDC97}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+<style>:root{--bg:#f5f8f6;--bg2:#ffffff;--card:#ffffff;--line:#d7e2dc;--tx:#12211b;--mut:#4e665c;--ac:#164e3b;--ac2:#1F8F5F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 "Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:900px;margin:0 auto;padding:28px 16px 60px}h1{font-size:22px;margin:0}header{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
-.logo{display:flex;align-items:center;gap:10px}.logo img{width:36px;height:36px;border-radius:9px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.logo{display:flex;align-items:center;gap:10px}.logo img{width:36px;height:36px;border-radius:9px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 1px 2px rgba(15,42,33,.04),0 4px 16px rgba(15,42,33,.06)}
 label{display:block;color:var(--mut);font-size:13px;margin:12px 0 4px}input{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:11px 12px;color:var(--tx);font:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:var(--bg2);color:var(--tx);border-radius:9px;padding:9px 14px;font:inherit}button.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}button:disabled{opacity:.45;cursor:default}
-.mut{color:var(--mut)}.bad{color:#ff8f93}.m{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}.m:last-child{border-bottom:0}.m{flex-wrap:wrap}.m .g{flex:1;min-width:170px}.m b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dot{width:10px;height:10px;border-radius:50%;background:#55615c;flex:none}.dot.on{background:var(--ac2);box-shadow:0 0 8px var(--ac2)}.code{font:600 15px ui-monospace,Consolas,monospace;letter-spacing:1px}
+.mut{color:var(--mut)}.bad{color:#c2372b}.m{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}.m:last-child{border-bottom:0}.m{flex-wrap:wrap}.m .g{flex:1;min-width:170px}.m b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:#c7d6ce;flex:none}.dot.on{background:var(--ac2);box-shadow:0 0 8px var(--ac2)}.code{font:600 15px ui-monospace,Consolas,monospace;letter-spacing:1px}
 #login{max-width:400px;margin:8vh auto 0}</style></head><body><main>
 <header><div class="logo"><img src="/logo.png" alt=""><h1>Suporte remoto</h1></div><div id="top"></div></header>
 <section class="card" id="login" hidden><p class="mut" style="margin-top:0">Entre com o código da sua equipe e a senha do portal (criada em ${app} → Suporte remoto → Minha equipe).</p>

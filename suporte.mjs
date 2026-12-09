@@ -578,14 +578,15 @@ $up=(Get-Date) - $os.LastBootUpTime
 // =====================================================================================================
 // Páginas
 // =====================================================================================================
-const CSS = `:root{--bg:#0f1915;--bg2:#15231d;--card:#1a2b24;--line:#27403a;--tx:#e7f3ee;--mut:#9cb7ac;--ac:#1F8F5F;--ac2:#3DDC97;--red:#e5484d;--yel:#f5b83d}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+const CSS = `/* mesmas cores do painel do PC (tema claro) */
+:root{--bg:#f5f8f6;--bg2:#eef4f0;--card:#ffffff;--line:#d7e2dc;--tx:#12211b;--mut:#4e665c;--ac:#1F8F5F;--ac2:#1F8F5F;--red:#c2372b;--yel:#b26b00}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 "Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 12px}
-button.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}button.pri:hover{background:#23a56d}button.dan{border-color:#6b2a2c;color:#ffb4b6}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}button.pri:hover{background:#187a50}button.dan{border-color:#e7b3ae;color:#c2372b}
 button:disabled{opacity:.5;cursor:default}input,textarea,select{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
-textarea{min-height:70px;resize:vertical}label{display:block;color:var(--mut);font-size:12px;margin:10px 0 4px}.mut{color:var(--mut)}.ok{color:var(--ac2)}.bad{color:#ff8f93}
+textarea{min-height:70px;resize:vertical}label{display:block;color:var(--mut);font-size:12px;margin:10px 0 4px}.mut{color:var(--mut)}.ok{color:var(--ac2)}.bad{color:#c2372b}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;background:var(--bg2);border:1px solid var(--line);font-size:12px}
-.dot{width:8px;height:8px;border-radius:50%;background:#55615c;display:inline-block}.dot.on{background:var(--ac2);box-shadow:0 0 8px var(--ac2)}`;
+.dot{width:8px;height:8px;border-radius:50%;background:#c7d6ce;display:inline-block}.dot.on{background:var(--ac2);box-shadow:0 0 8px var(--ac2)}`;
 
 function panelHtml(app) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Suporte remoto · ${app.replace(/</g, "")}</title>
@@ -656,12 +657,12 @@ header b{font-size:15px}header .sp{flex:1}header button,header select{padding:5p
 button.tog[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff}
 .wrap{flex:1;display:flex;min-height:0}#scr{flex:1;display:flex;align-items:center;justify-content:center;background:#05080a;min-width:0;position:relative;outline:none}
 #scr img{max-width:100%;max-height:calc(100dvh - 64px);display:block;user-select:none;-webkit-user-drag:none}#scr.ctl img{cursor:none}#scr.ctl{box-shadow:inset 0 0 0 3px var(--ac2)}
-#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);pointer-events:none;text-align:center;padding:20px}
+#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9cb7ac;pointer-events:none;text-align:center;padding:20px}
 aside{width:380px;border-left:1px solid var(--line);display:flex;flex-direction:column;background:var(--bg)}@media(max-width:900px){#scr img{max-height:calc(100dvh - 110px)}aside{display:none}aside.show{display:flex;position:fixed;right:0;top:52px;bottom:0;z-index:5;width:min(380px,100%)}}
 .tabs{display:flex;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;border-radius:0;background:none;padding:10px;color:var(--mut)}.tabs button[aria-selected=true]{color:var(--tx);box-shadow:inset 0 -2px 0 var(--ac2)}
 .pane{flex:1;overflow:auto;padding:12px;display:none}.pane.on{display:block}
 .steps{margin-top:10px;display:flex;flex-direction:column;gap:6px}.st{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;white-space:pre-wrap;word-break:break-word}.st.fala{border-color:#2d5a47}.st.erro{border-color:#6b2a2c;color:#ffb4b6}
-pre{background:#05080a;border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto}
+pre{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto}
 .kv{width:100%;border-collapse:collapse}.kv td{padding:5px 4px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}.kv td:first-child{color:var(--mut);width:38%}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row button{flex:1}</style></head><body>
 <header><i class="dot" id="live"></i><b id="nm">Computador</b><span class="mut" id="fps"></span><span class="sp"></span>

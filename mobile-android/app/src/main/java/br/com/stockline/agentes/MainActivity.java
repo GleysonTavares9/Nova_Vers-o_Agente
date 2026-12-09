@@ -55,6 +55,7 @@ import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -72,14 +73,14 @@ import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
-    // Cores da marca (verde)
-    private static final int BG = 0xFF0F1915;
-    private static final int CARD = 0xFF16241E;
-    private static final int LINE = 0xFF24382F;
-    private static final int ACCENT = 0xFF3DDC97;
+    // Cores da marca — iguais às do painel do PC (tema claro)
+    private static final int BG = 0xFFF5F8F6;
+    private static final int CARD = 0xFFFFFFFF;
+    private static final int LINE = 0xFFD7E2DC;
+    private static final int ACCENT = 0xFF164E3B;
     private static final int ACCENT_DARK = 0xFF1F8F5F;
-    private static final int TEXT = 0xFFEAF5EF;
-    private static final int MUTED = 0xFF9BB5A8;
+    private static final int TEXT = 0xFF12211B;
+    private static final int MUTED = 0xFF4E665C;
 
     private static final String PREFS = "central";
     private static final String KEY_URL = "endereco";
@@ -114,6 +115,9 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        WindowInsetsControllerCompat barras = new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+        barras.setAppearanceLightStatusBars(true);
+        barras.setAppearanceLightNavigationBars(true);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
@@ -160,7 +164,7 @@ public class MainActivity extends AppCompatActivity {
         b.setAllCaps(false);
         b.setTextSize(16);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(primary ? 0xFF06281A : TEXT);
+        b.setTextColor(primary ? 0xFFFFFFFF : TEXT);
         b.setBackground(rounded(primary ? ACCENT : CARD, primary ? 0 : LINE, 12));
         b.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -260,10 +264,10 @@ public class MainActivity extends AppCompatActivity {
         addressInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         addressInput.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressInput.setHint("central-xxxx.stockline.com.br");
-        addressInput.setHintTextColor(0xFF5E7A6C);
+        addressInput.setHintTextColor(0xFF7C968C);
         addressInput.setTextColor(TEXT);
         addressInput.setTextSize(16);
-        addressInput.setBackground(rounded(BG, LINE, 10));
+        addressInput.setBackground(rounded(CARD, LINE, 10));
         addressInput.setPadding(dp(14), dp(12), dp(14), dp(12));
         addressInput.setOnEditorActionListener((v, actionId, ev) -> {
             if (actionId == EditorInfo.IME_ACTION_GO) { connectFromInput(); return true; }
@@ -276,13 +280,13 @@ public class MainActivity extends AppCompatActivity {
         card2.addView(go);
         col.addView(card2);
 
-        entryError = text("", 14, 0xFFFF8A80, false);
+        entryError = text("", 14, 0xFFC2372B, false);
         entryError.setGravity(Gravity.CENTER);
         entryError.setPadding(0, dp(14), 0, 0);
         entryError.setVisibility(View.GONE);
         col.addView(entryError);
 
-        TextView foot = text("O link e o acesso ficam salvos neste celular. Para trocar depois, toque em Voltar na tela inicial do app.", 12, 0xFF6F8C7E, false);
+        TextView foot = text("O link e o acesso ficam salvos neste celular. Para trocar depois, toque em Voltar na tela inicial do app.", 12, 0xFF7C968C, false);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(24), 0, 0);
         col.addView(foot);

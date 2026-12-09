@@ -1,13 +1,14 @@
 <resources>
-    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
         <item name="android:windowBackground">@color/windowBackground</item>
         <item name="android:statusBarColor">@color/colorPrimaryDark</item>
         <item name="android:navigationBarColor">@color/colorPrimaryDark</item>
-        <!-- Tela de abertura do Android 12+: fundo escuro da marca, sem o círculo branco -->
-        <item name="android:windowSplashScreenBackground">#0F1915</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#122823</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <!-- Tela de abertura do Android 12+: fundo claro, igual ao painel do PC, sem o círculo branco -->
+        <item name="android:windowSplashScreenBackground">#F5F8F6</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#E2EBE6</item>
     </style>
 </resources>
