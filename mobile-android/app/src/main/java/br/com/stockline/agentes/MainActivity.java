@@ -83,6 +83,8 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String PREFS = "central";
     private static final String KEY_URL = "endereco";
+    // Central na nuvem: o agente roda no servidor e funciona sem o computador ligado
+    private static final String NUVEM_URL = "https://agentes.stockline.com.br/nuvem";
     private static final int FILECHOOSER_RESULTCODE = 101;
     private static final int PERMISSION_REQ_CODE = 202;
 
@@ -197,12 +199,33 @@ public class MainActivity extends AppCompatActivity {
         title.setGravity(Gravity.CENTER);
         col.addView(title);
 
-        TextView sub = text("Conecte o app à sua Central para usar o agente de qualquer lugar.", 15, MUTED, false);
+        TextView sub = text("Use o agente direto do celular, com ou sem o computador.", 15, MUTED, false);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(8), 0, dp(28));
         col.addView(sub);
 
-        // Cartão com o QR code (caminho mais fácil)
+        // Cartão da nuvem (sem computador): é o caminho principal
+        LinearLayout nuvem = new LinearLayout(this);
+        nuvem.setOrientation(LinearLayout.VERTICAL);
+        nuvem.setBackground(rounded(CARD, ACCENT_DARK, 16));
+        nuvem.setPadding(dp(18), dp(18), dp(18), dp(18));
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        np.bottomMargin = dp(14);
+        nuvem.setLayoutParams(np);
+        nuvem.addView(text("Usar sem computador", 17, TEXT, true));
+        TextView nuvemHelp = text("O agente trabalha na nuvem: pesquisa, lê e responde e-mails, cuida da agenda, cria arquivos e faz tarefas agendadas — mesmo com o app fechado.", 14, MUTED, false);
+        nuvemHelp.setPadding(0, dp(6), 0, 0);
+        nuvem.addView(nuvemHelp);
+        Button usarNuvem = button("☁️  Usar na nuvem", true);
+        usarNuvem.setOnClickListener(v -> connect(NUVEM_URL));
+        nuvem.addView(usarNuvem);
+        col.addView(nuvem);
+
+        TextView ou = text("Ou conecte ao seu computador (para o agente usar os programas e arquivos do PC):", 14, MUTED, false);
+        ou.setPadding(dp(4), dp(4), dp(4), dp(10));
+        col.addView(ou);
+
+        // Cartão com o QR code
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(rounded(CARD, LINE, 16));
@@ -213,7 +236,7 @@ public class MainActivity extends AppCompatActivity {
         TextView qrHelp = text("No computador, abra a Central → Acesso remoto. Aponte a câmera para o QR code que aparece lá.", 14, MUTED, false);
         qrHelp.setPadding(0, dp(6), 0, 0);
         card.addView(qrHelp);
-        Button scan = button("📷  Ler QR code", true);
+        Button scan = button("📷  Ler QR code", false);
         scan.setOnClickListener(v -> startQrScan());
         card.addView(scan);
         col.addView(card);

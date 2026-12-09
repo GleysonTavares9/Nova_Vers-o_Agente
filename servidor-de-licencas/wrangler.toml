@@ -35,6 +35,16 @@ CONTATO_SUPORTE = "WhatsApp (31) 98620-2852"
 # Quando o app estiver na loja, cole aqui o link (https://play.google.com/store/apps/details?id=...) e rode publicar-servidor.cmd.
 PLAY_STORE_URL = ""
 
+# Central na nuvem (o app funciona sem o computador): um agente por usuário, com conversas, memória,
+# conectores e tarefas agendadas. Ver nuvem.js. Celulares por licença: MAX_CELULARES (padrão 3).
+[[durable_objects.bindings]]
+name = "AGENTE"
+class_name = "AgenteNuvem"
+
+[[migrations]]
+tag = "nuvem-v1"
+new_sqlite_classes = ["AgenteNuvem"]
+
 # Site de vendas no seu domínio (a Cloudflare cria o endereço sozinha ao publicar).
 [[routes]]
 pattern = "agentes.stockline.com.br"

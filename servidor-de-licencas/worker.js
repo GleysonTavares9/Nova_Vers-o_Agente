@@ -15,6 +15,11 @@
 // Opcionais (vars): MAX_MACHINES (padrão 2), APP_NAME, TRIAL_DAYS (padrão 7),
 //   LIMITS (pedidos por dia por plano, JSON, padrão {"teste":60,"*":1500}), ROUTES (JSON, troca as IAs de cada modelo).
 
+// Central na nuvem (agente sem o PC): ver nuvem.js
+import { AgenteNuvem, configurarNuvem, rotasNuvem, guardarConectorNuvem } from "./nuvem.js";
+import { paginaNuvem } from "./nuvem-app.js";
+export { AgenteNuvem };
+
 const enc = new TextEncoder();
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const json = (o, status = 200, extraHeaders = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...extraHeaders } });
@@ -282,8 +287,8 @@ function limitReply(text, b = {}) {
     { status: 200, headers: { "content-type": "application/json; charset=utf-8", "x-cda-limite": "1" } });
 }
 
-async function orchestrate(req, env) {
-  const who = await whoIs(req, env);
+async function orchestrate(req, env, whoPronto) {
+  const who = whoPronto || await whoIs(req, env); // whoPronto: chamada interna do agente da nuvem
   if (who.error) return json({ error: { message: who.error } }, who.status);
   
   // Licenças sem limite (ex.: a do dono, para testes): SEM_LIMITE = chaves ou e-mails separados por vírgula.
@@ -892,6 +897,10 @@ async function oauthRotas(req, env, url) {
       const q = new URLSearchParams({ grant_type: "fb_exchange_token", client_id: env[P.id], client_secret: env[P.segredo], fb_exchange_token: j.access_token });
       const j2 = await (await fetch(P.token + "?" + q)).json().catch(() => ({})); if (j2.access_token) j = { ...j, ...j2 };
     }
+    if (s.nuvem) { // login pedido pela Central na nuvem: o acesso vai direto (criptografado) para o agente do usuário
+      const ok = await guardarConectorNuvem(env, s, j).catch(() => false);
+      return oauthPagina(env, ok, ok ? "Pronto. Pode fechar esta janela e voltar ao app — o agente já pode usar esta conta por você." : "Não consegui guardar o acesso. Volte ao app e tente conectar de novo.");
+    }
     await guardar({ ok: true, access: j.access_token, refresh: j.refresh_token || "", expires_in: Number(j.expires_in) || 0, grupos: s.grupos });
     return oauthPagina(env, true, "Pronto. Pode fechar esta janela e voltar à Central — ela já pode usar esta conta por você.");
   }
@@ -925,11 +934,14 @@ async function oauthRotas(req, env, url) {
   return null;
 }
 
+configurarNuvem({ orchestrate, whoIs, getQuota, get, put, isActive, OAUTH, oauthPronto, oauthRetorno, oauthToken });
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, authorization", "access-control-allow-methods": "POST, GET" } });
     try {
+      if (url.pathname === "/nuvem" || url.pathname.startsWith("/nuvem/")) return await rotasNuvem(req, env, url, paginaNuvem);
       if (url.pathname === "/webhook" && req.method === "POST") {
         const ev = await stripeEvent(req, env);
         const o = ev.data?.object || {};
