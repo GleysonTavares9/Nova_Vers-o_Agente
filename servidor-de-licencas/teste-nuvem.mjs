@@ -168,7 +168,7 @@ roteiro = [{ role: "assistant", content: "Seu combustível é diesel S10." }];
   assert.equal((await chamar("ABCD1234:cel2222222222", "entrar")).st, 200);
   const r = await chamar("ABCD1234:cel3333333333", "entrar"); assert.equal(r.st, 403); console.log("✓ licença paga: 2 computadores + 2 celulares; 3º celular recusado:", r.j.error);
   assert.equal((await chamar("ERRADA99:cel1111111111", "entrar")).st, 401);
-  assert.equal((await chamar("semaparelho", "entrar")).st, 401); console.log("✓ chave errada e pedido sem aparelho recusados"); }
+  assert.equal((await chamar("semaparelho", "entrar")).st, 401); assert.equal((await chamar("trial:cfgabcdiag", "entrar")).st, 401); console.log("✓ chave errada e pedido sem aparelho recusados"); }
 // 8) isolamento: outro usuário não vê as conversas
-{ const { j } = await chamar("trial:celoutro000000000000000000000000000", "conversas"); assert.equal(j.conversas.length, 0); console.log("✓ cada usuário só vê as próprias conversas"); }
+{ const { j } = await chamar("trial:celabcdef00000000000000000000000000", "conversas"); assert.equal(j.conversas.length, 0); console.log("✓ cada usuário só vê as próprias conversas"); }
 console.log("\nTODOS OS TESTES PASSARAM · chamadas à IA:", log.ia);

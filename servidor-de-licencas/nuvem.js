@@ -67,7 +67,7 @@ export async function quemNuvem(req, env) {
   const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const [a, aparelho] = auth.split(":");
   if (!a || !/^[A-Za-z0-9]{8,64}$/.test(aparelho || "")) return { error: "Entre com a sua licença ou comece o teste grátis.", status: 401 };
-  if (a === "trial") return H.whoIs(req, env);
+  if (a === "trial") { if (!/^cel[0-9a-f]{8,}$/i.test(aparelho)) return { error: "Aparelho inválido.", status: 401 }; return H.whoIs(req, env); }
   const chave = a.toUpperCase();
   const lic = await H.get(env, "lic:" + chave);
   if (!lic) return { error: "Licença não encontrada. Confira a chave.", status: 401 };

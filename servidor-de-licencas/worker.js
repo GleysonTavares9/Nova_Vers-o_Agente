@@ -159,9 +159,23 @@ async function whoIs(req, env) {
   if (!a || !machine || !/^[A-Za-z0-9]{8,64}$/.test(machine)) return { error: "Licença não informada.", status: 401 };
   if (a === "trial") {
     const days = Number(env.TRIAL_DAYS ?? 7);
+    const ip = req.headers.get("cf-connecting-ip") || "";
+    // Teste de conexão do configurar.mjs: não vira teste grátis. Só um "ping" curtíssimo, limitado por endereço de internet.
     const isDiag = machine === "configurar0001" || /^cfg[a-z0-9]+diag$/i.test(machine);
-    let first = isDiag ? Date.now() : Number(await env.LICENSES.get("trial:" + machine));
-    if (!first) { first = Date.now(); await env.LICENSES.put("trial:" + machine, String(first)); }
+    if (isDiag) {
+      const k = "diagip:" + (ip || "?") + ":" + today(); const n = Number(await env.LICENSES.get(k)) || 0;
+      if (n >= Number(env.DIAG_POR_IP || 20)) return { error: "Muitos testes de conexão hoje. Tente amanhã.", status: 429 };
+      await env.LICENSES.put(k, String(n + 1), { expirationTtl: 2 * 86400 });
+      return { id: "diag:" + (ip || "?"), plan: "teste", diag: true, trialFirst: Date.now(), trialDays: days };
+    }
+    let first = Number(await env.LICENSES.get("trial:" + machine));
+    if (!first) {
+      // Teste grátis novo: no máximo TRIAL_POR_IP (padrão 3) por endereço de internet por dia (reinstalar não gera teste infinito).
+      const k = "trialip:" + (ip || "?") + ":" + today(); const n = Number(await env.LICENSES.get(k)) || 0;
+      if (ip && n >= Number(env.TRIAL_POR_IP || 3)) return { error: "Limite de testes grátis atingido nesta conexão. Assine um plano para continuar.", status: 429 };
+      first = Date.now(); await env.LICENSES.put("trial:" + machine, String(first));
+      if (ip) await env.LICENSES.put(k, String(n + 1), { expirationTtl: 2 * 86400 });
+    }
     if (!isDiag && Date.now() - first > days * 864e5) return { error: "O período de teste terminou. Assine um plano em Configurações → Cobrança.", status: 402 };
     return { id: "trial:" + machine, plan: "teste", trialFirst: first, trialDays: days };
   }
@@ -308,6 +322,14 @@ async function orchestrate(req, env, whoPronto) {
   }
 
   const body = await req.json().catch(() => ({}));
+  if (who.diag) { // teste de conexão: resposta curtíssima, sem ferramentas, IA mais barata
+    if (JSON.stringify(body.messages || []).length > 4000) return json({ error: { message: "O teste de conexão aceita só uma mensagem curta." } }, 400);
+    delete body.tools; delete body.tool_choice; body.max_tokens = 16; body.model = "rapido";
+  }
+  // Teto diário de gasto somando TODOS os testes grátis (TESTE_TETO_USD, padrão US$ 5/dia): protege a conta de IA.
+  const tetoTestes = Number(env.TESTE_TETO_USD || 5), custoTestesKey = "custo:testes:" + today();
+  const custoTestes = who.plan === "teste" ? Number(await env.LICENSES.get(custoTestesKey)) || 0 : 0;
+  if (who.plan === "teste" && !isFree && custoTestes >= tetoTestes) return limitReply("O teste grátis está com muita procura hoje. Tente de novo amanhã ou assine um plano para usar agora.", body);
   const tierPedido = TIERS.includes(body.model) ? body.model : "padrao";
   const dolar = Number(env.DOLAR) || 5.6;
   const custoLim = parseVar(env.CUSTO_LIMITES, DEFAULT_CUSTO_LIMITES);
@@ -384,6 +406,7 @@ async function orchestrate(req, env, whoPronto) {
       // Custo real desta chamada (US$), somado no ciclo: é o que garante o lucro.
       const custo = custoChamada(r.model, j.usage, promptTokens, completionTokens);
       try { await env.LICENSES.put(custoKey, String(custoUsado + custo), { expirationTtl: 60 * 86400 }); } catch {}
+      if (who.plan === "teste") { try { await env.LICENSES.put(custoTestesKey, String(custoTestes + custo), { expirationTtl: 3 * 86400 }); } catch {} }
       // Incrementa os tokens acumulados do ciclo atual no KV
       const tokenKey = `tokens:${who.id}:${qc.quota.cycleId}`;
       const newUsed = qc.quota.used + totalTokensThisCall;
